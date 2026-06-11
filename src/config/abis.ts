@@ -1,0 +1,74 @@
+import { parseAbi } from "viem";
+
+// Minimal ERC20 surface used across the app.
+export const ERC20_ABI = parseAbi([
+  "function allowance(address owner, address spender) view returns (uint256)",
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function decimals() view returns (uint8)",
+  "function balanceOf(address) view returns (uint256)",
+  "function totalSupply() view returns (uint256)",
+  "function symbol() view returns (string)",
+  "function name() view returns (string)",
+]);
+
+// FiRM market (DBR Market) — the per-collateral lending market contract.
+export const F2_MARKET_ABI = parseAbi([
+  "function nonces(address) view returns (uint256)",
+  "function collateral() view returns (address)",
+  "function collateralFactorBps() view returns (uint256)",
+  "function oracle() view returns (address)",
+  "function borrowPaused() view returns (bool)",
+  "function totalDebt() view returns (uint256)",
+  "function escrows(address) view returns (address)",
+  "function debts(address) view returns (uint256)",
+  "function predictEscrow(address user) view returns (address)",
+  "function getCreditLimit(address user) view returns (uint256)",
+  "function getWithdrawalLimit(address user) view returns (uint256)",
+  "function getCollateralValue(address user) view returns (uint256)",
+  "function deposit(address user, uint256 amount)",
+  "function borrow(uint256 amount)",
+  "function withdraw(uint256 amount)",
+  "function withdrawMax()",
+  "function repay(address user, uint256 amount)",
+  "function repayAndWithdraw(uint256 repayAmount, uint256 withdrawAmount)",
+  "function depositAndBorrow(uint256 amountDeposit, uint256 amountBorrow)",
+]);
+
+// DBR token (DOLA Borrowing Rights) — non-standard ERC20 whose balance decays with open debt.
+export const DBR_ABI = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function debts(address) view returns (uint256)",
+  "function dueTokensAccrued(address) view returns (uint256)",
+  "function lastUpdated(address) view returns (uint256)",
+  "function deficitOf(address) view returns (uint256)",
+  "function signedBalanceOf(address) view returns (int256)",
+  "function replenishmentPriceBps() view returns (uint256)",
+]);
+
+// Personal collateral escrow — one per (market, user).
+export const F2_ESCROW_ABI = parseAbi([
+  "function balance() view returns (uint256)",
+  "function beneficiary() view returns (address)",
+  "function delegatingTo() view returns (address)",
+  "function delegate(address)",
+  "function claim()",
+  "function claimTo(address)",
+  "function claimable() view returns (uint256)",
+  "function claimDBR()",
+]);
+
+// FiRM helper (curve-v2 variant, deployed at the ALE address) — combined txs with
+// DBR auto-buy/auto-sell. Param 4 & 5 of the buy functions are, for the curve-v2
+// helper: max DOLA to spend on DBR (with slippage) and min DBR out.
+export const F2_HELPER_ABI = parseAbi([
+  "function approximateDolaAndDbrNeeded(uint256 dolaBorrowAmount, uint256 period, uint256 iterations) view returns (uint256, uint256)",
+  "function depositBuyDbrAndBorrowOnBehalf(address market, uint256 collateralAmount, uint256 dolaAmount, uint256 dolaParam, uint256 dbrParam, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  "function buyDbrAndBorrowOnBehalf(address market, uint256 dolaAmount, uint256 dolaParam, uint256 dbrParam, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  "function sellDbrAndRepayOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell)",
+  "function sellDbrRepayAndWithdrawOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+]);
+
+export const F2_ORACLE_ABI = parseAbi([
+  "function viewPrice(address collateral, uint256 collateralFactorBps) view returns (uint256)",
+  "function feeds(address collateral) view returns (address, uint256)",
+]);

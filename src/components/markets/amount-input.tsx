@@ -1,0 +1,68 @@
+"use client";
+
+import { Input } from "@/components/ui/input";
+import { shortenNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+export function AmountInput({
+  label,
+  symbol,
+  value,
+  onChange,
+  max,
+  maxLabel = "Max",
+  balanceLabel,
+  disabled,
+}: {
+  label: string;
+  symbol: string;
+  value: string;
+  onChange: (v: string) => void;
+  max?: number;
+  maxLabel?: string;
+  balanceLabel?: string;
+  disabled?: boolean;
+}) {
+  function handle(v: string) {
+    // allow only a valid decimal number
+    if (v === "" || /^\d*\.?\d*$/.test(v)) onChange(v);
+  }
+  return (
+    <div className={cn("space-y-1.5", disabled && "opacity-60")}>
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-medium text-muted-foreground">{label}</span>
+        {balanceLabel !== undefined && (
+          <span className="text-muted-foreground">{balanceLabel}</span>
+        )}
+      </div>
+      <div className="relative">
+        <Input
+          inputMode="decimal"
+          placeholder="0.0"
+          value={value}
+          disabled={disabled}
+          onChange={(e) => handle(e.target.value)}
+          className="h-12 pr-28 text-lg tabular-nums"
+        />
+        <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-2">
+          {max !== undefined && max > 0 && (
+            <button
+              type="button"
+              onClick={() => onChange(String(max))}
+              disabled={disabled}
+              className="rounded-md bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground hover:bg-secondary/70"
+            >
+              {maxLabel}
+            </button>
+          )}
+          <span className="text-sm font-medium text-muted-foreground">{symbol}</span>
+        </div>
+      </div>
+      {max !== undefined && (
+        <div className="text-right text-xs text-muted-foreground">
+          {shortenNumber(max, 4)} {symbol} available
+        </div>
+      )}
+    </div>
+  );
+}
