@@ -311,7 +311,6 @@ export default function FaqPage() {
       />
 
       <div className="relative mb-10 text-center">
-        <p className="mb-2 text-sm font-semibold uppercase tracking-widest text-primary">FAQ</p>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
           Frequently Asked Questions
         </h1>

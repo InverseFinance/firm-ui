@@ -1,20 +1,53 @@
 "use client";
 
 import { useMemo } from "react";
+import { Banknote, CircleDollarSign, Percent, Vault, Zap, type LucideIcon } from "lucide-react";
 import { useMarkets, useDbrPrice, useDolaPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDollar, shortenNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-function Stat({ label, value, loading }: { label: string; value: string; loading?: boolean }) {
+function Stat({
+  label,
+  value,
+  loading,
+  icon: Icon,
+  highlight,
+}: {
+  label: string;
+  value: string;
+  loading?: boolean;
+  icon: LucideIcon;
+  highlight?: boolean;
+}) {
   return (
-    <Card className="p-5">
-      <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+    <Card
+      className={cn(
+        "p-5 transition-colors",
+        highlight
+          ? "border-primary/40 bg-primary/[0.06] shadow-[0_0_28px_-14px_var(--color-primary)]"
+          : "hover:border-primary/25",
+      )}
+    >
+      <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+        <span
+          className={cn(
+            "flex size-6 items-center justify-center rounded-md",
+            highlight ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary",
+          )}
+        >
+          <Icon className="size-3.5" />
+        </span>
+        {label}
+      </div>
       {loading ? (
         <Skeleton className="mt-2 h-7 w-24" />
       ) : (
-        <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+        <div className={cn("mt-2 text-2xl font-semibold tabular-nums", highlight && "text-primary")}>
+          {value}
+        </div>
       )}
     </Card>
   );
@@ -26,11 +59,9 @@ export function ProtocolStats() {
   const dola = useDolaPrice();
   const { totalTvl, isLoading: tvlLoading } = useFirmTvl();
 
-  const { totalBorrowed, totalLiquidity, count } = useMemo(() => {
+  const { totalBorrowed } = useMemo(() => {
     return {
       totalBorrowed: markets.reduce((s, m) => s + (m.totalDebt || 0), 0),
-      totalLiquidity: markets.reduce((s, m) => s + (m.dolaLiquidity || 0), 0),
-      count: markets.filter((m) => !m.isPhasingOut).length,
     };
   }, [markets]);
 
@@ -40,11 +71,18 @@ export function ProtocolStats() {
         label="Fixed Borrow Rate"
         value={dbr ? `${(dbr.priceUsd * 100).toFixed(2)}%` : "—"}
         loading={!dbr}
+        icon={Percent}
+        highlight
       />
-      <Stat label="Total Borrowed" value={`${shortenNumber(totalBorrowed, 2)} DOLA`} loading={isLoading} />
-      <Stat label="FiRM TVL" value={shortenNumber(totalTvl, 2, true)} loading={tvlLoading} />
-      <Stat label="DBR Price" value={dbr ? formatDollar(dbr.priceUsd, 4) : "—"} loading={!dbr} />
-      <Stat label="DOLA Price" value={formatDollar(dola, 4)} loading={isLoading} />
+      <Stat
+        label="Total Borrowed"
+        value={`${shortenNumber(totalBorrowed, 2)} DOLA`}
+        loading={isLoading}
+        icon={Banknote}
+      />
+      <Stat label="FiRM TVL" value={shortenNumber(totalTvl, 2, true)} loading={tvlLoading} icon={Vault} />
+      <Stat label="DBR Price" value={dbr ? formatDollar(dbr.priceUsd, 4) : "—"} loading={!dbr} icon={Zap} />
+      <Stat label="DOLA Price" value={formatDollar(dola, 4)} loading={isLoading} icon={CircleDollarSign} />
     </div>
   );
 }

@@ -73,7 +73,7 @@ function MarketRow({
   return (
     <Link
       href={`/markets/${market.name}`}
-      className="grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-colors hover:border-primary/40 hover:bg-accent/40 md:grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto]"
+      className="group grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_24px_-14px_var(--color-primary)] md:grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto]"
     >
       <div className="flex items-center gap-3">
         <AssetIcon market={market} size={36} />
@@ -124,12 +124,14 @@ function MarketRow({
         {isLeverageView ? (
           hasLiquidity ? (
             netApy > 0 ? (
-              <span className="tabular-nums text-success">
-                {formatPercent(netApy)}{" "}
-                <span className="text-xs text-muted-foreground">@ {maxLev.toFixed(1)}x</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-success">
+                {formatPercent(netApy)}
+                <span className="font-normal text-success/70">@ {maxLev.toFixed(1)}x</span>
               </span>
             ) : (
-              <span className="tabular-nums">Long up to x{maxLev.toFixed(1)}</span>
+              <span className="inline-flex items-center rounded-full border border-border px-2.5 py-1 text-xs font-medium tabular-nums text-foreground">
+                Long up to x{maxLev.toFixed(1)}
+              </span>
             )
           ) : (
             <span className="text-muted-foreground">—</span>
@@ -141,7 +143,7 @@ function MarketRow({
         )}
       </div>
 
-      <ChevronRight className="hidden size-4 text-muted-foreground md:block" />
+      <ChevronRight className="hidden size-4 text-muted-foreground transition-all group-hover:translate-x-0.5 group-hover:text-primary md:block" />
     </Link>
   );
 }
@@ -163,37 +165,57 @@ function MyPositions() {
       {showDbr && (
         <Card
           className={cn(
-            "flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between",
-            runwayDanger && "border-destructive/50",
+            "space-y-3 p-4",
+            runwayDanger
+              ? "border-destructive/50"
+              : "border-primary/25 shadow-[0_0_24px_-16px_var(--color-primary)]",
           )}
         >
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <Flame className={cn("size-4", runwayDanger ? "text-destructive" : "text-primary")} />
-            DBR runway
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <span
+                className={cn(
+                  "flex size-7 items-center justify-center rounded-lg",
+                  runwayDanger ? "bg-destructive/15 text-destructive" : "bg-primary/10 text-primary",
+                )}
+              >
+                <Flame className="size-4" />
+              </span>
+              DBR runway
+            </div>
+            <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-4">
+              <div>
+                <div className="text-xs text-muted-foreground">Balance</div>
+                <div className="tabular-nums font-medium">{shortenNumber(accountDbr.balance, 2)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Monthly burn</div>
+                <div className="tabular-nums font-medium">{shortenNumber(accountDbr.monthlyBurn, 2)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Runway</div>
+                <div className={cn("tabular-nums font-medium", runwayDanger && "text-destructive")}>
+                  {isFinite(accountDbr.daysLeft) ? `${Math.floor(accountDbr.daysLeft)} days` : "∞"}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted-foreground">Depletion</div>
+                <div className={cn("tabular-nums font-medium", runwayDanger && "text-destructive")}>
+                  {accountDbr.expiryTimestamp
+                    ? new Date(accountDbr.expiryTimestamp).toLocaleDateString()
+                    : "—"}
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-4">
-            <div>
-              <div className="text-xs text-muted-foreground">Balance</div>
-              <div className="tabular-nums font-medium">{shortenNumber(accountDbr.balance, 2)}</div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">Monthly burn</div>
-              <div className="tabular-nums font-medium">{shortenNumber(accountDbr.monthlyBurn, 2)}</div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">Runway</div>
-              <div className={cn("tabular-nums font-medium", runwayDanger && "text-destructive")}>
-                {isFinite(accountDbr.daysLeft) ? `${Math.floor(accountDbr.daysLeft)} days` : "∞"}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">Depletion</div>
-              <div className={cn("tabular-nums font-medium", runwayDanger && "text-destructive")}>
-                {accountDbr.expiryTimestamp
-                  ? new Date(accountDbr.expiryTimestamp).toLocaleDateString()
-                  : "—"}
-              </div>
-            </div>
+          {/* runway gauge: full bar = 1 year of DBR */}
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className={cn("h-full rounded-full", runwayDanger ? "bg-destructive" : "bg-primary")}
+              style={{
+                width: `${Math.min(100, Math.max(2, (accountDbr.daysLeft / 365) * 100)).toFixed(1)}%`,
+              }}
+            />
           </div>
         </Card>
       )}
@@ -295,8 +317,13 @@ export function MarketsExplorer() {
 
       <div className="space-y-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Markets
+            {!isLoading && (
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
+                {filtered.length}
+              </span>
+            )}
           </h2>
           <div className="relative max-w-xs">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -304,7 +331,7 @@ export function MarketsExplorer() {
               placeholder="Search markets…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
+              className="rounded-full pl-9"
             />
           </div>
         </div>
