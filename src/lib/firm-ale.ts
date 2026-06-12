@@ -1,0 +1,443 @@
+// Accelerated Leverage Engine (ALE) — leverage / deleverage in one tx.
+// Ported from util/firm-ale.ts:
+//  - leverage up: borrow DOLA (flash-minted by the ALE), swap it for collateral
+//    (1inch/Odos/Enso via the inverse.finance ale-proxy), deposit — authorized by
+//    an EIP-712 BorrowOnBehalf permit signed for the ALE.
+//  - leverage down: withdraw collateral (WithdrawOnBehalf permit), swap to DOLA,
+//    repay debt.
+//  - LP markets (isAleWithoutSwap): no aggregator swap — the ALE's market helper
+//    converts DOLA <-> LP directly; the transformer data carries the min out.
+import {
+  getAccount,
+  readContract,
+  writeContract,
+  waitForTransactionReceipt,
+} from "@wagmi/core";
+import {
+  encodeAbiParameters,
+  formatUnits,
+  parseUnits,
+  zeroAddress,
+  type Address,
+  type Hash,
+  type Hex,
+} from "viem";
+import { wagmiConfig } from "@/lib/wagmi";
+import { F2_ALE_ABI, F2_MARKET_ABI } from "@/config/abis";
+import { ADDRESSES } from "@/config/addresses";
+import { getFirmSignature } from "@/lib/firm-sign";
+import { approxDbrAndDolaNeeded, ensureAllowance, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx";
+import { API_BASE } from "@/lib/api";
+import {
+  getCollateralLpOutputFromDolaDeposit,
+  getDolaOutputFromLpWithdraw,
+  getSDolaExRate,
+} from "@/lib/curve-lp";
+import type { FirmMarket } from "@/types/firm";
+
+const ALE = ADDRESSES.f2ale;
+const DOLA = ADDRESSES.DOLA;
+// matches the legacy sanity factor before sending a leverage tx
+const ANOMALY_PERC_FACTOR = 0.95;
+
+export type AleData = {
+  buySellToken: Address;
+  collateral: Address;
+  helper: Address;
+  useProxy: boolean;
+  isTransformToDola: boolean;
+  hasAleFeat: boolean;
+};
+
+export async function fetchAleData(market: FirmMarket): Promise<AleData> {
+  const [buySellToken, collateral, helper, useProxy] = (await readContract(wagmiConfig, {
+    address: ALE,
+    abi: F2_ALE_ABI,
+    functionName: "markets",
+    args: [market.address as Address],
+  })) as readonly [Address, Address, Address, boolean];
+  return {
+    buySellToken,
+    collateral,
+    helper,
+    useProxy,
+    isTransformToDola: buySellToken.toLowerCase() === DOLA.toLowerCase(),
+    hasAleFeat: buySellToken !== zeroAddress,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Quotes via the inverse.finance ale-proxy (1inch / Odos / Enso routing)
+// ---------------------------------------------------------------------------
+
+export type AleQuote = {
+  data: Hex;
+  allowanceTarget: Address;
+  exchangeProxy: Address;
+  value: string;
+  buyAmount?: string;
+  extraHelperData?: Hex;
+  bestProxyName?: string;
+  msg?: string;
+  validationErrors?: { field: string; reason: string }[];
+};
+
+export async function getAleSellQuote(
+  buyToken: string,
+  sellToken: string,
+  sellAmount: string,
+  slippagePercentage: string | number,
+  priceOnly = false,
+): Promise<AleQuote> {
+  const method = priceOnly ? "quote" : "swap";
+  const url = `${API_BASE}/f2/ale-proxy?method=${method}&buyToken=${buyToken.toLowerCase()}&sellToken=${sellToken.toLowerCase()}&sellAmount=${sellAmount}&slippagePercentage=${slippagePercentage}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60_000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    return (await res.json()) as AleQuote;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export function defaultAleSlippage(market: FirmMarket): string {
+  return market.underlying?.isStable ? "0.05" : "0.1";
+}
+
+export function maxLeverage(market: FirmMarket): number {
+  // 1/(1-CF), with a safety margin so the max stays usable
+  const theoretical = 1 / (1 - market.collateralFactor * 0.98);
+  return Math.min(Math.floor(theoretical * 10) / 10, 10);
+}
+
+/** The token the ALE swaps DOLA against for this market (PT markets swap the PT itself). */
+function swapTokenFor(market: FirmMarket, aleData: AleData): Address {
+  if (market.isPendle) return market.collateral as Address;
+  return aleData.buySellToken !== zeroAddress ? aleData.buySellToken : (market.collateral as Address);
+}
+
+// ---------------------------------------------------------------------------
+// Impact estimation (drives the UI before sending)
+// ---------------------------------------------------------------------------
+
+export type LeverageImpact = {
+  dolaAmount: number; // DOLA borrowed (up) or DOLA received from swap (down)
+  collateralAmount: number; // collateral acquired (up) or withdrawn (down)
+  errorMsg?: string;
+};
+
+/**
+ * Leverage up: for a target leverage level, how much DOLA must be borrowed and
+ * how much collateral that buys. Mirrors getLeverageImpact (FirmBoostInfos).
+ */
+export async function getLeverageUpImpact(
+  market: FirmMarket,
+  aleData: AleData,
+  leverageLevel: number,
+  deposits: number,
+  initialDeposit: number,
+  slippagePerc: string,
+  dolaPrice = 1,
+  // DOLA-as-deposit case: extra wallet DOLA converted to LP along with the borrow
+  extraDolaToConvert = 0,
+): Promise<LeverageImpact> {
+  const exRate = 1; // underlying exchange-rate handling (yearn vaults) — v1 uses direct collateral
+  const base = deposits > 0 ? deposits + initialDeposit : initialDeposit;
+  const baseWorth = base * market.price;
+
+  if (market.isAleWithoutSwap) {
+    // DOLA-LP markets: no aggregator — the ALE market-helper adds DOLA liquidity
+    // to the Curve pool directly; estimate the LP minted via calc_token_amount
+    // (mirrors getCollateralLpOutputFromDolaDeposit in the legacy app).
+    const dolaAmount = (baseWorth * leverageLevel - baseWorth) * dolaPrice;
+    const totalDolaConverted = dolaAmount + extraDolaToConvert;
+    try {
+      const [sDolaExRate, underlyingExRate] = await Promise.all([
+        market.nonProxySwapType?.includes("sDOLA") ? getSDolaExRate() : Promise.resolve(1),
+        fetchUnderlyingExRate(market),
+      ]);
+      const collateralAmount = await getCollateralLpOutputFromDolaDeposit(
+        market,
+        aleData,
+        totalDolaConverted,
+        sDolaExRate,
+        underlyingExRate,
+      );
+      return { dolaAmount, collateralAmount };
+    } catch {
+      // same fallback as the legacy app without a signer: oracle-price estimate
+      return { dolaAmount, collateralAmount: (totalDolaConverted * dolaPrice) / market.price };
+    }
+  }
+
+  // 1) how much DOLA does selling the desired extra collateral yield → amount to borrow
+  const amountUp = base * leverageLevel - base;
+  const sellToken = swapTokenFor(market, aleData);
+  const q1 = await getAleSellQuote(
+    DOLA,
+    sellToken,
+    parseUnits(String(amountUp * exRate), market.decimals).toString(),
+    slippagePerc,
+    true,
+  );
+  if (!q1?.buyAmount || q1.msg) return { dolaAmount: 0, collateralAmount: 0, errorMsg: q1?.msg || "Quote failed" };
+  const dolaAmount = Number(formatUnits(BigInt(q1.buyAmount), 18));
+
+  // 2) selling that DOLA buys how much collateral (the real expected out)
+  const q2 = await getAleSellQuote(sellToken, DOLA, parseUnits(String(dolaAmount), 18).toString(), slippagePerc, true);
+  if (!q2?.buyAmount || q2.msg) return { dolaAmount, collateralAmount: 0, errorMsg: q2?.msg || "Quote failed" };
+  const collateralAmount = Number(formatUnits(BigInt(q2.buyAmount), market.decimals)) / exRate;
+
+  return { dolaAmount, collateralAmount };
+}
+
+/**
+ * Leverage down: selling `collateralToWithdraw` repays how much DOLA.
+ */
+export async function getLeverageDownImpact(
+  market: FirmMarket,
+  aleData: AleData,
+  collateralToWithdraw: number,
+  slippagePerc: string,
+  dolaPrice = 1,
+): Promise<LeverageImpact> {
+  if (market.isAleWithoutSwap) {
+    // estimate DOLA out via calc_withdraw_one_coin on the Curve pool
+    // (yearn shares → root LP via pricePerShare, sDOLA proceeds → DOLA)
+    try {
+      const [sDolaExRate, underlyingExRate] = await Promise.all([
+        market.nonProxySwapType?.includes("sDOLA") ? getSDolaExRate() : Promise.resolve(1),
+        fetchUnderlyingExRate(market),
+      ]);
+      const dolaAmount = await getDolaOutputFromLpWithdraw(
+        market,
+        aleData,
+        collateralToWithdraw,
+        sDolaExRate,
+        underlyingExRate,
+      );
+      return { dolaAmount, collateralAmount: collateralToWithdraw };
+    } catch {
+      // legacy no-signer fallback: oracle-price estimate
+      const dolaAmount = (collateralToWithdraw * market.price) / dolaPrice;
+      return { dolaAmount, collateralAmount: collateralToWithdraw };
+    }
+  }
+  const sellToken = swapTokenFor(market, aleData);
+  const q = await getAleSellQuote(
+    DOLA,
+    sellToken,
+    parseUnits(String(collateralToWithdraw), market.decimals).toString(),
+    slippagePerc,
+    true,
+  );
+  if (!q?.buyAmount || q.msg) return { dolaAmount: 0, collateralAmount: collateralToWithdraw, errorMsg: q?.msg || "Quote failed" };
+  return { dolaAmount: Number(formatUnits(BigInt(q.buyAmount), 18)), collateralAmount: collateralToWithdraw };
+}
+
+/** Vault share → underlying exchange rate for yv-/ERC4626 collaterals (1 if n/a). */
+export async function fetchUnderlyingExRate(market: FirmMarket): Promise<number> {
+  if (!market.underlyingWithPricePerShare) return 1;
+  try {
+    const pps = (await readContract(wagmiConfig, {
+      address: market.collateral as Address,
+      abi: [{ type: "function", name: "pricePerShare", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }] as const,
+      functionName: "pricePerShare",
+    })) as bigint;
+    return Number(formatUnits(pps, market.decimals));
+  } catch {
+    return 1;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Transformer data encodings (per market.aleTransformerType)
+// ---------------------------------------------------------------------------
+
+function encodeTransformer(market: FirmMarket, minAmount: bigint, pendleData?: Hex): Hex {
+  switch (market.aleTransformerType) {
+    case "marketAddress":
+      return encodeAbiParameters([{ type: "address" }], [market.address as Address]);
+    case "marketAddressAndAmount":
+      return encodeAbiParameters(
+        [{ type: "address" }, { type: "uint256" }],
+        [market.address as Address, minAmount],
+      );
+    case "marketAddressAndAmountAndPendleData":
+      return encodeAbiParameters(
+        [{ type: "address" }, { type: "uint256" }, { type: "bytes" }],
+        [market.address as Address, minAmount, pendleData || "0x"],
+      );
+    default:
+      return "0x";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Transactions
+// ---------------------------------------------------------------------------
+
+export async function txLeverageUp(
+  market: FirmMarket,
+  aleData: AleData,
+  dolaToBorrow: number, // DOLA borrowed to buy collateral
+  initialDeposit: string, // optional extra deposit from wallet (collateral, or DOLA if depositIsDola)
+  minCollateralOut: number, // estimated collateral out × (1 - slippage)
+  slippagePerc: string,
+  autoBuyDbr: boolean,
+  durationDays: number,
+  dolaPrice = 1,
+  // DOLA-LP markets (isTransformToDola): the initial deposit can be DOLA itself —
+  // the ALE converts deposit + borrowed DOLA to LP in one go (depositCollateral=false)
+  depositIsDola = false,
+): Promise<Hash> {
+  const dolaToBorrowBn = parseUnits(dolaToBorrow.toFixed(8), 18);
+  const initialDepositBn = parseUnits(initialDeposit || "0", depositIsDola ? 18 : market.decimals);
+
+  // optional DBR auto-buy rides along in the same tx
+  let dbrData = { amountIn: 0n, minOut: 0n, dola: 0n };
+  let totalDolaToBorrow = dolaToBorrowBn;
+  if (autoBuyDbr && durationDays > 0) {
+    const approx = await approxDbrAndDolaNeeded(dolaToBorrowBn, durationDays, DEFAULT_DBR_BUY_SLIPPAGE);
+    dbrData = { amountIn: approx.dolaForDbrWithSlippage, minOut: approx.minDbr, dola: 0n };
+    totalDolaToBorrow = approx.maxDola;
+  }
+
+  const sig = await getFirmSignature(market.address as Address, totalDolaToBorrow, "BorrowOnBehalf", ALE);
+  const permit = { deadline: sig.deadline, v: sig.v, r: sig.r, s: sig.s };
+
+  // swap quote (real tx data) — LP markets skip the aggregator entirely
+  let quote: AleQuote;
+  if (market.isAleWithoutSwap) {
+    quote = { data: "0x", allowanceTarget: zeroAddress, exchangeProxy: zeroAddress, value: "0" };
+  } else {
+    const sellToken = swapTokenFor(market, aleData);
+    quote = await getAleSellQuote(sellToken, DOLA, dolaToBorrowBn.toString(), slippagePerc, false);
+    if (!quote?.data || quote.msg) {
+      throw new Error(quote?.validationErrors?.length ? `Swap validation failed: ${quote.validationErrors[0].field} ${quote.validationErrors[0].reason}` : "Getting a swap quote failed");
+    }
+  }
+
+  // helper transform data with anomaly guard (same as legacy)
+  let helperData: Hex = "0x";
+  if (aleData.buySellToken !== zeroAddress && market.aleTransformerType) {
+    // when the initial deposit is DOLA it gets converted along with the borrowed DOLA,
+    // so the min-out must cover the total converted amount
+    const initialDepositNum = parseFloat(initialDeposit || "0");
+    const dolaConverted = dolaToBorrow + (depositIsDola && aleData.isTransformToDola ? initialDepositNum : 0);
+    if (minCollateralOut < (dolaConverted / market.price) * ANOMALY_PERC_FACTOR) {
+      throw new Error("Leverage sanity check failed — min collateral out is anomalously low");
+    }
+    // yearn-vault markets without proxy: the helper mints the underlying LP first,
+    // so the min amount must be expressed in underlying LP units, not vault shares
+    const underlyingExRate = aleData.useProxy ? 1 : await fetchUnderlyingExRate(market);
+    const minMint = minCollateralOut * underlyingExRate;
+    console.log('minCollateralOut', minCollateralOut)
+    console.log('underlyingExRate', underlyingExRate)
+    console.log('minMint', minMint)
+    helperData = encodeTransformer(market, parseUnits(minMint.toFixed(8), market.decimals), quote.extraHelperData);
+  }
+
+  // the ALE pulls the initial deposit from the user's wallet
+  if (initialDepositBn > 0n) {
+    const depositToken = depositIsDola ? DOLA : (market.collateral as Address);
+    await ensureAllowance(depositToken, ALE, initialDepositBn);
+  }
+
+  const common = [market.address as Address, quote.exchangeProxy, quote.data as Hex, permit, helperData, dbrData] as const;
+  const hash = initialDepositBn > 0n
+    ? await writeContract(wagmiConfig, {
+        address: ALE,
+        abi: F2_ALE_ABI,
+        functionName: "depositAndLeveragePosition",
+        args: [initialDepositBn, dolaToBorrowBn, ...common, !depositIsDola],
+        value: BigInt(quote.value || "0"),
+      } as never)
+    : await writeContract(wagmiConfig, {
+        address: ALE,
+        abi: F2_ALE_ABI,
+        functionName: "leveragePosition",
+        args: [dolaToBorrowBn, ...common],
+        value: BigInt(quote.value || "0"),
+      } as never);
+
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
+export async function txLeverageDown(
+  market: FirmMarket,
+  aleData: AleData,
+  collateralToWithdraw: string,
+  minDolaOut: number, // estimated DOLA out × (1 - slippage)
+  extraDolaToRepay: string, // additional DOLA repaid from wallet
+  slippagePerc: string,
+): Promise<Hash> {
+  const { address: account } = getAccount(wagmiConfig);
+  if (!account) throw new Error("Wallet not connected");
+
+  const withdrawBn = parseUnits(collateralToWithdraw, market.decimals);
+  const extraDolaBn = parseUnits(extraDolaToRepay || "0", 18);
+  // the ALE pulls the extra DOLA repayment from the user's wallet
+  if (extraDolaBn > 0n) {
+    await ensureAllowance(DOLA, ALE, extraDolaBn);
+  }
+
+  // quote: sell collateral → DOLA
+  let quote: AleQuote;
+  if (market.isAleWithoutSwap) {
+    quote = { data: "0x", allowanceTarget: zeroAddress, exchangeProxy: zeroAddress, value: "0" };
+  } else {
+    const sellToken = swapTokenFor(market, aleData);
+    quote = await getAleSellQuote(DOLA, sellToken, withdrawBn.toString(), slippagePerc, false);
+    if (!quote?.data || quote.msg) {
+      throw new Error(quote?.validationErrors?.length ? `Swap validation failed: ${quote.validationErrors[0].field} ${quote.validationErrors[0].reason}` : "Getting a swap quote failed");
+    }
+  }
+
+  const sig = await getFirmSignature(market.address as Address, withdrawBn, "WithdrawOnBehalf", ALE);
+  const permit = { deadline: sig.deadline, v: sig.v, r: sig.r, s: sig.s };
+
+  // repay at most the current debt
+  const userDebt = (await readContract(wagmiConfig, {
+    address: market.address as Address,
+    abi: F2_MARKET_ABI,
+    functionName: "debts",
+    args: [account],
+  })) as bigint;
+  const minDolaBn = parseUnits(minDolaOut.toFixed(8), 18);
+  const dolaToRepay = minDolaBn > userDebt ? userDebt : minDolaBn;
+
+  let helperData: Hex = "0x";
+  if (aleData.buySellToken !== zeroAddress && market.aleTransformerType) {
+    // sDOLA-paired pools pay out sDOLA: the transformer min must be in sDOLA units
+    let minForTransformer = minDolaBn;
+    if (market.nonProxySwapType?.includes("sDOLA")) {
+      const sDolaExRate = await getSDolaExRate();
+      if (!sDolaExRate) throw new Error("Could not fetch the sDOLA exchange rate");
+      minForTransformer = parseUnits((minDolaOut / sDolaExRate).toFixed(8), 18);
+    }
+    helperData = encodeTransformer(market, minForTransformer, quote.extraHelperData);
+  }
+
+  const hash = await writeContract(wagmiConfig, {
+    address: ALE,
+    abi: F2_ALE_ABI,
+    functionName: "deleveragePosition",
+    args: [
+      dolaToRepay,
+      market.address as Address,
+      quote.exchangeProxy,
+      withdrawBn,
+      quote.data as Hex,
+      permit,
+      helperData,
+      { amountIn: 0n, minOut: 0n, dola: extraDolaBn },
+    ],
+    value: BigInt(quote.value || "0"),
+  } as never);
+
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}

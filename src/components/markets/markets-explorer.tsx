@@ -80,11 +80,11 @@ function MarketRow({ market }: { market: FirmMarket }) {
       </div>
 
       <div className="hidden text-left md:block">
-        <span className="tabular-nums">{shortenNumber(market.totalDebt, 2, true)}</span>
+        <span className="tabular-nums">{shortenNumber(market.totalDebt, 2)} DOLA</span>
       </div>
 
       <div className="hidden text-left md:block">
-        <span className="tabular-nums">{shortenNumber(market.leftToBorrow, 2, true)}</span>
+        <span className="tabular-nums">{shortenNumber(market.leftToBorrow, 2)} DOLA</span>
       </div>
 
       <div className="hidden text-left md:block">

@@ -53,6 +53,7 @@ export const F2_ESCROW_ABI = parseAbi([
   "function delegate(address)",
   "function claim()",
   "function claimTo(address)",
+  "function claimTo(address to, address[] extraRewards)",
   "function claimable() view returns (uint256)",
   "function claimDBR()",
 ]);
@@ -71,4 +72,37 @@ export const F2_HELPER_ABI = parseAbi([
 export const F2_ORACLE_ABI = parseAbi([
   "function viewPrice(address collateral, uint256 collateralFactorBps) view returns (uint256)",
   "function feeds(address collateral) view returns (address, uint256)",
+]);
+
+// Convex BaseRewardPool (per-market convexRewardsAddress + CVX staking pool).
+export const CONVEX_REWARD_POOL_ABI = parseAbi([
+  "function earned(address) view returns (uint256)",
+  "function extraRewards(uint256) view returns (address)",
+  "function extraRewardsLength() view returns (uint256)",
+  "function rewardToken() view returns (address)",
+  "function token() view returns (address)",
+]);
+
+// stkCvxCrv (cvxCRV staking wrapper) — earned is nonpayable on-chain but safe to eth_call.
+export const ST_CVX_CRV_ABI = parseAbi([
+  "function earned(address) view returns ((address token, uint256 amount)[])",
+]);
+
+// cvxFXS staking rewards.
+export const CVX_FXS_REWARDS_ABI = parseAbi([
+  "function claimableRewards(address) view returns ((address rewardToken, uint256 amount)[])",
+]);
+
+export const INV_ABI = parseAbi([
+  "function delegates(address) view returns (address)",
+]);
+
+// Accelerated Leverage Engine (ALE_V4). The permit and dbrData params are structs.
+export const F2_ALE_ABI = parseAbi([
+  "struct AlePermit { uint256 deadline; uint8 v; bytes32 r; bytes32 s; }",
+  "struct AleDbrData { uint256 amountIn; uint256 minOut; uint256 dola; }",
+  "function markets(address) view returns (address buySellToken, address collateral, address helper, bool useProxy)",
+  "function leveragePosition(uint256 value, address market, address exchangeProxy, bytes swapCallData, AlePermit permit, bytes helperData, AleDbrData dbrData) payable",
+  "function depositAndLeveragePosition(uint256 initialDeposit, uint256 value, address market, address exchangeProxy, bytes swapCallData, AlePermit permit, bytes helperData, AleDbrData dbrData, bool depositCollateral) payable",
+  "function deleveragePosition(uint256 value, address market, address exchangeProxy, uint256 collateralAmount, bytes swapCallData, AlePermit permit, bytes helperData, AleDbrData dbrData) payable",
 ]);

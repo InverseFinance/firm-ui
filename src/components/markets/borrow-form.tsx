@@ -11,9 +11,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AmountInput } from "@/components/markets/amount-input";
 import { PositionSummary } from "@/components/markets/position-summary";
+import {
+  LeverageToggle,
+  LeverageSlider,
+  SlippageInput,
+  ImpactRow,
+} from "@/components/markets/leverage-controls";
 import { useDolaBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
+import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
+import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
 import { calcMaxBorrow } from "@/lib/firm-math";
 import { shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -25,7 +33,11 @@ import {
   txDepositAndBorrow,
   txRepayAndWithdraw,
   txDepositAndBorrowWithDbr,
+  txSellDbrAndRepay,
+  txSellDbrRepayAndWithdraw,
+  minDolaForDbrSale,
 } from "@/lib/firm-tx";
+import { txLeverageUp, txLeverageDown, defaultAleSlippage, maxLeverage } from "@/lib/firm-ale";
 
 type Mode = "d&b" | "deposit" | "borrow" | "r&w" | "repay" | "withdraw";
 
@@ -39,10 +51,10 @@ const MODES: { key: Mode; label: string }[] = [
 ];
 
 const DURATION_PRESETS = [
+  { days: 30, label: "1 month" },
   { days: 90, label: "3 months" },
   { days: 180, label: "6 months" },
   { days: 365, label: "12 months" },
-  { days: 730, label: "24 months" },
 ];
 
 const usesCollateral = (m: Mode) => m === "d&b" || m === "deposit" || m === "r&w" || m === "withdraw";
@@ -175,6 +187,8 @@ export function BorrowForm({
 }) {
   const { isConnected } = useAccount();
   const dolaBalance = useDolaBalance();
+  const dolaPrice = useDolaPrice();
+  const { aleData } = useAleData(market);
   const { run, isPending } = useFirmAction(() => {
     setCol("");
     setDebt("");
@@ -187,81 +201,216 @@ export function BorrowForm({
   const [durationDays, setDurationDays] = useState(365);
   // null = no explicit user choice → default ON when the user holds no DBR
   const [autoBuyChoice, setAutoBuyChoice] = useState<boolean | null>(null);
+  // sell DBR alongside a repayment
+  const [sellDbr, setSellDbr] = useState(false);
+  const [dbrSellAmount, setDbrSellAmount] = useState("");
+  // leverage
+  const [useLeverage, setUseLeverage] = useState(false);
+  const maxLev = useMemo(() => maxLeverage(market), [market]);
+  const [leverageLevel, setLeverageLevel] = useState(() => Math.min(2, maxLeverage(market)));
+  const [aleSlippage, setAleSlippage] = useState(() => defaultAleSlippage(market));
+  // LP-leverage initial deposit asset (collateral LP token or DOLA)
+  const [depositAsset, setDepositAsset] = useState<"col" | "dola">("col");
 
   const hasDbr = accountDbr.balance > 0;
   const autoBuyDbr = autoBuyChoice ?? !hasDbr;
 
   const colNum = parseFloat(col) || 0;
   const debtNum = parseFloat(debt) || 0;
+  const slipFactor = 1 - (parseFloat(aleSlippage) || 0) / 100;
 
-  const borrowingNow = isDebtBorrow(mode) && debtNum > 0;
+  // --- leverage availability & impact -------------------------------------
+  const leverageAvailable =
+    !!aleData?.hasAleFeat &&
+    !market.isLeverageComingSoon &&
+    !market.isLeverageSuspended;
+  const leverageUpAllowed = leverageAvailable && !market.borrowPaused && !market.isPhasingOut;
+  const leverageUpActive = useLeverage && leverageUpAllowed && mode === "d&b";
+  const leverageDownActive = useLeverage && leverageAvailable && mode === "r&w";
+
+  // DOLA-LP markets can take DOLA itself as the initial leverage deposit
+  const canDepositDola = !!market.isAleWithoutSwap && !!aleData?.isTransformToDola;
+  const depositIsDola = leverageUpActive && canDepositDola && depositAsset === "dola";
+  // collateral-equivalent of the initial deposit (for impact estimation)
+  const colEquivalent = depositIsDola ? (colNum * dolaPrice) / market.price : colNum;
+
+  const { impact: upImpact, isLoading: upLoading } = useLeverageUpImpact(
+    market,
+    aleData,
+    leverageLevel,
+    position.deposits,
+    colEquivalent,
+    aleSlippage,
+    dolaPrice,
+    leverageUpActive,
+    // DOLA-deposit case: the wallet DOLA is converted to LP along with the borrow,
+    // so the LP-out estimate must cover both
+    depositIsDola ? colNum : 0,
+  );
+  const { impact: downImpact, isLoading: downLoading } = useLeverageDownImpact(
+    market,
+    aleData,
+    colNum,
+    aleSlippage,
+    dolaPrice,
+    leverageDownActive && colNum > 0,
+  );
+
+  const levDola = leverageUpActive ? (upImpact?.dolaAmount ?? 0) : 0;
+  // in the DOLA-deposit case the impact's collateral estimate already covers the
+  // total conversion (borrowed DOLA + deposited DOLA), via the Curve pool calc
+  const expectedCollateralAdded = leverageUpActive ? (upImpact?.collateralAmount ?? 0) : 0;
+  const levColAdded = expectedCollateralAdded;
+  const minCollateralOut = expectedCollateralAdded * slipFactor;
+  const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;
+  const minDolaOut = downDolaOut * slipFactor;
+  const debtReducedByDeleverage = Math.min(minDolaOut, position.debt);
+
+  // --- sell DBR while repaying ----------------------------------------------
+  const dbrPriceData = useDbrPrice();
+  const dbrPriceInDola = dbrPriceData?.priceDola ?? 0;
+  const repayingNow = (mode === "repay" || mode === "r&w") && !leverageDownActive;
+  const sellDbrAvailable = repayingNow && accountDbr.balance > 0;
+  const sellDbrActive = sellDbrAvailable && sellDbr;
+  const dbrSellNum = sellDbrActive ? parseFloat(dbrSellAmount) || 0 : 0;
+  const estDolaFromDbr = dbrSellNum * dbrPriceInDola;
+  const minDolaFromDbr = minDolaForDbrSale(dbrSellNum, dbrPriceInDola);
+
+  // --- DBR auto-buy --------------------------------------------------------
+  const effectiveBorrowNum = leverageUpActive ? levDola : debtNum;
+  const effectiveBorrowStr = leverageUpActive ? (levDola > 0 ? levDola.toFixed(4) : "") : debt;
+  const borrowingNow = (isDebtBorrow(mode) || leverageUpActive) && effectiveBorrowNum > 0;
   const { approx, isLoading: isEstimating, isError: estimateFailed } = useDbrApprox(
-    debt,
+    effectiveBorrowStr,
     durationDays,
     borrowingNow && autoBuyDbr,
   );
   const dbrCostNum = borrowingNow && autoBuyDbr ? (approx?.dolaForDbrWithSlippageNum ?? 0) : 0;
 
-  // deltas for health preview (DBR cost is borrowed too, so it adds to debt)
-  const depositsDelta = usesCollateral(mode) ? (isCollateralDeposit(mode) ? colNum : -colNum) : 0;
-  const debtDelta = usesDebt(mode)
-    ? isDebtBorrow(mode)
-      ? debtNum + dbrCostNum
-      : -debtNum
-    : 0;
+  // --- deltas for health preview -------------------------------------------
+  const depositsDelta = leverageUpActive
+    ? depositIsDola
+      ? expectedCollateralAdded
+      : colNum + levColAdded
+    : leverageDownActive
+      ? -colNum
+      : usesCollateral(mode)
+        ? isCollateralDeposit(mode)
+          ? colNum
+          : -colNum
+        : 0;
+  const debtDelta = leverageUpActive
+    ? levDola + dbrCostNum
+    : leverageDownActive
+      ? -(debtReducedByDeleverage + debtNum)
+      : usesDebt(mode)
+        ? isDebtBorrow(mode)
+          ? debtNum + dbrCostNum
+          : -debtNum
+        : 0;
 
-  // max values
+  // --- max values -----------------------------------------------------------
   const maxBorrow = useMemo(
     () => calcMaxBorrow(market, position.deposits, position.debt, isCollateralDeposit(mode) ? colNum : 0),
     [market, position.deposits, position.debt, mode, colNum],
   );
   const maxWithdraw = useMemo(() => {
+    if (leverageDownActive) return position.deposits; // debt is repaid in the same tx
     if (position.debt > 0) {
       const floor = position.debt / (market.collateralFactor * market.price);
       return Math.max(0, position.deposits - floor) * 0.999;
     }
     return position.deposits;
-  }, [position.deposits, position.debt, market.collateralFactor, market.price]);
+  }, [position.deposits, position.debt, market.collateralFactor, market.price, leverageDownActive]);
   const maxRepay = Math.min(dolaBalance, position.debt);
 
-  // validation
+  // --- validation -----------------------------------------------------------
   const error = useMemo(() => {
     const newDebt = Math.max(0, position.debt + debtDelta);
-    if (isDebtBorrow(mode) && debtNum > 0) {
+    if (leverageUpActive || leverageDownActive) {
+      const impactErr = leverageUpActive ? upImpact?.errorMsg : downImpact?.errorMsg;
+      if (impactErr) return impactErr;
+    }
+    if ((isDebtBorrow(mode) && debtNum > 0) || (leverageUpActive && levDola > 0)) {
       if (market.borrowPaused) return "Borrowing is paused for this market.";
       if (market.isPhasingOut) return "This market is phasing out — borrowing is disabled.";
-      if (debtNum + dbrCostNum > market.leftToBorrow)
+      if (effectiveBorrowNum + dbrCostNum > market.leftToBorrow)
         return `Only ${shortenNumber(market.leftToBorrow, 2)} DOLA available to borrow right now${
           dbrCostNum > 0 ? " (incl. the auto-bought DBR cost)" : ""
         }.`;
       if (depositsDelta + position.deposits <= 0) return "Deposit collateral before borrowing.";
     }
-    if (isCollateralDeposit(mode) && colNum > position.collateralBalance + 1e-9)
+    if (isCollateralDeposit(mode) && !depositIsDola && colNum > position.collateralBalance + 1e-9)
       return `Not enough ${market.name} in your wallet.`;
+    if (depositIsDola && colNum > dolaBalance + 1e-9) return "Not enough DOLA in your wallet.";
     if (mode === "withdraw" || mode === "r&w") {
-      if (colNum > maxWithdraw + 1e-9) return "Amount exceeds your withdrawable collateral.";
+      if (colNum > maxWithdraw + 1e-9)
+        return leverageDownActive
+          ? "Amount exceeds your deposited collateral."
+          : "Amount exceeds your withdrawable collateral.";
     }
-    if ((mode === "repay" || mode === "r&w") && debtNum > dolaBalance + 1e-9)
+    // when selling DBR, the sale proceeds count toward the repayment
+    if ((mode === "repay" || mode === "r&w") && debtNum - (sellDbrActive ? minDolaFromDbr : 0) > dolaBalance + 1e-9)
       return "Not enough DOLA in your wallet to repay.";
-    if ((mode === "repay" || mode === "r&w") && debtNum > position.debt + 1e-9)
+    if ((mode === "repay" || mode === "r&w") && !leverageDownActive && debtNum > position.debt + 1e-9)
       return "Repay amount exceeds your debt.";
+    if (sellDbrActive && dbrSellNum > accountDbr.balance + 1e-9)
+      return "DBR amount to sell exceeds your balance.";
     if (newDebt > 0 && newDebt < market.minDebt)
       return `Resulting debt must be at least ${shortenNumber(market.minDebt, 0)} DOLA (or zero).`;
-    // exceeds borrowing power
-    const cl = (position.deposits + depositsDelta) * market.collateralFactor * market.price;
+    // exceeds borrowing power (conservative: uses min collateral out for leverage)
+    const previewDeposits =
+      position.deposits + (leverageUpActive ? colNum + minCollateralOut : depositsDelta);
+    const cl = previewDeposits * market.collateralFactor * market.price;
     if (newDebt > cl) return "This would exceed your borrowing power.";
     return null;
-  }, [mode, colNum, debtNum, dbrCostNum, depositsDelta, debtDelta, position, market, dolaBalance, maxWithdraw]);
+  }, [
+    mode, colNum, debtNum, dbrCostNum, depositsDelta, debtDelta, position, market, dolaBalance,
+    maxWithdraw, leverageUpActive, leverageDownActive, upImpact, downImpact, levDola,
+    effectiveBorrowNum, minCollateralOut, depositIsDola, sellDbrActive, dbrSellNum, minDolaFromDbr,
+    accountDbr.balance,
+  ]);
 
   const needsDbrWarning = borrowingNow && !autoBuyDbr && accountDbr.balance <= 0;
   const waitingForEstimate = borrowingNow && autoBuyDbr && (isEstimating || !approx);
+  const waitingForLeverage =
+    (leverageUpActive && (upLoading || !upImpact)) ||
+    (leverageDownActive && colNum > 0 && (downLoading || !downImpact));
 
-  const hasInput = (usesCollateral(mode) && colNum > 0) || (usesDebt(mode) && debtNum > 0);
-  const canSubmit = isConnected && hasInput && !error && !needsDbrWarning && !isPending && !waitingForEstimate;
+  const hasInput = leverageUpActive
+    ? levDola > 0 || colNum > 0
+    : leverageDownActive
+      ? colNum > 0
+      : (usesCollateral(mode) && colNum > 0) || (usesDebt(mode) && debtNum > 0);
+  const sellDbrIncomplete = sellDbrActive && dbrSellNum <= 0;
+  const canSubmit =
+    isConnected && hasInput && !error && !needsDbrWarning && !isPending && !waitingForEstimate &&
+    !waitingForLeverage && !sellDbrIncomplete;
 
   async function submit() {
     const label = MODES.find((m) => m.key === mode)!.label;
     const withAutoBuy = borrowingNow && autoBuyDbr && durationDays > 0;
+    if (leverageUpActive) {
+      return run("Leverage up", () =>
+        txLeverageUp(
+          market,
+          aleData!,
+          levDola,
+          col || "0",
+          minCollateralOut,
+          aleSlippage,
+          withAutoBuy,
+          durationDays,
+          dolaPrice,
+          depositIsDola,
+        ),
+      );
+    }
+    if (leverageDownActive) {
+      return run("Deleverage", () =>
+        txLeverageDown(market, aleData!, col, minDolaOut, debt || "0", aleSlippage),
+      );
+    }
     switch (mode) {
       case "deposit":
         return run(label, () => txDeposit(market, col));
@@ -272,7 +421,9 @@ export function BorrowForm({
           ? run("Borrow + buy DBR", () => txDepositAndBorrowWithDbr(market, "0", debt, durationDays))
           : run(label, () => txBorrow(market, debt));
       case "repay":
-        return run(label, () => txRepay(market, debt));
+        return sellDbrActive
+          ? run("Sell DBR & repay", () => txSellDbrAndRepay(market, debt, dbrSellAmount, minDolaFromDbr))
+          : run(label, () => txRepay(market, debt));
       case "d&b":
         return withAutoBuy
           ? run("Deposit, borrow & buy DBR", () =>
@@ -280,9 +431,25 @@ export function BorrowForm({
             )
           : run(label, () => txDepositAndBorrow(market, col || "0", debt || "0"));
       case "r&w":
-        return run(label, () => txRepayAndWithdraw(market, debt || "0", col || "0"));
+        return sellDbrActive
+          ? run("Sell DBR, repay & withdraw", () =>
+              txSellDbrRepayAndWithdraw(market, debt || "0", col || "0", dbrSellAmount, minDolaFromDbr),
+            )
+          : run(label, () => txRepayAndWithdraw(market, debt || "0", col || "0"));
     }
   }
+
+  const submitLabel = isPending
+    ? "Confirming…"
+    : waitingForLeverage && hasInput
+      ? "Fetching quote…"
+      : waitingForEstimate && hasInput
+        ? "Estimating DBR cost…"
+        : leverageUpActive
+          ? "Leverage up"
+          : leverageDownActive
+            ? "Deleverage"
+            : MODES.find((m) => m.key === mode)!.label;
 
   return (
     <div className="space-y-5">
@@ -296,24 +463,77 @@ export function BorrowForm({
         </TabsList>
       </Tabs>
 
+      {(mode === "d&b" || mode === "r&w") && leverageAvailable && (
+        <LeverageToggle
+          direction={mode === "d&b" ? "up" : "down"}
+          enabled={useLeverage}
+          onToggle={setUseLeverage}
+          disabledReason={mode === "d&b" && !leverageUpAllowed ? "Borrowing disabled" : undefined}
+        />
+      )}
+
+      {leverageUpActive && canDepositDola && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-muted-foreground">Deposit asset:</span>
+          {(["col", "dola"] as const).map((a) => (
+            <button
+              key={a}
+              type="button"
+              onClick={() => {
+                setDepositAsset(a);
+                setCol("");
+              }}
+              className={cn(
+                "rounded-full border px-3 py-1 font-medium transition-colors",
+                depositAsset === a
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+              )}
+            >
+              {a === "col" ? market.name : "DOLA"}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="space-y-4">
         {usesCollateral(mode) && (
           <AmountInput
-            label={isCollateralDeposit(mode) ? `Deposit ${market.name}` : `Withdraw ${market.name}`}
-            symbol={market.name}
+            label={
+              leverageUpActive
+                ? `Initial deposit (optional)`
+                : leverageDownActive
+                  ? `Withdraw & sell ${market.name}`
+                  : isCollateralDeposit(mode)
+                    ? `Deposit ${market.name}`
+                    : `Withdraw ${market.name}`
+            }
+            symbol={depositIsDola ? "DOLA" : market.name}
             value={col}
             onChange={setCol}
-            max={isCollateralDeposit(mode) ? position.collateralBalance : maxWithdraw}
+            max={
+              isCollateralDeposit(mode)
+                ? depositIsDola
+                  ? dolaBalance
+                  : position.collateralBalance
+                : maxWithdraw
+            }
             balanceLabel={
               isCollateralDeposit(mode)
-                ? `Wallet: ${shortenNumber(position.collateralBalance, 4)}`
+                ? `Wallet: ${shortenNumber(depositIsDola ? dolaBalance : position.collateralBalance, 4)}`
                 : `Deposited: ${shortenNumber(position.deposits, 4)}`
             }
           />
         )}
-        {usesDebt(mode) && (
+        {usesDebt(mode) && !leverageUpActive && (
           <AmountInput
-            label={isDebtBorrow(mode) ? "Borrow DOLA" : "Repay DOLA"}
+            label={
+              leverageDownActive
+                ? "Extra DOLA to repay from wallet (optional)"
+                : isDebtBorrow(mode)
+                  ? "Borrow DOLA"
+                  : "Repay DOLA"
+            }
             symbol="DOLA"
             value={debt}
             onChange={setDebt}
@@ -327,7 +547,91 @@ export function BorrowForm({
         )}
       </div>
 
-      {isDebtBorrow(mode) && (
+      {leverageUpActive && (
+        <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
+          <LeverageSlider level={leverageLevel} min={1.05} max={maxLev} onChange={setLeverageLevel} />
+          <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
+          <div className="space-y-1 border-t border-border/60 pt-2">
+            <ImpactRow
+              label="DOLA borrowed for the boost"
+              value={`≈ ${shortenNumber(levDola, 2)} DOLA`}
+              loading={upLoading}
+            />
+            <ImpactRow
+              label={`${market.name} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}`}
+              value={`≈ ${shortenNumber(expectedCollateralAdded, 4)} (min ${shortenNumber(minCollateralOut, 4)})`}
+              loading={upLoading}
+            />
+          </div>
+        </div>
+      )}
+
+      {leverageDownActive && colNum > 0 && (
+        <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
+          <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
+          <div className="space-y-1 border-t border-border/60 pt-2">
+            <ImpactRow
+              label="DOLA from collateral sale"
+              value={`≈ ${shortenNumber(downDolaOut, 2)} (min ${shortenNumber(minDolaOut, 2)})`}
+              loading={downLoading}
+            />
+            <ImpactRow
+              label="Debt repaid"
+              value={`≈ ${shortenNumber(debtReducedByDeleverage + debtNum, 2)} DOLA`}
+              loading={downLoading}
+            />
+            {minDolaOut > position.debt && (
+              <ImpactRow
+                label="DOLA sent to your wallet"
+                value={`≈ ${shortenNumber(minDolaOut - position.debt, 2)} DOLA`}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {sellDbrAvailable && (
+        <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
+          <label className="flex cursor-pointer items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <Zap className="size-4 text-primary" />
+              Sell DBR towards the repayment
+            </span>
+            <input
+              type="checkbox"
+              checked={sellDbr}
+              onChange={(e) => setSellDbr(e.target.checked)}
+              className="size-4 accent-[var(--color-primary)]"
+            />
+          </label>
+          {sellDbrActive && (
+            <>
+              <AmountInput
+                label="DBR to sell"
+                symbol="DBR"
+                value={dbrSellAmount}
+                onChange={setDbrSellAmount}
+                max={accountDbr.balance}
+                balanceLabel={`Balance: ${shortenNumber(accountDbr.balance, 2)}`}
+              />
+              <div className="space-y-1 text-xs text-muted-foreground">
+                <div className="flex justify-between">
+                  <span>Estimated DOLA from sale</span>
+                  <span className="tabular-nums">
+                    ≈ {shortenNumber(estDolaFromDbr, 2)} (min {shortenNumber(minDolaFromDbr, 2)})
+                  </span>
+                </div>
+                <p className="italic">
+                  The sale proceeds count towards the repayment — the rest is pulled from your
+                  wallet. Selling DBR reduces your fixed-rate runway.
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {(isDebtBorrow(mode) || leverageUpActive) && (
         <DbrAutoBuySection
           enabled={autoBuyDbr}
           onToggle={setAutoBuyChoice}
@@ -375,11 +679,7 @@ export function BorrowForm({
         </ConnectButton.Custom>
       ) : (
         <Button className="w-full" size="lg" disabled={!canSubmit} onClick={submit}>
-          {isPending
-            ? "Confirming…"
-            : waitingForEstimate && hasInput
-              ? "Estimating DBR cost…"
-              : MODES.find((m) => m.key === mode)!.label}
+          {submitLabel}
         </Button>
       )}
 

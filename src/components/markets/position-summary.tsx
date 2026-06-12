@@ -90,8 +90,8 @@ export function PositionSummary({
         />
         <Stat
           label="Borrowing power"
-          current={formatDollar(current.newCreditLeft, 2, true)}
-          preview={formatDollar(next.newCreditLeft, 2, true)}
+          current={`${shortenNumber(current.newCreditLeft, 2)} DOLA`}
+          preview={`${shortenNumber(next.newCreditLeft, 2)} DOLA`}
           changed={changed}
         />
         <Stat

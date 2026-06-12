@@ -6,6 +6,8 @@ import { useMarket } from "@/hooks/use-markets";
 import { useAccountPosition, useAccountDbr } from "@/hooks/use-account-position";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { BorrowForm } from "@/components/markets/borrow-form";
+import { RewardsCard } from "@/components/markets/rewards-card";
+import { GovCard } from "@/components/markets/gov-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -104,6 +106,33 @@ export function MarketView({ marketName }: { marketName: string }) {
         </Card>
 
         <div className="space-y-6">
+          {market.isInv && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">About INV staking &amp; DBR streaming</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm text-muted-foreground">
+                {market.extraApy > 0 && (
+                  <p>
+                    DBR Rewards APR: <span className="font-medium text-foreground">{formatPercent(market.extraApy)}</span>
+                  </p>
+                )}
+                {market.supplyApy > 0 && (
+                  <p>
+                    INV Staking APY: <span className="font-medium text-foreground">{formatPercent(market.supplyApy)}</span>
+                  </p>
+                )}
+                <p>
+                  INV stakers on FiRM are streamed DBR continuously — claimable below. DBR lets you
+                  borrow DOLA for free or can be sold.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {market.hasClaimableRewards && <RewardsCard market={market} escrow={position.escrow} />}
+          {market.isGovTokenCollateral && <GovCard market={market} escrow={position.escrow} />}
+
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Market overview</CardTitle>
@@ -111,9 +140,9 @@ export function MarketView({ marketName }: { marketName: string }) {
             <CardContent className="grid grid-cols-2 gap-y-5">
               <KeyStat label="Oracle price" value={formatDollar(market.price, market.price < 10 ? 4 : 2)} />
               <KeyStat label="Collateral factor" value={formatPercent(market.collateralFactor * 100, 0)} />
-              <KeyStat label="Total borrowed" value={shortenNumber(market.totalDebt, 2, true)} />
-              <KeyStat label="Available to borrow" value={shortenNumber(market.leftToBorrow, 2, true)} />
-              <KeyStat label="DOLA liquidity" value={shortenNumber(market.dolaLiquidity, 2, true)} />
+              <KeyStat label="Total borrowed" value={`${shortenNumber(market.totalDebt, 2)} DOLA`} />
+              <KeyStat label="Available to borrow" value={`${shortenNumber(market.leftToBorrow, 2)} DOLA`} />
+              <KeyStat label="DOLA liquidity" value={`${shortenNumber(market.dolaLiquidity, 2)} DOLA`} />
               <KeyStat label="Min debt" value={`${shortenNumber(market.minDebt, 0)} DOLA`} />
               <KeyStat label={market.rewardTypeLabel || "Supply APY"} value={apy > 0 ? formatPercent(apy) : "—"} />
               <KeyStat label="Oracle type" value={market.oracleType} />

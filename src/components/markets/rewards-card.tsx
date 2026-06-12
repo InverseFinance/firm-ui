@@ -1,0 +1,102 @@
+"use client";
+
+import { useState } from "react";
+import type { Address } from "viem";
+import { Gift } from "lucide-react";
+import type { FirmMarket } from "@/types/firm";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useMarketRewards } from "@/hooks/use-rewards";
+import { useFirmAction } from "@/hooks/use-firm-actions";
+import { txClaimRewards } from "@/lib/rewards";
+import { formatDollar, shortenNumber } from "@/lib/format";
+
+function TokenIcon({ image, symbol }: { image?: string; symbol: string }) {
+  const [errored, setErrored] = useState(false);
+  if (!image || errored) {
+    return (
+      <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-[9px] font-semibold text-secondary-foreground">
+        {symbol.slice(0, 3).toUpperCase()}
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={image}
+      alt={symbol}
+      width={24}
+      height={24}
+      onError={() => setErrored(true)}
+      className="size-6 shrink-0 rounded-full bg-secondary object-contain"
+    />
+  );
+}
+
+export function RewardsCard({ market, escrow }: { market: FirmMarket; escrow: Address | null }) {
+  const { rewards, extraRewardPools, totalUsd, isLoading, refetch } = useMarketRewards(market, escrow);
+  const { run, isPending } = useFirmAction(refetch);
+
+  if (!market.hasClaimableRewards) return null;
+
+  const visible = rewards.filter((r) => r.balanceUsd >= 0.1 || (!r.price && r.balance > 0));
+  const hasClaimable = visible.length > 0 && totalUsd > 0.001;
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Gift className="size-4 text-primary" />
+          {market.isInv ? "DBR Rewards" : "Claimable Rewards"}
+        </CardTitle>
+        {hasClaimable && (
+          <span className="text-sm font-semibold tabular-nums text-success">
+            {formatDollar(totalUsd, 2)}
+          </span>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!escrow ? (
+          <p className="text-sm text-muted-foreground">
+            This market has rewards but you don&apos;t have a position in it yet.
+          </p>
+        ) : isLoading ? (
+          <Skeleton className="h-16 w-full" />
+        ) : !hasClaimable ? (
+          <p className="text-sm text-muted-foreground">
+            No claimable rewards at the moment — they&apos;ll show here once worth at least $0.1.
+          </p>
+        ) : (
+          <>
+            <div className="divide-y divide-border/60">
+              {visible.map((r) => (
+                <div key={r.token} className="flex items-center justify-between py-2 text-sm">
+                  <span className="flex items-center gap-2 font-medium">
+                    <TokenIcon image={r.image} symbol={r.symbol} />
+                    {r.symbol}
+                  </span>
+                  <span className="tabular-nums">
+                    {shortenNumber(r.balance, 4)}
+                    {r.price > 0 && (
+                      <span className="ml-2 text-muted-foreground">{formatDollar(r.balanceUsd, 2)}</span>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <Button
+              className="w-full"
+              disabled={isPending}
+              onClick={() =>
+                run("Claim rewards", () => txClaimRewards(market, escrow, extraRewardPools))
+              }
+            >
+              {isPending ? "Claiming…" : "Claim rewards"}
+            </Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

@@ -57,20 +57,48 @@ bun run dev
 - Phasing-out market messaging and borrow-paused handling.
 - Usable without a connected wallet (browse markets, see APYs/CF/liquidity).
 - **Auto-buy DBR** on borrow (curve-v2 helper + EIP-712 `BorrowOnBehalf` permit):
-  duration presets, live on-chain cost estimate, cost added to the health preview.
+  duration presets (1/3/6/12 months), live on-chain cost estimate, cost added to
+  the health preview.
+- **Reward claims** per market: INV (DBR streaming via `claimDBR`), cvxCRV, cvxFXS,
+  CVX (with extra reward pools via `claimTo`), and Convex-LP markets
+  (`convexRewardsAddress` pools, CRV + minted CVX + extra rewards), with token
+  logos and on-chain symbol/decimals fallback for unknown reward tokens.
+- **Governance delegation** for gov-token collaterals (INV, gOHM, COMP) —
+  view current delegate, change via `escrow.delegate`.
+- **Leverage / deleverage (ALE)**: leverage slider (max derived from CF), live
+  double-quotes via the inverse.finance ale-proxy (1inch/Odos/Enso), EIP-712
+  permits signed for the ALE, transformer encodings per market type
+  (`marketAddress`, `marketAddressAndAmount`, Pendle data), direct DOLA-LP
+  leverage without swap (`isAleWithoutSwap`), yearn-vault min-mint conversion via
+  `pricePerShare`, optional DBR auto-buy riding along, and deleverage with
+  debt-capped repayment. Availability gated by the on-chain `ALE.markets()`
+  registration, mirroring the legacy `hasAleFeat`.
+
+- **Auto-sell DBR** on repay: sell DBR towards the repayment (helper
+  `sellDbrAndRepayOnBehalf` / `sellDbrRepayAndWithdrawOnBehalf` with a
+  `WithdrawOnBehalf` permit), with the wallet-DOLA requirement reduced by the
+  sale proceeds.
+- **DOLA as leverage deposit** for DOLA-LP collaterals: deposit DOLA instead of
+  the LP token when leveraging (`depositCollateral=false` ALE path, min-out
+  covering the total DOLA converted).
+- **Exact Curve-pool math for LP leverage** (`src/lib/curve-lp.ts`, ported from
+  the legacy `nonProxySwapGetters`): LP-out via `calc_token_amount` and DOLA-out
+  via `calc_withdraw_one_coin` on the real pool, with the DOLA coin index read
+  from the ALE market-helper, NG vs classic/meta ABI variants, sDOLA
+  conversion on deposit/withdraw for sDOLA-paired pools, and root-LP ↔ vault
+  share conversion via `pricePerShare` for yearn markets. Oracle-price estimate
+  only as a fallback when the pool calls fail.
 
 ## Roadmap (next iterations)
 
 These advanced features from the legacy UI are scaffolded for but not yet ported:
 
-1. **Auto-sell DBR** on repay / loan extension (helper `sellDbrAndRepayOnBehalf`,
-   `buyDbrAndBorrowOnBehalf` extend flow).
-2. **Leverage / deleverage** (ALE) incl. "DOLA as deposit" for DOLA-LP collaterals
-   (1inch / Odos / Enso aggregator proxy via the Inverse API).
-3. **Reward claims** per market (INV/DBR streaming, cvxCRV, CVX, Convex LP, Zapper).
-4. **Governance actions** (delegation) for gov-token collaterals (INV, gOHM, COMP).
-5. **Charts** (collateral price history, position worth evolution).
-6. Native-ETH deposit/withdraw convenience for the WETH market.
+1. **Loan extension** (`buyDbrAndBorrowOnBehalf` extend flow on existing debt).
+2. Deleverage for sDOLA-paired LPs (needs the sDOLA exchange-rate conversion;
+   both such markets are phasing out).
+3. cvxCRV reward-weight preferences (`setRewardWeight`).
+4. **Charts** (collateral price history, position worth evolution).
+5. Native-ETH deposit/withdraw convenience for the WETH market.
 
 ## Layout
 

@@ -34,8 +34,8 @@ export function ProtocolStats() {
 
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Stat label="Total Borrowed" value={shortenNumber(totalBorrowed, 2, true)} loading={isLoading} />
-      <Stat label="Available Liquidity" value={shortenNumber(totalLiquidity, 2, true)} loading={isLoading} />
+      <Stat label="Total Borrowed" value={`${shortenNumber(totalBorrowed, 2)} DOLA`} loading={isLoading} />
+      <Stat label="Available Liquidity" value={`${shortenNumber(totalLiquidity, 2)} DOLA`} loading={isLoading} />
       <Stat label="DBR Price" value={dbr ? formatDollar(dbr.priceUsd, 4) : "—"} loading={!dbr} />
       <Stat label="DOLA Price" value={formatDollar(dola, 4)} loading={isLoading} />
     </div>

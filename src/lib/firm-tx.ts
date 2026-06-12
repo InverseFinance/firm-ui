@@ -23,7 +23,7 @@ function requireAccount(): Address {
 }
 
 /** Ensure `spender` is approved to pull at least `amount` of `token` from the user. */
-async function ensureAllowance(token: Address, spender: Address, amount: bigint) {
+export async function ensureAllowance(token: Address, spender: Address, amount: bigint) {
   const owner = requireAccount();
   const allowance = (await readContract(wagmiConfig, {
     address: token,
@@ -197,6 +197,71 @@ export async function txDepositAndBorrowWithDbr(
       ? [market.address as Address, borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s]
       : [market.address as Address, dep, borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
   } as never);
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
+// ---------------------------------------------------------------------------
+// DBR auto-sell on repay (ported from f2sellAndRepayHelper / f2sellAndWithdrawHelper).
+// The helper sells the user's DBR on Curve and puts the proceeds toward the
+// repayment; the user covers the remainder in DOLA. DBR + DOLA are pulled by
+// the HELPER, so both allowances target it.
+// ---------------------------------------------------------------------------
+
+/** min DOLA out for selling `dbrAmount` DBR at `dbrPriceInDola`, with slippage. */
+export function minDolaForDbrSale(
+  dbrAmount: number,
+  dbrPriceInDola: number,
+  slippagePerc: string | number = DEFAULT_DBR_BUY_SLIPPAGE,
+): number {
+  return dbrAmount * dbrPriceInDola * (1 - parseFloat(String(slippagePerc)) / 100);
+}
+
+export async function txSellDbrAndRepay(
+  market: FirmMarket,
+  repayAmount: string,
+  dbrSellAmount: string,
+  minDolaOutNum: number,
+): Promise<Hash> {
+  const repay = dola(repayAmount);
+  const dbrToSell = dola(dbrSellAmount);
+  const minDolaOut = parseUnits(minDolaOutNum.toFixed(8), 18);
+
+  await ensureAllowance(ADDRESSES.DBR, ADDRESSES.f2helper, dbrToSell);
+  if (repay > 0n) await ensureAllowance(DOLA, ADDRESSES.f2helper, repay);
+
+  const hash = await writeContract(wagmiConfig, {
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "sellDbrAndRepayOnBehalf",
+    args: [market.address as Address, repay, minDolaOut, dbrToSell],
+  });
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
+export async function txSellDbrRepayAndWithdraw(
+  market: FirmMarket,
+  repayAmount: string,
+  withdrawAmount: string,
+  dbrSellAmount: string,
+  minDolaOutNum: number,
+): Promise<Hash> {
+  const repay = dola(repayAmount);
+  const withdraw = col(market, withdrawAmount);
+  const dbrToSell = dola(dbrSellAmount);
+  const minDolaOut = parseUnits(minDolaOutNum.toFixed(8), 18);
+
+  await ensureAllowance(ADDRESSES.DBR, ADDRESSES.f2helper, dbrToSell);
+  if (repay > 0n) await ensureAllowance(DOLA, ADDRESSES.f2helper, repay);
+
+  const sig = await getFirmSignature(market.address as Address, withdraw, "WithdrawOnBehalf");
+  const hash = await writeContract(wagmiConfig, {
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "sellDbrRepayAndWithdrawOnBehalf",
+    args: [market.address as Address, repay, minDolaOut, dbrToSell, withdraw, sig.deadline, sig.v, sig.r, sig.s],
+  });
   await waitForTransactionReceipt(wagmiConfig, { hash });
   return hash;
 }
