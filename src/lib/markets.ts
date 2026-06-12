@@ -53,3 +53,28 @@ export function isBtcOrEth(m: FirmMarket): boolean {
 export function isCurveConvex(m: FirmMarket): boolean {
   return /crv|cvx/i.test(m.name) && !/crvusd/i.test(m.name);
 }
+
+// Logos for LP pool tokens (address → image), used to render dual-logo LP icons.
+// Sourced from the legacy variables/images.ts.
+export const LP_PAIR_IMAGES: Record<string, string> = {
+  "0x865377367054516e17014ccded1e7d814edc9ce4": "https://www.inverse.finance/assets/v2/dola-small.png", // DOLA
+  "0xb45ad160634c528cc3d2926d9807104fa3157305": "https://assets.coingecko.com/coins/images/35495/standard/sDOLAlogoFINAL.png?1708922289", // sDOLA
+  "0xf939e0a03fb07f59a73314e73794be0e57ac1b4e": "https://assets.coingecko.com/coins/images/30118/standard/0xf939e0a03fb07f59a73314e73794be0e57ac1b4e.png?1721097561", // crvUSD
+  "0x0655977feb2f289a4ab78af67bab0d17aab84367": "https://assets.coingecko.com/coins/images/51712/standard/scrvusd.jpg?1746671018", // scrvUSD
+  "0x9d39a5de30e57443bff2a8307a4256c8797a3497": "https://assets.coingecko.com/coins/images/33669/standard/sUSDe-Symbol-Color.png?1716307680", // sUSDe
+  "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": "https://cdn.jsdelivr.net/gh/curvefi/curve-assets/images/assets/0xa3931d71877c0e7a3148cb7eb4463524fec27fbd.png", // sUSDS
+  "0x15700b564ca08d9439c58ca5053166e8317aa138": "https://assets.coingecko.com/coins/images/39494/standard/deUSD_Logo_%281%29.png?1723689002", // deUSD
+  "0x66a1e37c9b0eaddca17d3662d6c05f4decf3e110": "https://assets.coingecko.com/coins/images/40008/standard/USR_LOGO.png?1725222638", // USR
+  "0x1202f5c7b4b9e47a1a484e8b270be34dbbc75055": "https://assets.coingecko.com/coins/images/40008/standard/USR_LOGO.png?1725222638", // wstUSR (USR logo, like legacy)
+  "0x3175df0976dfa876431c2e9ee6bc45b65d3473cc": "https://assets.coingecko.com/coins/images/13422/small/frax_logo.png?1608476506", // crvFRAX (FraxBP)
+  "0xa5588f7cdf560811710a2d82d3c9c99769db1dcb": "https://assets.coingecko.com/coins/images/31212/standard/PYUSD_Logo_%282%29.png?1696530039", // FRAXPYUSD pool
+};
+
+/** Both pair-token logos for an LP market, or null when not applicable. */
+export function getLpPairImages(market: FirmMarket): [string, string] | null {
+  const pairs = market.underlying?.pairs;
+  if (!market.underlying?.isLP || !pairs || pairs.length < 2) return null;
+  const a = LP_PAIR_IMAGES[pairs[0].toLowerCase()];
+  const b = LP_PAIR_IMAGES[pairs[1].toLowerCase()];
+  return a && b ? [a, b] : null;
+}
