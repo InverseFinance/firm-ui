@@ -101,10 +101,10 @@ function MarketRow({
           <span
             className={cn(
               "tabular-nums font-medium md:hidden",
-              netApy > 0 ? "text-success" : "text-muted-foreground",
+              netApy > 0 ? "text-success" : "text-foreground",
             )}
           >
-            {hasLiquidity ? formatPercent(netApy) : "—"}
+            {!hasLiquidity ? "—" : netApy > 0 ? formatPercent(netApy) : `Long up to x${maxLev.toFixed(1)}`}
           </span>
         ) : null}
         <span className={cn("tabular-nums font-medium", isLeverageView && "hidden md:inline")}>
@@ -123,10 +123,14 @@ function MarketRow({
       <div className="hidden text-left md:block">
         {isLeverageView ? (
           hasLiquidity ? (
-            <span className={cn("tabular-nums", netApy > 0 ? "text-success" : "text-destructive")}>
-              {formatPercent(netApy)}{" "}
-              <span className="text-xs text-muted-foreground">@ {maxLev.toFixed(1)}x</span>
-            </span>
+            netApy > 0 ? (
+              <span className="tabular-nums text-success">
+                {formatPercent(netApy)}{" "}
+                <span className="text-xs text-muted-foreground">@ {maxLev.toFixed(1)}x</span>
+              </span>
+            ) : (
+              <span className="tabular-nums">Long up to x{maxLev.toFixed(1)}</span>
+            )
           ) : (
             <span className="text-muted-foreground">—</span>
           )
@@ -156,10 +160,6 @@ function MyPositions() {
 
   return (
     <div className="space-y-3">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-        My Positions
-      </h2>
-
       {showDbr && (
         <Card
           className={cn(
@@ -196,6 +196,12 @@ function MyPositions() {
             </div>
           </div>
         </Card>
+      )}
+
+      {positions.length > 0 && (
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          My Positions
+        </h2>
       )}
 
       {positions.length > 0 && (
@@ -325,7 +331,7 @@ export function MarketsExplorer() {
           <HeaderCell>Collateral Factor</HeaderCell>
           <HeaderCell>Total Borrowed</HeaderCell>
           <HeaderCell>Available</HeaderCell>
-          <HeaderCell>{isLeverageView ? "Net-Yield @ max leverage" : "Supply APY"}</HeaderCell>
+          <HeaderCell>{isLeverageView ? "Net-Yield / Max Long" : "Supply APY"}</HeaderCell>
           <div />
         </div>
 

@@ -9,6 +9,8 @@ import {
   useLiquidations,
 } from "@/hooks/use-firm-stats";
 import { AssetIcon } from "@/components/markets/asset-icon";
+import { MarketsDistribution } from "@/components/stats/markets-distribution";
+import { FirmUsersTable } from "@/components/stats/firm-users-table";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -125,8 +127,9 @@ function MarketCell({ market }: { market?: FirmMarket }) {
 }
 
 const TABS = [
+  { key: "markets", label: "Markets" },
   { key: "positions", label: "Positions" },
-  { key: "users", label: "DBR Users" },
+  { key: "users", label: "FiRM Users" },
   { key: "spenders", label: "Spenders" },
   { key: "replenishments", label: "Replenishments" },
   { key: "liquidations", label: "Liquidations" },
@@ -138,11 +141,11 @@ const MAX_ROWS = 100;
 export default function StatsPage() {
   const { markets } = useMarkets();
   const { positions, totals, nbUniqueUsers, isLoading: posLoading } = useFirmPositions();
-  const { holders, spenders, dbrHeldByAllUsers, isLoading: holdersLoading } = useDbrHolders();
+  const { spenders, dbrHeldByAllUsers, isLoading: holdersLoading } = useDbrHolders();
   const { events: replenishments, isLoading: repLoading } = useReplenishments();
   const { liquidations, isLoading: liqLoading } = useLiquidations();
 
-  const [tab, setTab] = useState<TabKey>("positions");
+  const [tab, setTab] = useState<TabKey>("markets");
   const [search, setSearch] = useState("");
 
   const marketByAddress = useMemo(() => {
@@ -187,26 +190,6 @@ export default function StatsPage() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positions, q]);
-
-  const userRows = useMemo(() => {
-    return holders
-      .filter((h) => matchUser(h.user))
-      .sort((a, b) => b.balance - a.balance)
-      .slice(0, MAX_ROWS)
-      .map((h) => [
-        <AddressLink key="u" address={h.user} />,
-        shortenNumber(h.balance, 2),
-        h.deficit < 0 ? (
-          <span key="d" className="text-destructive">
-            {shortenNumber(h.deficit, 2)}
-          </span>
-        ) : (
-          "—"
-        ),
-        h.debt > 0 ? `${shortenNumber(h.debt, 2)} DOLA` : "—",
-      ]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [holders, q]);
 
   const spenderRows = useMemo(() => {
     return spenders
@@ -285,14 +268,17 @@ export default function StatsPage() {
             ))}
           </TabsList>
         </Tabs>
-        <Input
-          placeholder="Filter by address…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className={cn("max-w-xs font-mono text-xs")}
-        />
+        {tab !== "markets" && (
+          <Input
+            placeholder="Filter by address…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className={cn("max-w-xs font-mono text-xs")}
+          />
+        )}
       </div>
 
+      {tab === "markets" && <MarketsDistribution />}
       {tab === "positions" && (
         <Table
           headers={["User", "Market", "Deposits", "Debt", "Borrow limit", "Liquidatable"]}
@@ -300,13 +286,7 @@ export default function StatsPage() {
           isLoading={posLoading}
         />
       )}
-      {tab === "users" && (
-        <Table
-          headers={["User", "DBR Balance", "DBR Deficit", "Debt"]}
-          rows={userRows}
-          isLoading={holdersLoading}
-        />
-      )}
+      {tab === "users" && <FirmUsersTable search={search} />}
       {tab === "spenders" && (
         <Table
           headers={["User", "Debt", "DBR Balance", "Monthly burn", "Depletion"]}
@@ -329,9 +309,11 @@ export default function StatsPage() {
         />
       )}
 
-      <p className="mt-3 text-xs text-muted-foreground">
-        Showing up to {MAX_ROWS} rows per table — use the address filter to narrow down.
-      </p>
+      {tab !== "markets" && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Showing up to {MAX_ROWS} rows per table — use the address filter to narrow down.
+        </p>
+      )}
     </div>
   );
 }

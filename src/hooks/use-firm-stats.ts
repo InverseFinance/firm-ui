@@ -120,6 +120,23 @@ export function useDbrHolders() {
   };
 }
 
+export type MarketTvl = { tvl: number; market: { name: string; address: string } };
+
+export function useFirmTvl() {
+  const query = useQuery({
+    queryKey: ["firm", "tvl"],
+    queryFn: () =>
+      apiGet<{ firmTotalTvl: number; firmTvls: MarketTvl[] }>("/f2/tvl?cacheFirst=true"),
+    staleTime: STALE,
+    refetchInterval: 120_000,
+  });
+  return {
+    totalTvl: query.data?.firmTotalTvl ?? 0,
+    tvls: query.data?.firmTvls ?? [],
+    isLoading: query.isLoading,
+  };
+}
+
 export type Replenishment = {
   txHash: string;
   timestamp: number;

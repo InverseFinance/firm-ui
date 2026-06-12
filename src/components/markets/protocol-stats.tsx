@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useMarkets, useDbrPrice, useDolaPrice } from "@/hooks/use-markets";
+import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDollar, shortenNumber } from "@/lib/format";
@@ -23,6 +24,7 @@ export function ProtocolStats() {
   const { markets, isLoading } = useMarkets();
   const dbr = useDbrPrice();
   const dola = useDolaPrice();
+  const { totalTvl, isLoading: tvlLoading } = useFirmTvl();
 
   const { totalBorrowed, totalLiquidity, count } = useMemo(() => {
     return {
@@ -40,7 +42,7 @@ export function ProtocolStats() {
         loading={!dbr}
       />
       <Stat label="Total Borrowed" value={`${shortenNumber(totalBorrowed, 2)} DOLA`} loading={isLoading} />
-      <Stat label="Available Liquidity" value={`${shortenNumber(totalLiquidity, 2)} DOLA`} loading={isLoading} />
+      <Stat label="FiRM TVL" value={shortenNumber(totalTvl, 2, true)} loading={tvlLoading} />
       <Stat label="DBR Price" value={dbr ? formatDollar(dbr.priceUsd, 4) : "—"} loading={!dbr} />
       <Stat label="DOLA Price" value={formatDollar(dola, 4)} loading={isLoading} />
     </div>
