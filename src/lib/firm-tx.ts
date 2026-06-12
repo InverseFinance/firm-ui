@@ -8,7 +8,7 @@ import {
   getAccount,
 } from "@wagmi/core";
 import { parseUnits, formatUnits, maxUint256, type Address, type Hash } from "viem";
-import { wagmiConfig } from "@/lib/wagmi";
+import { wagmiConfig, httpPublicClient } from "@/lib/wagmi";
 import { ERC20_ABI, F2_MARKET_ABI, F2_HELPER_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { getFirmSignature } from "@/lib/firm-sign";
@@ -135,12 +135,24 @@ export async function approxDbrAndDolaNeeded(
   slippagePerc: string | number = DEFAULT_DBR_BUY_SLIPPAGE,
 ): Promise<DbrApprox> {
   const durationSecs = BigInt(Math.round(durationDays)) * ONE_DAY_SECS;
-  const [dolaForDbr, dbrNeeded] = (await readContract(wagmiConfig, {
+  const call = {
     address: ADDRESSES.f2helper,
     abi: F2_HELPER_ABI,
     functionName: "approximateDolaAndDbrNeeded",
     args: [borrowAmount, durationSecs, CURVE_HELPER_ITERATIONS],
-  })) as readonly [bigint, bigint];
+  } as const;
+  let result: readonly [bigint, bigint];
+  try {
+    result = (await readContract(wagmiConfig, call)) as readonly [bigint, bigint];
+  } catch (e) {
+    console.log(e)
+    // Retry once over the configured HTTP RPC in case the wallet-connector
+    // transport hiccuped. Note: deterministic reverts (e.g. the Curve math
+    // failing with "Unsafe value for y" on very large amounts) fail on both
+    // paths and surface to the UI as "Could not estimate the DBR cost".
+    result = (await httpPublicClient.readContract(call)) as readonly [bigint, bigint];
+  }
+  const [dolaForDbr, dbrNeeded] = result;
 
   const slip = parseFloat(String(slippagePerc));
   const costBps = BigInt(Math.round(10000 + slip * 100));
@@ -201,6 +213,32 @@ export async function txDepositAndBorrowWithDbr(
   return hash;
 }
 
+/**
+ * Extend an existing loan: buy DBR for `durationDays` covering the market debt,
+ * paid for by borrowing the DBR cost (added to the debt). Ported from
+ * f2ExtendMarketLoan: borrow param is 0, the signed amount is dolaForDbr.
+ */
+export async function txExtendLoan(
+  market: FirmMarket,
+  marketUserDebt: number,
+  durationDays: number,
+  slippagePerc: string | number = DEFAULT_DBR_BUY_SLIPPAGE,
+): Promise<Hash> {
+  if (marketUserDebt <= 0) throw new Error("No debt to extend");
+  const debtBn = parseUnits(marketUserDebt.toFixed(8), 18);
+  const approx = await approxDbrAndDolaNeeded(debtBn, durationDays, slippagePerc);
+
+  const sig = await getFirmSignature(market.address as Address, approx.dolaForDbr, "BorrowOnBehalf");
+  const hash = await writeContract(wagmiConfig, {
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "buyDbrAndBorrowOnBehalf",
+    args: [market.address as Address, 0n, approx.dolaForDbr, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
+  });
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
 // ---------------------------------------------------------------------------
 // DBR auto-sell on repay (ported from f2sellAndRepayHelper / f2sellAndWithdrawHelper).
 // The helper sells the user's DBR on Curve and puts the proceeds toward the
@@ -209,6 +247,106 @@ export async function txDepositAndBorrowWithDbr(
 // ---------------------------------------------------------------------------
 
 /** min DOLA out for selling `dbrAmount` DBR at `dbrPriceInDola`, with slippage. */
+// ---------------------------------------------------------------------------
+// Native-ETH convenience for the WETH market (ported from util/f2.ts native
+// flows). The helper wraps incoming ETH / unwraps outgoing WETH; withdrawals
+// and borrows are authorized via the usual EIP-712 permits signed for the helper.
+// ---------------------------------------------------------------------------
+
+export async function txDepositNative(market: FirmMarket, amount: string): Promise<Hash> {
+  const hash = await writeContract(wagmiConfig, {
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "depositNativeEthOnBehalf",
+    args: [market.address as Address],
+    value: dola(amount), // ETH, 18 decimals
+  });
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
+export async function txWithdrawNative(market: FirmMarket, amount: string): Promise<Hash> {
+  const wd = col(market, amount);
+  const sig = await getFirmSignature(market.address as Address, wd, "WithdrawOnBehalf");
+  const hash = await writeContract(wagmiConfig, {
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "withdrawNativeEthOnBehalf",
+    args: [market.address as Address, wd, sig.deadline, sig.v, sig.r, sig.s],
+  });
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
+export async function txDepositNativeAndBorrow(
+  market: FirmMarket,
+  depositAmount: string,
+  borrowAmount: string,
+): Promise<Hash> {
+  const borrow = dola(borrowAmount);
+  const sig = await getFirmSignature(market.address as Address, borrow, "BorrowOnBehalf");
+  const hash = await writeContract(wagmiConfig, {
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "depositNativeEthAndBorrowOnBehalf",
+    args: [market.address as Address, borrow, sig.deadline, sig.v, sig.r, sig.s],
+    value: dola(depositAmount),
+  });
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
+export async function txDepositNativeAndBorrowWithDbr(
+  market: FirmMarket,
+  depositAmount: string,
+  borrowAmount: string,
+  durationDays: number,
+  slippagePerc: string | number = DEFAULT_DBR_BUY_SLIPPAGE,
+): Promise<Hash> {
+  const borrow = dola(borrowAmount);
+  if (borrow <= 0n) throw new Error("Nothing to borrow");
+  const approx = await approxDbrAndDolaNeeded(borrow, durationDays, slippagePerc);
+  const sig = await getFirmSignature(market.address as Address, approx.maxDola, "BorrowOnBehalf");
+  const hash = await writeContract(wagmiConfig, {
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "depositNativeEthBuyDbrAndBorrowOnBehalf",
+    args: [
+      market.address as Address,
+      borrow,
+      approx.dolaForDbrWithSlippage,
+      approx.minDbr,
+      sig.deadline,
+      sig.v,
+      sig.r,
+      sig.s,
+    ],
+    value: dola(depositAmount),
+  });
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
+export async function txRepayAndWithdrawNative(
+  market: FirmMarket,
+  repayAmount: string,
+  withdrawAmount: string,
+): Promise<Hash> {
+  const repay = dola(repayAmount);
+  const withdraw = col(market, withdrawAmount);
+  // the helper pulls the DOLA to repay
+  if (repay > 0n) await ensureAllowance(DOLA, ADDRESSES.f2helper, repay);
+  const sig = await getFirmSignature(market.address as Address, withdraw, "WithdrawOnBehalf");
+  const hash = await writeContract(wagmiConfig, {
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "repayAndWithdrawNativeEthOnBehalf",
+    args: [market.address as Address, repay, withdraw, sig.deadline, sig.v, sig.r, sig.s],
+  });
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+  return hash;
+}
+
 export function minDolaForDbrSale(
   dbrAmount: number,
   dbrPriceInDola: number,
@@ -246,6 +384,7 @@ export async function txSellDbrRepayAndWithdraw(
   withdrawAmount: string,
   dbrSellAmount: string,
   minDolaOutNum: number,
+  withdrawAsNativeEth = false,
 ): Promise<Hash> {
   const repay = dola(repayAmount);
   const withdraw = col(market, withdrawAmount);
@@ -259,7 +398,9 @@ export async function txSellDbrRepayAndWithdraw(
   const hash = await writeContract(wagmiConfig, {
     address: ADDRESSES.f2helper,
     abi: F2_HELPER_ABI,
-    functionName: "sellDbrRepayAndWithdrawOnBehalf",
+    functionName: withdrawAsNativeEth
+      ? "sellDbrRepayAndWithdrawNativeEthOnBehalf"
+      : "sellDbrRepayAndWithdrawOnBehalf",
     args: [market.address as Address, repay, minDolaOut, dbrToSell, withdraw, sig.deadline, sig.v, sig.r, sig.s],
   });
   await waitForTransactionReceipt(wagmiConfig, { hash });

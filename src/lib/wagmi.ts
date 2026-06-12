@@ -30,3 +30,14 @@ declare module "wagmi" {
     config: typeof wagmiConfig;
   }
 }
+
+// Direct HTTP-only client for gas-heavy view calls (e.g. the helper's 20-iteration
+// DBR approximation). Wallet RPCs reached via unstable_connector sometimes cap
+// eth_call gas and revert — and viem's fallback treats reverts as deterministic,
+// so it won't retry them on the next transport. Use this as an explicit retry.
+import { createPublicClient } from "viem";
+
+export const httpPublicClient = createPublicClient({
+  chain: mainnet,
+  transport: http(rpcUrl || undefined),
+});

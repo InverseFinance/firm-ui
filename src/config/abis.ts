@@ -56,6 +56,8 @@ export const F2_ESCROW_ABI = parseAbi([
   "function claimTo(address to, address[] extraRewards)",
   "function claimable() view returns (uint256)",
   "function claimDBR()",
+  // cvxCRV escrow only: weight of the stablecoin (crvUSD) reward group, in bps
+  "function setRewardWeight(uint256)",
 ]);
 
 // FiRM helper (curve-v2 variant, deployed at the ALE address) — combined txs with
@@ -67,6 +69,13 @@ export const F2_HELPER_ABI = parseAbi([
   "function buyDbrAndBorrowOnBehalf(address market, uint256 dolaAmount, uint256 dolaParam, uint256 dbrParam, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
   "function sellDbrAndRepayOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell)",
   "function sellDbrRepayAndWithdrawOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  // native-ETH convenience (WETH market): the helper wraps/unwraps
+  "function depositNativeEthOnBehalf(address market) payable",
+  "function withdrawNativeEthOnBehalf(address market, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  "function depositNativeEthAndBorrowOnBehalf(address market, uint256 dolaAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s) payable",
+  "function depositNativeEthBuyDbrAndBorrowOnBehalf(address market, uint256 dolaAmount, uint256 dolaParam, uint256 dbrParam, uint256 deadline, uint8 v, bytes32 r, bytes32 s) payable",
+  "function repayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  "function sellDbrRepayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
 ]);
 
 export const F2_ORACLE_ABI = parseAbi([
@@ -86,6 +95,7 @@ export const CONVEX_REWARD_POOL_ABI = parseAbi([
 // stkCvxCrv (cvxCRV staking wrapper) — earned is nonpayable on-chain but safe to eth_call.
 export const ST_CVX_CRV_ABI = parseAbi([
   "function earned(address) view returns ((address token, uint256 amount)[])",
+  "function userRewardWeight(address) view returns (uint256)",
 ]);
 
 // cvxFXS staking rewards.

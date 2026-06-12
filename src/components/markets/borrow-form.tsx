@@ -17,7 +17,7 @@ import {
   SlippageInput,
   ImpactRow,
 } from "@/components/markets/leverage-controls";
-import { useDolaBalance } from "@/hooks/use-token-balance";
+import { useDolaBalance, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
@@ -36,6 +36,11 @@ import {
   txSellDbrAndRepay,
   txSellDbrRepayAndWithdraw,
   minDolaForDbrSale,
+  txDepositNative,
+  txWithdrawNative,
+  txDepositNativeAndBorrow,
+  txDepositNativeAndBorrowWithDbr,
+  txRepayAndWithdrawNative,
 } from "@/lib/firm-tx";
 import { txLeverageUp, txLeverageDown, defaultAleSlippage, maxLeverage } from "@/lib/firm-ale";
 
@@ -211,6 +216,10 @@ export function BorrowForm({
   const [aleSlippage, setAleSlippage] = useState(() => defaultAleSlippage(market));
   // LP-leverage initial deposit asset (collateral LP token or DOLA)
   const [depositAsset, setDepositAsset] = useState<"col" | "dola">("col");
+  // WETH market: operate in native ETH (default, like the legacy app) or WETH
+  const isWethMarket = !!market.underlying?.isWrappedChainCoin;
+  const [useNativeEth, setUseNativeEth] = useState(isWethMarket);
+  const ethBalance = useNativeBalance();
 
   const hasDbr = accountDbr.balance > 0;
   const autoBuyDbr = autoBuyChoice ?? !hasDbr;
@@ -225,8 +234,10 @@ export function BorrowForm({
     !market.isLeverageComingSoon &&
     !market.isLeverageSuspended;
   const leverageUpAllowed = leverageAvailable && !market.borrowPaused && !market.isPhasingOut;
-  const leverageUpActive = useLeverage && leverageUpAllowed && mode === "d&b";
-  const leverageDownActive = useLeverage && leverageAvailable && mode === "r&w";
+  // native mode and leverage are mutually exclusive (like the legacy app)
+  const nativeActive = isWethMarket && useNativeEth && !useLeverage;
+  const leverageUpActive = useLeverage && leverageUpAllowed && mode === "d&b" && !nativeActive;
+  const leverageDownActive = useLeverage && leverageAvailable && mode === "r&w" && !nativeActive;
 
   // DOLA-LP markets can take DOLA itself as the initial leverage deposit
   const canDepositDola = !!market.isAleWithoutSwap && !!aleData?.isTransformToDola;
@@ -340,8 +351,11 @@ export function BorrowForm({
         }.`;
       if (depositsDelta + position.deposits <= 0) return "Deposit collateral before borrowing.";
     }
-    if (isCollateralDeposit(mode) && !depositIsDola && colNum > position.collateralBalance + 1e-9)
-      return `Not enough ${market.name} in your wallet.`;
+    if (isCollateralDeposit(mode) && !depositIsDola) {
+      const walletBal = nativeActive ? ethBalance : position.collateralBalance;
+      if (colNum > walletBal + 1e-9)
+        return `Not enough ${nativeActive ? "ETH" : market.name} in your wallet.`;
+    }
     if (depositIsDola && colNum > dolaBalance + 1e-9) return "Not enough DOLA in your wallet.";
     if (mode === "withdraw" || mode === "r&w") {
       if (colNum > maxWithdraw + 1e-9)
@@ -368,7 +382,7 @@ export function BorrowForm({
     mode, colNum, debtNum, dbrCostNum, depositsDelta, debtDelta, position, market, dolaBalance,
     maxWithdraw, leverageUpActive, leverageDownActive, upImpact, downImpact, levDola,
     effectiveBorrowNum, minCollateralOut, depositIsDola, sellDbrActive, dbrSellNum, minDolaFromDbr,
-    accountDbr.balance,
+    accountDbr.balance, nativeActive, ethBalance,
   ]);
 
   const needsDbrWarning = borrowingNow && !autoBuyDbr && accountDbr.balance <= 0;
@@ -411,11 +425,17 @@ export function BorrowForm({
         txLeverageDown(market, aleData!, col, minDolaOut, debt || "0", aleSlippage),
       );
     }
+    // native ETH only matters when collateral actually moves
+    const nativeCol = nativeActive && colNum > 0;
     switch (mode) {
       case "deposit":
-        return run(label, () => txDeposit(market, col));
+        return nativeCol
+          ? run("Deposit ETH", () => txDepositNative(market, col))
+          : run(label, () => txDeposit(market, col));
       case "withdraw":
-        return run(label, () => txWithdraw(market, col));
+        return nativeCol
+          ? run("Withdraw ETH", () => txWithdrawNative(market, col))
+          : run(label, () => txWithdraw(market, col));
       case "borrow":
         return withAutoBuy
           ? run("Borrow + buy DBR", () => txDepositAndBorrowWithDbr(market, "0", debt, durationDays))
@@ -425,16 +445,27 @@ export function BorrowForm({
           ? run("Sell DBR & repay", () => txSellDbrAndRepay(market, debt, dbrSellAmount, minDolaFromDbr))
           : run(label, () => txRepay(market, debt));
       case "d&b":
+        if (nativeCol) {
+          if (debtNum <= 0) return run("Deposit ETH", () => txDepositNative(market, col));
+          return withAutoBuy
+            ? run("Deposit ETH, borrow & buy DBR", () =>
+                txDepositNativeAndBorrowWithDbr(market, col, debt, durationDays),
+              )
+            : run("Deposit ETH & borrow", () => txDepositNativeAndBorrow(market, col, debt));
+        }
         return withAutoBuy
           ? run("Deposit, borrow & buy DBR", () =>
               txDepositAndBorrowWithDbr(market, col || "0", debt, durationDays),
             )
           : run(label, () => txDepositAndBorrow(market, col || "0", debt || "0"));
       case "r&w":
-        return sellDbrActive
-          ? run("Sell DBR, repay & withdraw", () =>
-              txSellDbrRepayAndWithdraw(market, debt || "0", col || "0", dbrSellAmount, minDolaFromDbr),
-            )
+        if (sellDbrActive) {
+          return run("Sell DBR, repay & withdraw", () =>
+            txSellDbrRepayAndWithdraw(market, debt || "0", col || "0", dbrSellAmount, minDolaFromDbr, nativeCol),
+          );
+        }
+        return nativeCol
+          ? run("Repay & withdraw ETH", () => txRepayAndWithdrawNative(market, debt || "0", col))
           : run(label, () => txRepayAndWithdraw(market, debt || "0", col || "0"));
     }
   }
@@ -463,13 +494,37 @@ export function BorrowForm({
         </TabsList>
       </Tabs>
 
-      {(mode === "d&b" || mode === "r&w") && leverageAvailable && (
+      {(mode === "d&b" || mode === "r&w") && leverageAvailable && !nativeActive && (
         <LeverageToggle
           direction={mode === "d&b" ? "up" : "down"}
           enabled={useLeverage}
           onToggle={setUseLeverage}
           disabledReason={mode === "d&b" && !leverageUpAllowed ? "Borrowing disabled" : undefined}
         />
+      )}
+
+      {isWethMarket && !useLeverage && usesCollateral(mode) && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-muted-foreground">Asset:</span>
+          {([true, false] as const).map((n) => (
+            <button
+              key={String(n)}
+              type="button"
+              onClick={() => {
+                setUseNativeEth(n);
+                setCol("");
+              }}
+              className={cn(
+                "rounded-full border px-3 py-1 font-medium transition-colors",
+                useNativeEth === n
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+              )}
+            >
+              {n ? "ETH" : "WETH"}
+            </button>
+          ))}
+        </div>
       )}
 
       {leverageUpActive && canDepositDola && (
@@ -505,22 +560,24 @@ export function BorrowForm({
                 : leverageDownActive
                   ? `Withdraw & sell ${market.name}`
                   : isCollateralDeposit(mode)
-                    ? `Deposit ${market.name}`
-                    : `Withdraw ${market.name}`
+                    ? `Deposit ${nativeActive ? "ETH" : market.name}`
+                    : `Withdraw ${nativeActive ? "ETH" : market.name}`
             }
-            symbol={depositIsDola ? "DOLA" : market.name}
+            symbol={depositIsDola ? "DOLA" : nativeActive ? "ETH" : market.name}
             value={col}
             onChange={setCol}
             max={
               isCollateralDeposit(mode)
                 ? depositIsDola
                   ? dolaBalance
-                  : position.collateralBalance
+                  : nativeActive
+                    ? Math.max(0, ethBalance - 0.01) // keep some ETH for gas
+                    : position.collateralBalance
                 : maxWithdraw
             }
             balanceLabel={
               isCollateralDeposit(mode)
-                ? `Wallet: ${shortenNumber(depositIsDola ? dolaBalance : position.collateralBalance, 4)}`
+                ? `Wallet: ${shortenNumber(depositIsDola ? dolaBalance : nativeActive ? ethBalance : position.collateralBalance, 4)}`
                 : `Deposited: ${shortenNumber(position.deposits, 4)}`
             }
           />
@@ -646,10 +703,7 @@ export function BorrowForm({
 
       {error && <Msg tone="error">{error}</Msg>}
       {!error && borrowingNow && autoBuyDbr && estimateFailed && (
-        <Msg tone="warn">
-          Could not estimate the DBR cost (RPC unreachable). Check your connection or RPC
-          configuration — the transaction is blocked until an estimate is available.
-        </Msg>
+        <Msg tone="warn">Could not estimate the DBR cost.</Msg>
       )}
       {!error && needsDbrWarning && (
         <Msg tone="warn">

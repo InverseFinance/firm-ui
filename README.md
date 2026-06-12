@@ -89,16 +89,23 @@ bun run dev
   share conversion via `pricePerShare` for yearn markets. Oracle-price estimate
   only as a fallback when the pool calls fail.
 
+- **Loan extension**: buy DBR runway for an existing debt, paid by borrowing the
+  cost (`buyDbrAndBorrowOnBehalf` with borrow 0).
+- **cvxCRV reward-weight preferences**: CRV+CVX vs crvUSD split via
+  `escrow.setRewardWeight` (current weight read from the stkCvxCrv wrapper).
+- **Price history chart** per market (oracle price, 1M/3M/6M/ALL ranges).
+- **sDOLA-paired LP deleverage** (transformer min converted to sDOLA units).
+
+- **Native ETH for the WETH market** (default mode, with an ETH/WETH switch):
+  deposit/withdraw ETH directly via the helper (`depositNativeEthOnBehalf`,
+  `withdrawNativeEthOnBehalf` + permit), combined deposit-ETH-and-borrow
+  (with optional DBR auto-buy), repay-and-withdraw-ETH, and the native
+  sell-DBR variant. Native mode and leverage are mutually exclusive, like the
+  legacy app.
+
 ## Roadmap (next iterations)
 
-These advanced features from the legacy UI are scaffolded for but not yet ported:
-
-1. **Loan extension** (`buyDbrAndBorrowOnBehalf` extend flow on existing debt).
-2. Deleverage for sDOLA-paired LPs (needs the sDOLA exchange-rate conversion;
-   both such markets are phasing out).
-3. cvxCRV reward-weight preferences (`setRewardWeight`).
-4. **Charts** (collateral price history, position worth evolution).
-5. Native-ETH deposit/withdraw convenience for the WETH market.
+1. Position worth-evolution chart (account history).
 
 ## Layout
 

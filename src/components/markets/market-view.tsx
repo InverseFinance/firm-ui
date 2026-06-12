@@ -8,6 +8,9 @@ import { AssetIcon } from "@/components/markets/asset-icon";
 import { BorrowForm } from "@/components/markets/borrow-form";
 import { RewardsCard } from "@/components/markets/rewards-card";
 import { GovCard } from "@/components/markets/gov-card";
+import { ExtendLoanCard } from "@/components/markets/extend-loan-card";
+import { CvxCrvPreferencesCard } from "@/components/markets/cvxcrv-preferences-card";
+import { PriceChart } from "@/components/markets/price-chart";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -130,7 +133,9 @@ export function MarketView({ marketName }: { marketName: string }) {
             </Card>
           )}
 
+          <ExtendLoanCard market={market} position={position} onDone={refetch} />
           {market.hasClaimableRewards && <RewardsCard market={market} escrow={position.escrow} />}
+          {market.name === "cvxCRV" && <CvxCrvPreferencesCard market={market} escrow={position.escrow} />}
           {market.isGovTokenCollateral && <GovCard market={market} escrow={position.escrow} />}
 
           <Card>
@@ -164,6 +169,10 @@ export function MarketView({ marketName }: { marketName: string }) {
             </CardContent>
           </Card>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <PriceChart market={market} />
       </div>
     </div>
   );

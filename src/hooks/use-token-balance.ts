@@ -1,6 +1,6 @@
 "use client";
 
-import { useAccount, useReadContract } from "wagmi";
+import { useAccount, useBalance, useReadContract } from "wagmi";
 import { formatUnits, type Address } from "viem";
 import { ERC20_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
@@ -19,4 +19,14 @@ export function useTokenBalance(token?: Address, decimals = 18): number {
 
 export function useDolaBalance(): number {
   return useTokenBalance(ADDRESSES.DOLA as Address, 18);
+}
+
+/** Native ETH balance of the connected wallet. */
+export function useNativeBalance(): number {
+  const { address } = useAccount();
+  const { data } = useBalance({
+    address,
+    query: { enabled: !!address, refetchInterval: 30_000 },
+  });
+  return data ? Number(formatUnits(data.value, 18)) : 0;
 }
