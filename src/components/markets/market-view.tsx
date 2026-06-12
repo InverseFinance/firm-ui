@@ -1,9 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ExternalLink } from "lucide-react";
-import { useMarket } from "@/hooks/use-markets";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BarChart3,
+  ExternalLink,
+  Flame,
+  Sparkles,
+  Wallet,
+} from "lucide-react";
+import { useMarket, useDbrPrice } from "@/hooks/use-markets";
 import { useAccountPosition, useAccountDbr } from "@/hooks/use-account-position";
+import { calculateNetApy, theoreticalMaxLeverage } from "@/lib/firm-math";
+import { cn } from "@/lib/utils";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { BorrowForm } from "@/components/markets/borrow-form";
 import { RewardsCard } from "@/components/markets/rewards-card";
@@ -31,6 +41,8 @@ export function MarketView({ marketName }: { marketName: string }) {
   const { market, isLoading } = useMarket(marketName);
   const { position, refetch } = useAccountPosition(market);
   const accountDbr = useAccountDbr();
+  const dbr = useDbrPrice();
+  const dbrPriceUsd = dbr?.priceUsd ?? 0;
 
   if (isLoading) {
     return (
@@ -59,52 +71,116 @@ export function MarketView({ marketName }: { marketName: string }) {
   }
 
   const apy = market.supplyApy + (market.extraApy || 0);
+  const maxLev = theoreticalMaxLeverage(market.collateralFactor);
+  const netApy = calculateNetApy(apy, market.collateralFactor, dbrPriceUsd);
+  const hasLiquidity = market.leftToBorrow >= 1;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="relative mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      {/* decorative glow */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-16 left-1/2 h-64 w-[38rem] max-w-full -translate-x-1/2 rounded-full bg-primary/10 blur-3xl"
+      />
+
       <Link
         href="/"
-        className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        className="relative mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeft className="size-4" /> All markets
       </Link>
 
-      <div className="mb-6 flex flex-wrap items-center gap-4">
-        <AssetIcon market={market} size={48} />
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold">{market.name}</h1>
-            {market.badgeInfo && <Badge variant="secondary">{market.badgeInfo}</Badge>}
-            {market.isPhasingOut && <Badge variant="muted">Phasing out</Badge>}
-            {market.borrowPaused && !market.isPhasingOut && <Badge variant="warning">Borrow paused</Badge>}
+      <div className="relative mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <AssetIcon market={market} size={56} />
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-3xl font-semibold tracking-tight">{market.name}</h1>
+              {market.badgeInfo && !/phasing out/i.test(market.badgeInfo) && (
+                <Badge variant="secondary">{market.badgeInfo}</Badge>
+              )}
+              {market.isPhasingOut && <Badge variant="muted">Phasing out</Badge>}
+              {market.borrowPaused && !market.isPhasingOut && <Badge variant="warning">Borrow paused</Badge>}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {market.collateralName || market.underlying?.name}
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground">{market.collateralName || market.underlying?.name}</p>
+        </div>
+        <div className="text-right">
+          <div className="text-xs uppercase tracking-wide text-muted-foreground">Oracle price</div>
+          <div className="text-2xl font-semibold tabular-nums">
+            {formatDollar(market.price, market.price < 10 ? 4 : 2)}
+          </div>
         </div>
       </div>
 
+      {/* glanceable stat chips */}
+      <div className="relative mb-6 flex flex-wrap gap-2">
+        {apy > 0 && (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs font-semibold tabular-nums text-success">
+            {market.rewardTypeLabel || "Supply APY"}: {formatPercent(apy)}
+          </span>
+        )}
+        {hasLiquidity && !market.borrowPaused && (
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums",
+              netApy > 0 ? "bg-success/10 text-success" : "border border-border text-foreground",
+            )}
+          >
+            {netApy > 0
+              ? `Net-yield ${formatPercent(netApy)} @ ${maxLev.toFixed(1)}x`
+              : `Long up to x${maxLev.toFixed(1)}`}
+          </span>
+        )}
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold tabular-nums text-primary">
+          Fixed rate: {(dbrPriceUsd * 100).toFixed(2)}%
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
+          CF {formatPercent(market.collateralFactor * 100, 0)}
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
+          {shortenNumber(market.leftToBorrow, 2)} DOLA available
+        </span>
+      </div>
+
       {market.isPhasingOut && (
-        <div className="mb-6 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm">
-          <p className="font-medium text-warning">This market is being phased out.</p>
-          <p className="mt-1 text-muted-foreground">
-            {market.phasingOutComment ||
-              "Borrowing is disabled. You can still repay and withdraw to unwind your position."}
-          </p>
-          {market.phasingOutLink && (
-            <a
-              href={market.phasingOutLink}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-2 inline-flex items-center gap-1 text-primary hover:underline"
-            >
-              View governance proposal <ExternalLink className="size-3" />
-            </a>
-          )}
+        <div className="relative mb-6 flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning">
+            <AlertTriangle className="size-4" />
+          </span>
+          <div>
+            <p className="font-medium text-warning">This market is being phased out.</p>
+            <p className="mt-1 text-muted-foreground">
+              {market.phasingOutComment ||
+                "Borrowing is disabled. You can still repay and withdraw to unwind your position."}
+            </p>
+            {market.phasingOutLink && (
+              <a
+                href={market.phasingOutLink}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                View governance proposal <ExternalLink className="size-3" />
+              </a>
+            )}
+          </div>
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
-        <Card>
-          <CardContent className="pt-6">
+      <div className="relative grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
+        <Card className="border-primary/25 shadow-[0_0_32px_-18px_var(--color-primary)]">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Wallet className="size-4" />
+              </span>
+              Manage your position
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
             <BorrowForm market={market} position={position} accountDbr={accountDbr} onDone={refetch} />
           </CardContent>
         </Card>
@@ -113,7 +189,12 @@ export function MarketView({ marketName }: { marketName: string }) {
           {market.isInv && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">About INV staking &amp; DBR streaming</CardTitle>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <Sparkles className="size-4" />
+                  </span>
+                  About INV staking &amp; DBR streaming
+                </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm text-muted-foreground">
                 {market.extraApy > 0 && (
@@ -141,7 +222,12 @@ export function MarketView({ marketName }: { marketName: string }) {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Market overview</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <BarChart3 className="size-4" />
+                </span>
+                Market overview
+              </CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-y-5">
               <KeyStat label="Oracle price" value={formatDollar(market.price, market.price < 10 ? 4 : 2)} />
@@ -157,7 +243,12 @@ export function MarketView({ marketName }: { marketName: string }) {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Your DBR</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Flame className="size-4" />
+                </span>
+                Your DBR
+              </CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-y-5">
               <KeyStat label="DBR balance" value={shortenNumber(accountDbr.balance, 2)} />
