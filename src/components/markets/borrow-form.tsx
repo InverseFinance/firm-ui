@@ -231,21 +231,20 @@ export function BorrowForm({
   // DOLA-LP markets can take DOLA itself as the initial leverage deposit
   const canDepositDola = !!market.isAleWithoutSwap && !!aleData?.isTransformToDola;
   const depositIsDola = leverageUpActive && canDepositDola && depositAsset === "dola";
-  // collateral-equivalent of the initial deposit (for impact estimation)
-  const colEquivalent = depositIsDola ? (colNum * dolaPrice) / market.price : colNum;
 
   const { impact: upImpact, isLoading: upLoading } = useLeverageUpImpact(
     market,
     aleData,
     leverageLevel,
     position.deposits,
-    colEquivalent,
+    // raw input: collateral units, or DOLA when depositIsDola — the impact fn
+    // converts the DOLA deposit via the Curve pool calc, and the final LP-out
+    // estimate covers the total DOLA converted (new debt + deposit)
+    colNum,
     aleSlippage,
     dolaPrice,
     leverageUpActive,
-    // DOLA-deposit case: the wallet DOLA is converted to LP along with the borrow,
-    // so the LP-out estimate must cover both
-    depositIsDola ? colNum : 0,
+    depositIsDola,
   );
   const { impact: downImpact, isLoading: downLoading } = useLeverageDownImpact(
     market,
@@ -259,6 +258,7 @@ export function BorrowForm({
   const levDola = leverageUpActive ? (upImpact?.dolaAmount ?? 0) : 0;
   // in the DOLA-deposit case the impact's collateral estimate already covers the
   // total conversion (borrowed DOLA + deposited DOLA), via the Curve pool calc
+  console.log('upImpact', upImpact)
   const expectedCollateralAdded = leverageUpActive ? (upImpact?.collateralAmount ?? 0) : 0;
   const levColAdded = expectedCollateralAdded;
   const minCollateralOut = expectedCollateralAdded * slipFactor;

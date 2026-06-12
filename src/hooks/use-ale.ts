@@ -26,11 +26,12 @@ export function useLeverageUpImpact(
   aleData: AleData | undefined,
   leverageLevel: number,
   deposits: number,
+  // collateral units — or DOLA when initialDepositIsDola
   initialDeposit: number,
   slippagePerc: string,
   dolaPrice: number,
   enabled: boolean,
-  extraDolaToConvert = 0,
+  initialDepositIsDola = false,
 ): { impact: LeverageImpact | undefined; isLoading: boolean } {
   const query = useQuery({
     queryKey: [
@@ -41,7 +42,7 @@ export function useLeverageUpImpact(
       deposits.toFixed(6),
       initialDeposit.toFixed(6),
       slippagePerc,
-      extraDolaToConvert.toFixed(4),
+      initialDepositIsDola,
     ],
     enabled: enabled && !!market && !!aleData && leverageLevel > 1 && deposits + initialDeposit > 0,
     queryFn: () =>
@@ -53,7 +54,7 @@ export function useLeverageUpImpact(
         initialDeposit,
         slippagePerc,
         dolaPrice,
-        extraDolaToConvert,
+        initialDepositIsDola,
       ),
     staleTime: 20_000,
     refetchInterval: 30_000,

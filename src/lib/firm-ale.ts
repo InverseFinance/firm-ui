@@ -136,27 +136,36 @@ export async function getLeverageUpImpact(
   aleData: AleData,
   leverageLevel: number,
   deposits: number,
+  // collateral units — or DOLA when initialDepositIsDola (LP markets only)
   initialDeposit: number,
   slippagePerc: string,
   dolaPrice = 1,
-  // DOLA-as-deposit case: extra wallet DOLA converted to LP along with the borrow
-  extraDolaToConvert = 0,
+  initialDepositIsDola = false,
 ): Promise<LeverageImpact> {
   const exRate = 1; // underlying exchange-rate handling (yearn vaults) — v1 uses direct collateral
-  const base = deposits > 0 ? deposits + initialDeposit : initialDeposit;
-  const baseWorth = base * market.price;
 
   if (market.isAleWithoutSwap) {
     // DOLA-LP markets: no aggregator — the ALE market-helper adds DOLA liquidity
-    // to the Curve pool directly; estimate the LP minted via calc_token_amount
-    // (mirrors getCollateralLpOutputFromDolaDeposit in the legacy app).
-    const dolaAmount = (baseWorth * leverageLevel - baseWorth) * dolaPrice;
-    const totalDolaConverted = dolaAmount + extraDolaToConvert;
+    // to the Curve pool directly; everything is estimated via calc_token_amount
+    // (mirrors useCollateralLpOutputFromDeposit + getLeverageImpact in the legacy app).
     try {
       const [sDolaExRate, underlyingExRate] = await Promise.all([
         market.nonProxySwapType?.includes("sDOLA") ? getSDolaExRate() : Promise.resolve(1),
         fetchUnderlyingExRate(market),
       ]);
+      // a DOLA initial deposit is first converted to its LP equivalent via the
+      // pool calc (NOT oracle price) — it determines the base the leverage applies to
+      const initialDepositInCollateral = initialDepositIsDola
+        ? initialDeposit > 0
+          ? await getCollateralLpOutputFromDolaDeposit(market, aleData, initialDeposit, sDolaExRate, underlyingExRate)
+          : 0
+        : initialDeposit;
+      const base = deposits > 0 ? deposits + initialDepositInCollateral : initialDepositInCollateral;
+      const baseWorth = base * market.price;
+      const dolaAmount = (baseWorth * leverageLevel - baseWorth) * dolaPrice;
+      // the pool calc runs on the TOTAL DOLA converted: new debt + DOLA deposit
+      const totalDolaConverted = dolaAmount + (initialDepositIsDola ? initialDeposit : 0);
+      console.log('totalDolaConverted', totalDolaConverted)
       const collateralAmount = await getCollateralLpOutputFromDolaDeposit(
         market,
         aleData,
@@ -167,9 +176,16 @@ export async function getLeverageUpImpact(
       return { dolaAmount, collateralAmount };
     } catch {
       // same fallback as the legacy app without a signer: oracle-price estimate
+      const baseFallback =
+        deposits + (initialDepositIsDola ? (initialDeposit * dolaPrice) / market.price : initialDeposit);
+      const baseWorthFallback = baseFallback * market.price;
+      const dolaAmount = (baseWorthFallback * leverageLevel - baseWorthFallback) * dolaPrice;
+      const totalDolaConverted = dolaAmount + (initialDepositIsDola ? initialDeposit : 0);
       return { dolaAmount, collateralAmount: (totalDolaConverted * dolaPrice) / market.price };
     }
   }
+
+  const base = deposits > 0 ? deposits + initialDeposit : initialDeposit;
 
   // 1) how much DOLA does selling the desired extra collateral yield → amount to borrow
   const amountUp = base * leverageLevel - base;
