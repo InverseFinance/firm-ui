@@ -11,6 +11,7 @@ import { GovCard } from "@/components/markets/gov-card";
 import { ExtendLoanCard } from "@/components/markets/extend-loan-card";
 import { CvxCrvPreferencesCard } from "@/components/markets/cvxcrv-preferences-card";
 import { PriceChart } from "@/components/markets/price-chart";
+import { ActivityCard } from "@/components/markets/activity-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -171,8 +172,9 @@ export function MarketView({ marketName }: { marketName: string }) {
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className="mt-6 space-y-6">
         <PriceChart market={market} />
+        <ActivityCard market={market} />
       </div>
     </div>
   );

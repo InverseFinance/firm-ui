@@ -103,9 +103,18 @@ bun run dev
   sell-DBR variant. Native mode and leverage are mutually exclusive, like the
   legacy app.
 
-## Roadmap (next iterations)
-
-1. Position worth-evolution chart (account history).
+- **List page**: Leverage is the default category showing the net-yield at max
+  leverage (`supplyApy×maxLev − dbrPrice×100×(maxLev−1)`, legacy formula); the
+  current fixed borrow rate (DBR price × 100) heads the protocol stats;
+  phased-out markets are hidden unless the user holds > $1 in them; the
+  connected user's positions and DBR runway/depletion appear above the markets.
+- **Stats page** (`/stats`): TVL/debt/users headline stats with tabs for all
+  FiRM positions, DBR users, spenders (burn + depletion), force-replenishments
+  and liquidations (Inverse API: `/f2/firm-positions`, `/f2/dbr-deficits?v2`,
+  `/f2/last-dbr-replenishments`, `/transparency/firm-liquidations`).
+- **My Activity** per market: on-chain log history (deposits, borrows, repays,
+  withdrawals, liquidations, force-replenishments, leverage up/down across all
+  ALE versions) grouped per transaction, ported from useFirmMarketEvents.
 
 ## Layout
 

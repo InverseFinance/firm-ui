@@ -95,3 +95,23 @@ export function dbrDaysLeft(dbrBalance: number, debt: number): number {
   if (dailyBurn <= 0) return Infinity;
   return dbrBalance / dailyBurn;
 }
+
+/** Theoretical max leverage for a collateral factor (legacy calculateMaxLeverage). */
+export function theoreticalMaxLeverage(collateralFactor: number): number {
+  return 1 / (1 - collateralFactor);
+}
+
+/**
+ * Net yield at max leverage (legacy calculateNetApy):
+ * supply APY compounded by the multiplier, minus the fixed borrow rate
+ * (DBR price in USD × 100) paid on the borrowed share.
+ */
+export function calculateNetApy(
+  supplyApy: number,
+  collateralFactor: number,
+  dbrPriceUsd: number,
+  multiplier?: number,
+): number {
+  const m = multiplier ?? theoreticalMaxLeverage(collateralFactor);
+  return supplyApy * m - dbrPriceUsd * 100 * (m - 1);
+}

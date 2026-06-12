@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/", label: "Markets" },
-  { href: "/positions", label: "My Positions" },
+  { href: "/stats", label: "Stats" },
 ];
 
 function ThemeToggle() {

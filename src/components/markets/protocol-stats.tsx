@@ -33,7 +33,12 @@ export function ProtocolStats() {
   }, [markets]);
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <Stat
+        label="Fixed Borrow Rate"
+        value={dbr ? `${(dbr.priceUsd * 100).toFixed(2)}%` : "—"}
+        loading={!dbr}
+      />
       <Stat label="Total Borrowed" value={`${shortenNumber(totalBorrowed, 2)} DOLA`} loading={isLoading} />
       <Stat label="Available Liquidity" value={`${shortenNumber(totalLiquidity, 2)} DOLA`} loading={isLoading} />
       <Stat label="DBR Price" value={dbr ? formatDollar(dbr.priceUsd, 4) : "—"} loading={!dbr} />

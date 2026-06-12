@@ -19,7 +19,6 @@ export default function HomePage() {
       </section>
 
       <section>
-        <h2 className="mb-4 text-xl font-semibold">Markets</h2>
         <MarketsExplorer />
       </section>
     </div>
