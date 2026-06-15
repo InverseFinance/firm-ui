@@ -1,18 +1,35 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Banknote, HandCoins, Users, Vault, Zap, type LucideIcon } from "lucide-react";
+import {
+  CircleDollarSign,
+  DollarSign,
+  Flame,
+  Hand,
+  HandCoins,
+  PaintBucket,
+  Skull,
+  Target,
+  TrendingUp,
+  type LucideIcon,
+} from "lucide-react";
 import { useMarkets } from "@/hooks/use-markets";
 import {
   useFirmPositions,
   useDbrHolders,
   useReplenishments,
+  useReplenishmentsEvolution,
   useLiquidations,
+  useDolaCirculatingSupply,
+  useDbrEmissions,
+  monthlyBuckets,
 } from "@/hooks/use-firm-stats";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { MarketsDistribution } from "@/components/stats/markets-distribution";
 import { FirmUsersTable } from "@/components/stats/firm-users-table";
-import { Card } from "@/components/ui/card";
+import { FeesRevenues } from "@/components/stats/fees-revenues";
+import { MonthlyBars } from "@/components/stats/monthly-bars";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -160,6 +177,7 @@ function MarketCell({ market }: { market?: FirmMarket }) {
 
 const TABS = [
   { key: "markets", label: "Markets" },
+  { key: "fees", label: "Fees & Revenues" },
   { key: "positions", label: "Positions" },
   { key: "users", label: "FiRM Users" },
   { key: "spenders", label: "Spenders" },
@@ -172,10 +190,22 @@ const MAX_ROWS = 100;
 
 export default function StatsPage() {
   const { markets } = useMarkets();
-  const { positions, totals, nbUniqueUsers, isLoading: posLoading } = useFirmPositions();
-  const { spenders, dbrHeldByAllUsers, isLoading: holdersLoading } = useDbrHolders();
+  const { positions, totals, isLoading: posLoading } = useFirmPositions();
+  const { spenders, isLoading: holdersLoading } = useDbrHolders();
+  const { circulatingSupply, isLoading: dolaLoading } = useDolaCirculatingSupply();
   const { events: replenishments, isLoading: repLoading } = useReplenishments();
+  const {
+    events: replenishmentEvolution,
+    totalDaoIncome,
+    isLoading: repEvoLoading,
+  } = useReplenishmentsEvolution();
   const { liquidations, isLoading: liqLoading } = useLiquidations();
+  const { yearlyIssuance, priceUsd: dbrPriceUsd, isLoading: dbrLoading } = useDbrEmissions();
+
+  // Annualized fees = DBR burned by borrowers (totalDebt DBR/yr); annualized
+  // revenue = DBR issued to stakers (yearlyIssuance DBR/yr). Valued at DBR price.
+  const annualFeesUsd = totals.debt * dbrPriceUsd;
+  const annualRevenueUsd = yearlyIssuance * dbrPriceUsd;
 
   const [tab, setTab] = useState<TabKey>("markets");
   const [search, setSearch] = useState("");
@@ -272,7 +302,35 @@ export default function StatsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liquidations, q, marketByAddress]);
 
-  const nbBorrowers = useMemo(() => positions.filter((p) => p.debt > 1).length, [positions]);
+  // monthly replenishment income (DAO DOLA reward), last 12 months
+  const replenishmentMonthly = useMemo(
+    () =>
+      monthlyBuckets(
+        replenishmentEvolution,
+        (e) => e.timestamp,
+        (e) => e.daoDolaReward || 0,
+        12,
+      ).map((b) => ({ label: b.label, value: b.value })),
+    [replenishmentEvolution],
+  );
+
+  // liquidations: last-24h stats + monthly repaid-DOLA bars
+  const liq24h = useMemo(() => {
+    const cutoff = Date.now() - 86_400_000;
+    const recent = liquidations.filter((l) => l.timestamp > cutoff);
+    return { count: recent.length, repaid: recent.reduce((s, l) => s + l.repaidDebt, 0) };
+  }, [liquidations]);
+
+  const liquidationMonthly = useMemo(() => {
+    // the liquidations API is capped (~last few months), so drop leading empty
+    // months to keep the chart focused on the active range
+    const buckets = monthlyBuckets(liquidations, (l) => l.timestamp, (l) => l.repaidDebt || 0, 12);
+    const firstNonZero = buckets.findIndex((b) => b.value > 0);
+    return (firstNonZero <= 0 ? buckets : buckets.slice(firstNonZero)).map((b) => ({
+      label: b.label,
+      value: b.value,
+    }));
+  }, [liquidations]);
 
   return (
     <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
@@ -291,15 +349,25 @@ export default function StatsPage() {
       </section>
 
       <div className="relative mb-8 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="TVL" value={formatDollar(totals.tvl, 0)} loading={posLoading} icon={Vault} highlight />
-        <StatCard label="Total Debt" value={`${shortenNumber(totals.debt, 2)} DOLA`} loading={posLoading} icon={Banknote} />
-        <StatCard label="Users" value={String(nbUniqueUsers)} loading={posLoading} icon={Users} />
-        <StatCard label="Borrowers" value={String(nbBorrowers)} loading={posLoading} icon={HandCoins} />
+        <StatCard label="FiRM TVL" value={shortenNumber(totals.tvl, 2, true)} loading={posLoading} icon={DollarSign} highlight />
+        <StatCard label="FiRM Borrows" value={`${shortenNumber(totals.debt, 2, true)}`} loading={posLoading} icon={HandCoins} />
         <StatCard
-          label="DBR held by users"
-          value={shortenNumber(dbrHeldByAllUsers, 2)}
-          loading={holdersLoading}
-          icon={Zap}
+          label="Annualized Fees"
+          value={formatDollar(annualFeesUsd, 2, true)}
+          loading={posLoading || dbrLoading}
+          icon={Flame}
+        />
+        <StatCard
+          label="Annualized Revenue"
+          value={formatDollar(annualRevenueUsd, 2, true)}
+          loading={dbrLoading}
+          icon={TrendingUp}
+        />
+        <StatCard
+          label="DOLA Circ. Supply"
+          value={`${shortenNumber(circulatingSupply, 2)} DOLA`}
+          loading={dolaLoading}
+          icon={CircleDollarSign}
         />
       </div>
 
@@ -313,7 +381,7 @@ export default function StatsPage() {
             ))}
           </TabsList>
         </Tabs>
-        {tab !== "markets" && (
+        {tab !== "markets" && tab !== "fees" && (
           <Input
             placeholder="Filter by address…"
             value={search}
@@ -324,6 +392,7 @@ export default function StatsPage() {
       </div>
 
       {tab === "markets" && <MarketsDistribution />}
+      {tab === "fees" && <FeesRevenues />}
       {tab === "positions" && (
         <Table
           headers={["User", "Market", "Deposits", "Debt", "Borrow limit", "Liquidatable"]}
@@ -340,21 +409,80 @@ export default function StatsPage() {
         />
       )}
       {tab === "replenishments" && (
-        <Table
-          headers={["Date", "Account", "Market", "Deficit", "Cost", "Reward", "Tx"]}
-          rows={replenishmentRows}
-          isLoading={repLoading}
-        />
+        <div className="space-y-5">
+          <Card>
+            <CardHeader className="flex-row items-center justify-between space-y-0">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <PaintBucket className="size-4" />
+                </span>
+                Replenishment income
+              </CardTitle>
+              <div className="text-right">
+                <div className="text-xs uppercase tracking-wide text-muted-foreground">Total to DAO</div>
+                <div className="text-lg font-semibold tabular-nums text-success">
+                  {repEvoLoading ? "…" : `${shortenNumber(totalDaoIncome, 2)} DOLA`}
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <MonthlyBars
+                data={replenishmentMonthly}
+                isLoading={repEvoLoading}
+                valueFormatter={(v) => `${shortenNumber(v, 1)}`}
+              />
+            </CardContent>
+          </Card>
+          <Table
+            headers={["Date", "Account", "Market", "Deficit", "Cost", "Reward", "Tx"]}
+            rows={replenishmentRows}
+            isLoading={repLoading}
+          />
+        </div>
       )}
       {tab === "liquidations" && (
-        <Table
-          headers={["Date", "Borrower", "Liquidator", "Market", "Repaid", "Reward", "Tx"]}
-          rows={liquidationRows}
-          isLoading={liqLoading}
-        />
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <StatCard
+              label="Liquidations (24h)"
+              value={String(liq24h.count)}
+              loading={liqLoading}
+              icon={Target}
+            />
+            <StatCard
+              label="DOLA repaid (24h)"
+              value={`${shortenNumber(liq24h.repaid, 2)} DOLA`}
+              loading={liqLoading}
+              icon={Flame}
+            />
+          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <span className="flex size-7 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+                  <Target className="size-4" />
+                </span>
+                DOLA repaid via liquidations (monthly)
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <MonthlyBars
+                data={liquidationMonthly}
+                isLoading={liqLoading}
+                color="var(--color-destructive)"
+                valueFormatter={(v) => `${shortenNumber(v, 1)}`}
+              />
+            </CardContent>
+          </Card>
+          <Table
+            headers={["Date", "Borrower", "Liquidator", "Market", "Repaid", "Reward", "Tx"]}
+            rows={liquidationRows}
+            isLoading={liqLoading}
+          />
+        </div>
       )}
 
-      {tab !== "markets" && (
+      {tab !== "markets" && tab !== "fees" && (
         <p className="mt-3 text-xs text-muted-foreground">
           Showing up to {MAX_ROWS} rows per table — use the address filter to narrow down.
         </p>

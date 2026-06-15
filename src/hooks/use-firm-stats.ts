@@ -120,6 +120,17 @@ export function useDbrHolders() {
   };
 }
 
+/** DOLA circulating supply (the endpoint returns a bare number). */
+export function useDolaCirculatingSupply() {
+  const query = useQuery({
+    queryKey: ["firm", "dola-circulating-supply"],
+    queryFn: () => apiGet<number>("/dola/circulating-supply"),
+    staleTime: STALE,
+    refetchInterval: 120_000,
+  });
+  return { circulatingSupply: query.data ?? 0, isLoading: query.isLoading };
+}
+
 export type MarketTvl = { tvl: number; market: { name: string; address: string } };
 
 export function useFirmTvl() {
@@ -174,4 +185,85 @@ export function useLiquidations() {
     staleTime: STALE,
   });
   return { liquidations: query.data?.liquidations ?? [], isLoading: query.isLoading };
+}
+
+const ONE_YEAR_SECS = 365 * 24 * 3600;
+
+/**
+ * DBR emissions / economics, from /api/dbr (withExtra). Used for the fees &
+ * revenue figures: borrowers burn DBR at a rate of `totalDebt` DBR/year, while
+ * `yearlyRewardRate` DBR/year is streamed (issued) to INV stakers.
+ */
+export function useDbrEmissions() {
+  const query = useQuery({
+    queryKey: ["firm", "dbr-emissions"],
+    queryFn: () =>
+      apiGet<{
+        totalSupply: number;
+        totalDueTokensAccrued: number;
+        rewardRate: number;
+        priceUsd: number;
+        priceDola: number;
+        historicalData?: { prices: [number, number][] };
+      }>("/dbr?v=3&withExtra=true"),
+    staleTime: STALE,
+    refetchInterval: 120_000,
+  });
+  const d = query.data;
+  const rewardRate = d?.rewardRate ?? 0;
+  return {
+    totalSupply: d?.totalSupply ?? 0,
+    totalBurnedToDate: d?.totalDueTokensAccrued ?? 0,
+    yearlyIssuance: rewardRate * ONE_YEAR_SECS, // DBR/year streamed to stakers
+    priceUsd: d?.priceUsd ?? 0,
+    priceHistory: d?.historicalData?.prices ?? [],
+    isLoading: query.isLoading,
+  };
+}
+
+export type ReplenishmentEvolutionEvent = {
+  timestamp: number;
+  utcDate: string;
+  deficit: number;
+  daoDolaReward: number; // DAO's DOLA income for this replenishment
+  daoFeeAcc: number; // cumulative DAO income
+};
+
+/** Daily replenishment-income history (for charting + total DAO income). */
+export function useReplenishmentsEvolution() {
+  const query = useQuery({
+    queryKey: ["firm", "replenishments-evolution"],
+    queryFn: () =>
+      apiGet<{ events: ReplenishmentEvolutionEvent[] }>("/f2/dbr-replenishments-evolution"),
+    staleTime: STALE,
+    refetchInterval: 300_000,
+  });
+  const events = query.data?.events ?? [];
+  const totalDaoIncome = events.length ? events[events.length - 1].daoFeeAcc : 0;
+  return { events, totalDaoIncome, isLoading: query.isLoading };
+}
+
+/** Sum a value by calendar month (UTC), returning the last `months` buckets. */
+export function monthlyBuckets<T>(
+  items: T[],
+  getTimestamp: (t: T) => number,
+  getValue: (t: T) => number,
+  months = 12,
+): { label: string; monthKey: string; value: number }[] {
+  const byMonth = new Map<string, number>();
+  for (const it of items) {
+    const d = new Date(getTimestamp(it));
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    byMonth.set(key, (byMonth.get(key) ?? 0) + getValue(it));
+  }
+  // build a continuous range ending at the current month
+  const now = new Date();
+  const out: { label: string; monthKey: string; value: number }[] = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    const label = d.toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" });
+    out.push({ label, monthKey: key, value: byMonth.get(key) ?? 0 });
+  }
+  return out;
 }

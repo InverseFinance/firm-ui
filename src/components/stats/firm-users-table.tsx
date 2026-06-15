@@ -65,7 +65,7 @@ export function FirmUsersTable({ search }: { search: string }) {
   );
 
   const isLoading = posLoading || holdersLoading;
-  const headers = ["User", "INV staked", "DBR balance", "DBR depletion", "TVL", "Debt", "Top markets"];
+  const headers = ["User", "INV staked", "DBR balance", "DBR depletion", "TVL", "Debt", "Top 3 markets"];
 
   return (
     <div className="space-y-3">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Banknote, CircleDollarSign, Percent, Vault, Zap, type LucideIcon } from "lucide-react";
+import { Banknote, CircleDollarSign, DollarSign, HandCoins, Percent, Vault, Zap, type LucideIcon } from "lucide-react";
 import { useMarkets, useDbrPrice, useDolaPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { Card } from "@/components/ui/card";
@@ -69,18 +69,18 @@ export function ProtocolStats() {
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
       <Stat
         label="Fixed Borrow Rate"
-        value={dbr ? `${(dbr.priceUsd * 100).toFixed(2)}%` : "—"}
+        value={dbr ? `${(dbr.priceDola * 100).toFixed(2)}%` : "—"}
         loading={!dbr}
         icon={Percent}
         highlight
       />
+      <Stat label="FiRM TVL" value={shortenNumber(totalTvl, 2, true)} loading={tvlLoading} icon={DollarSign} />
       <Stat
-        label="Total Borrowed"
-        value={`${shortenNumber(totalBorrowed, 2)} DOLA`}
+        label="FiRM Borrows"
+        value={`${shortenNumber(totalBorrowed, 2, true)}`}
         loading={isLoading}
-        icon={Banknote}
+        icon={HandCoins}
       />
-      <Stat label="FiRM TVL" value={shortenNumber(totalTvl, 2, true)} loading={tvlLoading} icon={Vault} />
       <Stat label="DBR Price" value={dbr ? formatDollar(dbr.priceUsd, 4) : "—"} loading={!dbr} icon={Zap} />
       <Stat label="DOLA Price" value={formatDollar(dola, 4)} loading={isLoading} icon={CircleDollarSign} />
     </div>
