@@ -39,34 +39,64 @@ export type BuyToken = {
   decimals: number;
   /** Address Enso expects (native sentinel for ETH). */
   ensoAddress: Address;
+  /** Logo URL (sources from legacy variables/images.ts). */
+  logo: string;
   isNative?: boolean;
 };
+
+const INVERSE_ASSETS = "https://www.inverse.finance";
+const CG = "https://assets.coingecko.com/coins/images";
+
+/** DBR token logo (the trade's output). */
+export const DBR_LOGO = `${INVERSE_ASSETS}/assets/v2/dbr.webp`;
 
 // Tokens a user can spend to acquire DBR. DOLA routes through the DBR/DOLA pool;
 // everything else is aggregated into the cheapest path by Enso.
 export const BUY_TOKENS: BuyToken[] = [
-  { symbol: "ETH", address: ENSO_NATIVE, ensoAddress: ENSO_NATIVE, decimals: 18, isNative: true },
-  { symbol: "WETH", address: WETH_ADDRESS, ensoAddress: WETH_ADDRESS, decimals: 18 },
+  {
+    symbol: "ETH",
+    address: ENSO_NATIVE,
+    ensoAddress: ENSO_NATIVE,
+    decimals: 18,
+    isNative: true,
+    logo: `${CG}/279/small/ethereum.png`,
+  },
+  { symbol: "WETH", address: WETH_ADDRESS, ensoAddress: WETH_ADDRESS, decimals: 18, logo: `${CG}/2518/small/weth.png` },
   {
     symbol: "USDC",
     address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
     ensoAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
     decimals: 6,
+    logo: `${CG}/6319/small/USD_Coin_icon.png`,
   },
   {
     symbol: "USDT",
     address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
     ensoAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
     decimals: 6,
+    logo: `${CG}/325/small/Tether-logo.png`,
   },
   {
     symbol: "DAI",
     address: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
     ensoAddress: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
     decimals: 18,
+    logo: `${CG}/9956/small/4943.png?1636636734`,
   },
-  { symbol: "DOLA", address: ADDRESSES.DOLA as Address, ensoAddress: ADDRESSES.DOLA as Address, decimals: 18 },
-  { symbol: "INV", address: ADDRESSES.INV as Address, ensoAddress: ADDRESSES.INV as Address, decimals: 18 },
+  {
+    symbol: "DOLA",
+    address: ADDRESSES.DOLA as Address,
+    ensoAddress: ADDRESSES.DOLA as Address,
+    decimals: 18,
+    logo: `${INVERSE_ASSETS}/assets/v2/dola-small.png`,
+  },
+  {
+    symbol: "INV",
+    address: ADDRESSES.INV as Address,
+    ensoAddress: ADDRESSES.INV as Address,
+    decimals: 18,
+    logo: `${INVERSE_ASSETS}/assets/inv-square-dark.jpeg`,
+  },
 ];
 
 const DBR = ADDRESSES.DBR as Address;
