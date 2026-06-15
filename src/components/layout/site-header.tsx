@@ -6,6 +6,7 @@ import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useTheme } from "next-themes";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FirmLogo } from "@/components/brand/firm-logo";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -35,10 +36,7 @@ export function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-lg">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
         <Link href="/" className="flex items-center gap-2">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold">
-            F
-          </div>
-          <span className="text-lg font-semibold tracking-tight">FiRM</span>
+          <FirmLogo height={32} />
           <span className="hidden text-xs text-muted-foreground sm:inline">by Inverse Finance</span>
         </Link>
 

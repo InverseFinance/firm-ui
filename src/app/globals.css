@@ -100,3 +100,46 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* ---- FiRM animated logo ---- */
+@keyframes firm-letter-in {
+  0% {
+    opacity: 0;
+    transform: translateY(0.6em) scale(0.7);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+@keyframes firm-shine {
+  0% {
+    transform: translateX(-180%) skewX(-12deg);
+  }
+  100% {
+    transform: translateX(320%) skewX(-12deg);
+  }
+}
+.firm-letter {
+  display: inline-block;
+  animation: firm-letter-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.firm-shine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  transform: translateX(-180%) skewX(-12deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+  pointer-events: none;
+}
+.firm-logo:hover .firm-shine {
+  animation: firm-shine 0.85s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .firm-letter,
+  .firm-logo:hover .firm-shine {
+    animation: none;
+  }
+}
