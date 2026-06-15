@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
-import { Search, ChevronRight, Flame } from "lucide-react";
+import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useAccountDbr } from "@/hooks/use-account-position";
@@ -54,6 +54,45 @@ function HeaderCell({ children, className }: { children: React.ReactNode; classN
     <div className={cn("text-xs font-medium uppercase tracking-wide text-muted-foreground", className)}>
       {children}
     </div>
+  );
+}
+
+type MarketSortKey = "market" | "cf" | "debt" | "available" | "yield";
+
+function SortHeader({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  sortKey: MarketSortKey;
+  sort: { key: MarketSortKey; dir: "asc" | "desc" } | null;
+  onSort: (k: MarketSortKey) => void;
+  className?: string;
+}) {
+  const active = sort?.key === sortKey;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(sortKey)}
+      className={cn(
+        "flex items-center justify-start gap-1 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground",
+        className,
+      )}
+    >
+      {label}
+      {active ? (
+        sort!.dir === "asc" ? (
+          <ArrowUp className="size-3 text-primary" />
+        ) : (
+          <ArrowDown className="size-3 text-primary" />
+        )
+      ) : (
+        <ChevronsUpDown className="size-3 opacity-40" />
+      )}
+    </button>
   );
 }
 
@@ -228,7 +267,7 @@ function MyPositions() {
 
       {positions.length > 0 && (
         <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto] gap-2 px-4 md:grid">
-          <HeaderCell>Market</HeaderCell>
+          <HeaderCell className="-ml-4">Market</HeaderCell>
           <HeaderCell>Deposits</HeaderCell>
           <HeaderCell>Debt</HeaderCell>
           <HeaderCell>Borrow limit</HeaderCell>
@@ -289,9 +328,16 @@ export function MarketsExplorer() {
   const { positions } = usePortfolio();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<CategoryKey>("leverage");
+  const [sort, setSort] = useState<{ key: MarketSortKey; dir: "asc" | "desc" } | null>(null);
 
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
   const isLeverageView = category === "leverage";
+
+  const onSort = (k: MarketSortKey) =>
+    setSort((prev) => (prev?.key === k ? { key: k, dir: prev.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "desc" }));
+
+  const netApyOf = (m: FirmMarket) =>
+    calculateNetApy(m.supplyApy + (m.extraApy || 0), m.collateralFactor, dbrPriceUsd);
 
   const filtered = useMemo(() => {
     const matcher = CATEGORIES.find((c) => c.key === category)!.match;
@@ -299,17 +345,33 @@ export function MarketsExplorer() {
     const heldPhasedOut = new Set(
       positions.filter((p) => p.depositsUsd > 1).map((p) => p.market.address),
     );
-    return markets
+    const list = markets
       .filter((m) => !m.isPhasingOut || heldPhasedOut.has(m.address))
       .filter((m) => m.name.toLowerCase().includes(search.toLowerCase().trim()))
-      .filter(matcher)
-      .sort((a, b) =>
-        isLeverageView
-          ? calculateNetApy(b.supplyApy + (b.extraApy || 0), b.collateralFactor, dbrPriceUsd) -
-            calculateNetApy(a.supplyApy + (a.extraApy || 0), a.collateralFactor, dbrPriceUsd)
-          : b.totalDebt - a.totalDebt,
-      );
-  }, [markets, search, category, positions, isLeverageView, dbrPriceUsd]);
+      .filter(matcher);
+
+    if (sort) {
+      const dir = sort.dir === "asc" ? 1 : -1;
+      const val = (m: FirmMarket): number | string => {
+        switch (sort.key) {
+          case "market": return m.name.toLowerCase();
+          case "cf": return m.collateralFactor;
+          case "debt": return m.totalDebt;
+          case "available": return m.leftToBorrow;
+          case "yield": return isLeverageView ? netApyOf(m) : m.supplyApy + (m.extraApy || 0);
+        }
+      };
+      return [...list].sort((a, b) => {
+        const av = val(a);
+        const bv = val(b);
+        if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
+        return String(av).localeCompare(String(bv)) * dir;
+      });
+    }
+    // default sort
+    return list.sort((a, b) => (isLeverageView ? netApyOf(b) - netApyOf(a) : b.totalDebt - a.totalDebt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markets, search, category, positions, isLeverageView, dbrPriceUsd, sort]);
 
   return (
     <div className="space-y-6">
@@ -354,11 +416,16 @@ export function MarketsExplorer() {
         </div>
 
         <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto] gap-2 px-4 md:grid">
-          <HeaderCell>Market</HeaderCell>
-          <HeaderCell>Collateral Factor</HeaderCell>
-          <HeaderCell>Total Borrowed</HeaderCell>
-          <HeaderCell>Available</HeaderCell>
-          <HeaderCell>{isLeverageView ? "Net-Yield / Max Long" : "Supply APY"}</HeaderCell>
+          <SortHeader label="Market" sortKey="market" sort={sort} onSort={onSort} className="-ml-4" />
+          <SortHeader label="Collateral Factor" sortKey="cf" sort={sort} onSort={onSort} />
+          <SortHeader label="Total Borrowed" sortKey="debt" sort={sort} onSort={onSort} />
+          <SortHeader label="Available" sortKey="available" sort={sort} onSort={onSort} />
+          <SortHeader
+            label={isLeverageView ? "Net-Yield / Max Long" : "Supply APY"}
+            sortKey="yield"
+            sort={sort}
+            onSort={onSort}
+          />
           <div />
         </div>
 

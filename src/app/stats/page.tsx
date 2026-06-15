@@ -30,6 +30,8 @@ import { MarketsDistribution } from "@/components/stats/markets-distribution";
 import { FirmUsersTable } from "@/components/stats/firm-users-table";
 import { FeesRevenues } from "@/components/stats/fees-revenues";
 import { MonthlyBars } from "@/components/stats/monthly-bars";
+import { SortableTable, type Column } from "@/components/stats/sortable-table";
+import type { JoinedFirmPosition, Replenishment, Liquidation } from "@/hooks/use-firm-stats";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -111,61 +113,6 @@ function StatCard({
   );
 }
 
-function Table({
-  headers,
-  rows,
-  isLoading,
-  emptyText = "No data.",
-}: {
-  headers: string[];
-  rows: React.ReactNode[][];
-  isLoading: boolean;
-  emptyText?: string;
-}) {
-  return (
-    <div className="relative overflow-x-auto rounded-2xl border border-border/60 bg-card">
-      <table className="w-full min-w-[640px] text-sm">
-        <thead>
-          <tr className="border-b border-border/60 bg-muted/50">
-            {headers.map((h) => (
-              <th key={h} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {isLoading ? (
-            Array.from({ length: 8 }).map((_, i) => (
-              <tr key={i} className="border-b border-border/40">
-                <td colSpan={headers.length} className="px-4 py-3">
-                  <Skeleton className="h-5 w-full" />
-                </td>
-              </tr>
-            ))
-          ) : rows.length === 0 ? (
-            <tr>
-              <td colSpan={headers.length} className="px-4 py-12 text-center text-muted-foreground">
-                {emptyText}
-              </td>
-            </tr>
-          ) : (
-            rows.map((cells, i) => (
-              <tr key={i} className="border-b border-border/40 transition-colors last:border-0 hover:bg-primary/[0.04]">
-                {cells.map((c, j) => (
-                  <td key={j} className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {c}
-                  </td>
-                ))}
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function MarketCell({ market }: { market?: FirmMarket }) {
   if (!market) return <span className="text-muted-foreground">?</span>;
   return (
@@ -234,91 +181,39 @@ export default function StatsPage() {
     return map;
   }, [markets]);
 
+  const [marketFilter, setMarketFilter] = useState("all");
+
   const q = search.trim().toLowerCase();
   const matchUser = (addr: string) => !q || addr.toLowerCase().includes(q);
+  const matchMarketAddr = (addr?: string) =>
+    marketFilter === "all" || addr?.toLowerCase() === marketFilter.toLowerCase();
 
-  const positionRows = useMemo(() => {
-    return positions
-      .filter((p) => matchUser(p.user))
-      .sort((a, b) => b.debt - a.debt || b.depositsUsd - a.depositsUsd)
-      .slice(0, MAX_ROWS)
-      .map((p) => {
-        const risk = getRiskLevel(100 - p.borrowLimitPerc);
-        return [
-          <AddressLink key="u" address={p.user} />,
-          <MarketCell key="m" market={p.market} />,
-          <span key="d">
-            {shortenNumber(p.deposits, 4)}{" "}
-            <span className="text-muted-foreground">({formatDollar(p.depositsUsd, 0)})</span>
-          </span>,
-          p.debt > 0 ? `${shortenNumber(p.debt, 2)} DOLA` : "—",
-          p.debt > 0 ? (
-            <span key="bl" style={{ color: RISK_COLORS[risk] }}>
-              {formatPercent(p.borrowLimitPerc, 1)}
-            </span>
-          ) : (
-            "—"
-          ),
-          p.liquidatableDebt > 0 ? (
-            <span key="lq" className="text-destructive">
-              {shortenNumber(p.liquidatableDebt, 2)}
-            </span>
-          ) : (
-            "—"
-          ),
-        ];
-      });
+  const positionsView = useMemo(
+    () => positions.filter((p) => matchUser(p.user) && matchMarketAddr(p.market.address)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, q]);
-
-  const spenderRows = useMemo(() => {
-    return spenders
-      .filter((s) => matchUser(s.user))
-      .sort((a, b) => b.debt - a.debt)
-      .slice(0, MAX_ROWS)
-      .map((s) => [
-        <AddressLink key="u" address={s.user} />,
-        `${shortenNumber(s.debt, 2)} DOLA`,
-        shortenNumber(s.signedBalance, 2),
-        shortenNumber(s.monthlyBurn, 2),
-        s.depletionTimestamp ? new Date(s.depletionTimestamp).toLocaleDateString() : "—",
-      ]);
+    [positions, q, marketFilter],
+  );
+  const spendersView = useMemo(
+    () => spenders.filter((s) => matchUser(s.user)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spenders, q]);
-
-  const replenishmentRows = useMemo(() => {
-    return replenishments
-      .filter((e) => matchUser(e.account) || matchUser(e.replenisher))
-      .sort((a, b) => b.timestamp - a.timestamp)
-      .slice(0, MAX_ROWS)
-      .map((e) => [
-        new Date(e.timestamp).toLocaleDateString(),
-        <AddressLink key="a" address={e.account} />,
-        <MarketCell key="m" market={marketByAddress.get(e.marketAddress.toLowerCase())} />,
-        shortenNumber(e.deficit, 4),
-        `${shortenNumber(e.replenishmentCost, 2)} DOLA`,
-        `${shortenNumber(e.replenisherReward, 4)} DOLA`,
-        <TxLink key="t" hash={e.txHash} />,
-      ]);
+    [spenders, q],
+  );
+  const replenishmentsView = useMemo(
+    () =>
+      replenishments.filter(
+        (e) => (matchUser(e.account) || matchUser(e.replenisher)) && matchMarketAddr(e.marketAddress),
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replenishments, q, marketByAddress]);
-
-  const liquidationRows = useMemo(() => {
-    return liquidations
-      .filter((e) => matchUser(e.borrower) || matchUser(e.liquidator))
-      .sort((a, b) => b.timestamp - a.timestamp)
-      .slice(0, MAX_ROWS)
-      .map((e) => [
-        new Date(e.timestamp).toLocaleDateString(),
-        <AddressLink key="b" address={e.borrower} />,
-        <AddressLink key="l" address={e.liquidator} />,
-        <MarketCell key="m" market={marketByAddress.get(e.marketAddress.toLowerCase())} />,
-        `${shortenNumber(e.repaidDebt, 2)} DOLA`,
-        formatDollar(e.liquidatorReward, 2),
-        <TxLink key="t" hash={e.txHash} />,
-      ]);
+    [replenishments, q, marketFilter],
+  );
+  const liquidationsView = useMemo(
+    () =>
+      liquidations.filter(
+        (e) => (matchUser(e.borrower) || matchUser(e.liquidator)) && matchMarketAddr(e.marketAddress),
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liquidations, q, marketByAddress]);
+    [liquidations, q, marketFilter],
+  );
 
   // monthly replenishment income (DAO DOLA reward), last 12 months
   const replenishmentMonthly = useMemo(
@@ -349,6 +244,90 @@ export default function StatsPage() {
       value: b.value,
     }));
   }, [liquidations]);
+
+  const marketsSorted = useMemo(
+    () => [...markets].sort((a, b) => a.name.localeCompare(b.name)),
+    [markets],
+  );
+  const showMarketFilter = tab === "positions" || tab === "replenishments" || tab === "liquidations";
+
+  // --- column definitions for the sortable tables --------------------------
+  type SpenderRow = (typeof spenders)[number];
+  const lookupMarket = (addr: string) => marketByAddress.get(addr.toLowerCase());
+
+  const positionColumns: Column<JoinedFirmPosition>[] = [
+    { key: "user", header: "User", cell: (p) => <AddressLink address={p.user} />, sortValue: (p) => p.user },
+    { key: "market", header: "Market", cell: (p) => <MarketCell market={p.market} />, sortValue: (p) => p.market.name },
+    {
+      key: "deposits",
+      header: "Deposits",
+      cell: (p) => (
+        <span>
+          {shortenNumber(p.deposits, 4)}{" "}
+          <span className="text-muted-foreground">({formatDollar(p.depositsUsd, 0)})</span>
+        </span>
+      ),
+      sortValue: (p) => p.depositsUsd,
+    },
+    { key: "debt", header: "Debt", cell: (p) => (p.debt > 0 ? `${shortenNumber(p.debt, 2)} DOLA` : "—"), sortValue: (p) => p.debt },
+    {
+      key: "bl",
+      header: "Borrow limit",
+      cell: (p) =>
+        p.debt > 0 ? (
+          <span style={{ color: RISK_COLORS[getRiskLevel(100 - p.borrowLimitPerc)] }}>
+            {formatPercent(p.borrowLimitPerc, 1)}
+          </span>
+        ) : (
+          "—"
+        ),
+      sortValue: (p) => p.borrowLimitPerc,
+    },
+    {
+      key: "liq",
+      header: "Liquidatable",
+      cell: (p) =>
+        p.liquidatableDebt > 0 ? (
+          <span className="text-destructive">{shortenNumber(p.liquidatableDebt, 2)}</span>
+        ) : (
+          "—"
+        ),
+      sortValue: (p) => p.liquidatableDebt,
+    },
+  ];
+
+  const spenderColumns: Column<SpenderRow>[] = [
+    { key: "user", header: "User", cell: (s) => <AddressLink address={s.user} />, sortValue: (s) => s.user },
+    { key: "debt", header: "Debt", cell: (s) => `${shortenNumber(s.debt, 2)} DOLA`, sortValue: (s) => s.debt },
+    { key: "bal", header: "DBR Balance", cell: (s) => shortenNumber(s.signedBalance, 2), sortValue: (s) => s.signedBalance },
+    { key: "burn", header: "Monthly burn", cell: (s) => shortenNumber(s.monthlyBurn, 2), sortValue: (s) => s.monthlyBurn },
+    {
+      key: "depletion",
+      header: "Depletion",
+      cell: (s) => (s.depletionTimestamp ? new Date(s.depletionTimestamp).toLocaleDateString() : "—"),
+      sortValue: (s) => s.depletionTimestamp ?? Infinity,
+    },
+  ];
+
+  const replenishmentColumns: Column<Replenishment>[] = [
+    { key: "date", header: "Date", cell: (e) => new Date(e.timestamp).toLocaleDateString(), sortValue: (e) => e.timestamp },
+    { key: "account", header: "Account", cell: (e) => <AddressLink address={e.account} />, sortValue: (e) => e.account },
+    { key: "market", header: "Market", cell: (e) => <MarketCell market={lookupMarket(e.marketAddress)} />, sortValue: (e) => lookupMarket(e.marketAddress)?.name ?? "" },
+    { key: "deficit", header: "Deficit", cell: (e) => shortenNumber(e.deficit, 4), sortValue: (e) => e.deficit },
+    { key: "cost", header: "Cost", cell: (e) => `${shortenNumber(e.replenishmentCost, 2)} DOLA`, sortValue: (e) => e.replenishmentCost },
+    { key: "reward", header: "Reward", cell: (e) => `${shortenNumber(e.replenisherReward, 4)} DOLA`, sortValue: (e) => e.replenisherReward },
+    { key: "tx", header: "Tx", cell: (e) => <TxLink hash={e.txHash} /> },
+  ];
+
+  const liquidationColumns: Column<Liquidation>[] = [
+    { key: "date", header: "Date", cell: (e) => new Date(e.timestamp).toLocaleDateString(), sortValue: (e) => e.timestamp },
+    { key: "borrower", header: "Borrower", cell: (e) => <AddressLink address={e.borrower} />, sortValue: (e) => e.borrower },
+    { key: "liquidator", header: "Liquidator", cell: (e) => <AddressLink address={e.liquidator} />, sortValue: (e) => e.liquidator },
+    { key: "market", header: "Market", cell: (e) => <MarketCell market={lookupMarket(e.marketAddress)} />, sortValue: (e) => lookupMarket(e.marketAddress)?.name ?? "" },
+    { key: "repaid", header: "Repaid", cell: (e) => `${shortenNumber(e.repaidDebt, 2)} DOLA`, sortValue: (e) => e.repaidDebt },
+    { key: "reward", header: "Reward", cell: (e) => formatDollar(e.liquidatorReward, 2), sortValue: (e) => e.liquidatorReward },
+    { key: "tx", header: "Tx", cell: (e) => <TxLink hash={e.txHash} /> },
+  ];
 
   return (
     <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
@@ -400,30 +379,50 @@ export default function StatsPage() {
           </TabsList>
         </Tabs>
         {tab !== "markets" && tab !== "fees" && (
-          <Input
-            placeholder="Filter by address…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className={cn("max-w-xs rounded-full font-mono text-xs")}
-          />
+          <div className="flex items-center gap-2">
+            {showMarketFilter && (
+              <select
+                value={marketFilter}
+                onChange={(e) => setMarketFilter(e.target.value)}
+                className="h-9 rounded-full border border-input bg-background px-3 text-xs text-foreground outline-none focus:border-primary"
+              >
+                <option value="all">All markets</option>
+                {marketsSorted.map((m) => (
+                  <option key={m.address} value={m.address}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <Input
+              placeholder="Filter by address…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className={cn("max-w-xs rounded-full font-mono text-xs")}
+            />
+          </div>
         )}
       </div>
 
       {tab === "markets" && <MarketsDistribution />}
       {tab === "fees" && <FeesRevenues />}
       {tab === "positions" && (
-        <Table
-          headers={["User", "Market", "Deposits", "Debt", "Borrow limit", "Liquidatable"]}
-          rows={positionRows}
+        <SortableTable
+          columns={positionColumns}
+          rows={positionsView}
           isLoading={posLoading}
+          defaultSort={{ key: "debt", dir: "desc" }}
+          maxRows={MAX_ROWS}
         />
       )}
       {tab === "users" && <FirmUsersTable search={search} />}
       {tab === "spenders" && (
-        <Table
-          headers={["User", "Debt", "DBR Balance", "Monthly burn", "Depletion"]}
-          rows={spenderRows}
+        <SortableTable
+          columns={spenderColumns}
+          rows={spendersView}
           isLoading={holdersLoading}
+          defaultSort={{ key: "debt", dir: "desc" }}
+          maxRows={MAX_ROWS}
         />
       )}
       {tab === "replenishments" && (
@@ -451,10 +450,13 @@ export default function StatsPage() {
               />
             </CardContent>
           </Card>
-          <Table
-            headers={["Date", "Account", "Market", "Deficit", "Cost", "Reward", "Tx"]}
-            rows={replenishmentRows}
+          <SortableTable
+            columns={replenishmentColumns}
+            rows={replenishmentsView}
             isLoading={repLoading}
+            defaultSort={{ key: "date", dir: "desc" }}
+            maxRows={MAX_ROWS}
+            minWidth={760}
           />
         </div>
       )}
@@ -492,17 +494,20 @@ export default function StatsPage() {
               />
             </CardContent>
           </Card>
-          <Table
-            headers={["Date", "Borrower", "Liquidator", "Market", "Repaid", "Reward", "Tx"]}
-            rows={liquidationRows}
+          <SortableTable
+            columns={liquidationColumns}
+            rows={liquidationsView}
             isLoading={liqLoading}
+            defaultSort={{ key: "date", dir: "desc" }}
+            maxRows={MAX_ROWS}
+            minWidth={760}
           />
         </div>
       )}
 
       {tab !== "markets" && tab !== "fees" && (
         <p className="mt-3 text-xs text-muted-foreground">
-          Showing up to {MAX_ROWS} rows per table — use the address filter to narrow down.
+          Showing up to {MAX_ROWS} rows — sort by clicking a column header, or filter to narrow down.
         </p>
       )}
     </div>

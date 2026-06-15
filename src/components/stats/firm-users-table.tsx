@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useFirmPositions, useDbrHolders, type JoinedFirmPosition } from "@/hooks/use-firm-stats";
 import { AssetIcon } from "@/components/markets/asset-icon";
-import { Skeleton } from "@/components/ui/skeleton";
+import { SortableTable, type Column } from "@/components/stats/sortable-table";
 import { formatDollar, shortenNumber } from "@/lib/format";
 
 const SMALL_SPENDER_DEBT = 1000;
@@ -58,14 +58,55 @@ export function FirmUsersTable({ search }: { search: string }) {
     () =>
       users
         .filter((u) => !q || u.user.toLowerCase().includes(q))
-        .filter((u) => !hideSmall || u.debt >= SMALL_SPENDER_DEBT)
-        .sort((a, b) => b.debt - a.debt || b.tvl - a.tvl)
-        .slice(0, MAX_ROWS),
+        .filter((u) => !hideSmall || u.debt >= SMALL_SPENDER_DEBT),
     [users, q, hideSmall],
   );
 
-  const isLoading = posLoading || holdersLoading;
-  const headers = ["User", "INV staked", "DBR balance", "DBR depletion", "TVL", "Debt", "Top 3 markets"];
+  const columns: Column<FirmUser>[] = [
+    {
+      key: "user",
+      header: "User",
+      cell: (u) => (
+        <a
+          href={`https://etherscan.io/address/${u.user}`}
+          target="_blank"
+          rel="noreferrer"
+          className="font-mono text-xs text-primary hover:underline"
+        >
+          {shortAddr(u.user)}
+        </a>
+      ),
+      sortValue: (u) => u.user,
+    },
+    { key: "inv", header: "INV staked", cell: (u) => (u.invStaked > 0 ? shortenNumber(u.invStaked, 2) : "—"), sortValue: (u) => u.invStaked },
+    {
+      key: "dbr",
+      header: "DBR balance",
+      cell: (u) => <span className={u.dbrBalance < 0 ? "text-destructive" : undefined}>{shortenNumber(u.dbrBalance, 2)}</span>,
+      sortValue: (u) => u.dbrBalance,
+    },
+    {
+      key: "depletion",
+      header: "DBR depletion",
+      cell: (u) => (u.depletionTimestamp ? new Date(u.depletionTimestamp).toLocaleDateString() : "—"),
+      sortValue: (u) => u.depletionTimestamp ?? Infinity,
+    },
+    { key: "tvl", header: "TVL", cell: (u) => formatDollar(u.tvl, 0), sortValue: (u) => u.tvl },
+    { key: "debt", header: "Debt", cell: (u) => (u.debt > 0 ? `${shortenNumber(u.debt, 2)} DOLA` : "—"), sortValue: (u) => u.debt },
+    {
+      key: "topMarkets",
+      header: "Top 3 markets",
+      cell: (u) => (
+        <span className="flex items-center gap-1.5">
+          {u.topMarkets.map((p) => (
+            <span key={p.market.address} title={`${p.market.name}: ${shortenNumber(p.debt, 2)} DOLA debt`}>
+              <AssetIcon market={p.market} size={20} />
+            </span>
+          ))}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-3">
@@ -79,77 +120,15 @@ export function FirmUsersTable({ search }: { search: string }) {
         Hide small spenders (debt under {SMALL_SPENDER_DEBT.toLocaleString()} DOLA)
       </label>
 
-      <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card">
-        <table className="w-full min-w-[760px] text-sm">
-          <thead>
-            <tr className="border-b border-border/60 bg-muted/50">
-              {headers.map((h) => (
-                <th key={h} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              Array.from({ length: 8 }).map((_, i) => (
-                <tr key={i} className="border-b border-border/40">
-                  <td colSpan={headers.length} className="px-4 py-3">
-                    <Skeleton className="h-5 w-full" />
-                  </td>
-                </tr>
-              ))
-            ) : filtered.length === 0 ? (
-              <tr>
-                <td colSpan={headers.length} className="px-4 py-12 text-center text-muted-foreground">
-                  No users match the filters.
-                </td>
-              </tr>
-            ) : (
-              filtered.map((u) => (
-                <tr key={u.user} className="border-b border-border/40 transition-colors last:border-0 hover:bg-primary/[0.04]">
-                  <td className="whitespace-nowrap px-4 py-3">
-                    <a
-                      href={`https://etherscan.io/address/${u.user}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-mono text-xs text-primary hover:underline"
-                    >
-                      {shortAddr(u.user)}
-                    </a>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {u.invStaked > 0 ? shortenNumber(u.invStaked, 2) : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    <span className={u.dbrBalance < 0 ? "text-destructive" : undefined}>
-                      {shortenNumber(u.dbrBalance, 2)}
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {u.depletionTimestamp
-                      ? new Date(u.depletionTimestamp).toLocaleDateString()
-                      : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{formatDollar(u.tvl, 0)}</td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {u.debt > 0 ? `${shortenNumber(u.debt, 2)} DOLA` : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3">
-                    <span className="flex items-center gap-1.5">
-                      {u.topMarkets.map((p) => (
-                        <span key={p.market.address} title={`${p.market.name}: ${shortenNumber(p.debt, 2)} DOLA debt`}>
-                          <AssetIcon market={p.market} size={20} />
-                        </span>
-                      ))}
-                    </span>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <SortableTable
+        columns={columns}
+        rows={filtered}
+        isLoading={posLoading || holdersLoading}
+        defaultSort={{ key: "debt", dir: "desc" }}
+        maxRows={MAX_ROWS}
+        minWidth={760}
+        emptyText="No users match the filters."
+      />
     </div>
   );
 }

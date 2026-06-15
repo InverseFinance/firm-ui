@@ -22,7 +22,7 @@ import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
 import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
-import { calcMaxBorrow } from "@/lib/firm-math";
+import { calcMaxBorrow, calculateNetApy } from "@/lib/firm-math";
 import { shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -286,6 +286,15 @@ export function BorrowForm({
   const dbrSellNum = sellDbrActive ? parseFloat(dbrSellAmount) || 0 : 0;
   const estDolaFromDbr = dbrSellNum * dbrPriceInDola;
   const minDolaFromDbr = minDolaForDbrSale(dbrSellNum, dbrPriceInDola);
+
+  // net APY at the chosen leverage level (supply APY compounded minus borrow cost)
+  const leverageApy = market.supplyApy + (market.extraApy || 0);
+  const leverageNetApy = calculateNetApy(
+    leverageApy,
+    market.collateralFactor,
+    dbrPriceData?.priceUsd ?? 0,
+    leverageLevel,
+  );
 
   // --- DBR auto-buy --------------------------------------------------------
   const effectiveBorrowNum = leverageUpActive ? levDola : debtNum;
@@ -619,6 +628,18 @@ export function BorrowForm({
               value={`≈ ${shortenNumber(expectedCollateralAdded, 4)} (min ${shortenNumber(minCollateralOut, 4)})`}
               loading={upLoading}
             />
+            <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
+              <span className="font-medium">Net APY at {leverageLevel.toFixed(2)}x</span>
+              <span
+                className={cn(
+                  "font-semibold tabular-nums",
+                  leverageNetApy >= 0 ? "text-success" : "text-destructive",
+                )}
+              >
+                {leverageNetApy >= 0 ? "+" : ""}
+                {leverageNetApy.toFixed(2)}%
+              </span>
+            </div>
           </div>
         </div>
       )}
