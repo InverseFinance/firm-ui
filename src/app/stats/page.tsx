@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CircleDollarSign,
   DollarSign,
@@ -22,6 +22,7 @@ import {
   useLiquidations,
   useDolaCirculatingSupply,
   useDbrEmissions,
+  useDbrIssuance,
   monthlyBuckets,
 } from "@/hooks/use-firm-stats";
 import { AssetIcon } from "@/components/markets/asset-icon";
@@ -200,15 +201,32 @@ export default function StatsPage() {
     isLoading: repEvoLoading,
   } = useReplenishmentsEvolution();
   const { liquidations, isLoading: liqLoading } = useLiquidations();
-  const { yearlyIssuance, priceUsd: dbrPriceUsd, isLoading: dbrLoading } = useDbrEmissions();
+  const { priceUsd: dbrPriceUsd, isLoading: dbrLoading } = useDbrEmissions();
+  const { issuance, isLoading: issLoading } = useDbrIssuance();
 
   // Annualized fees = DBR burned by borrowers (totalDebt DBR/yr); annualized
-  // revenue = DBR issued to stakers (yearlyIssuance DBR/yr). Valued at DBR price.
+  // revenue = DBR issued across all sources (issuance.total DBR/yr). Valued at price.
   const annualFeesUsd = totals.debt * dbrPriceUsd;
-  const annualRevenueUsd = yearlyIssuance * dbrPriceUsd;
+  const annualRevenueUsd = issuance.total * dbrPriceUsd;
 
   const [tab, setTab] = useState<TabKey>("markets");
   const [search, setSearch] = useState("");
+
+  // sync the active tab with the URL hash (deep-linkable: /stats#fees etc.)
+  useEffect(() => {
+    const applyHash = () => {
+      const h = window.location.hash.replace("#", "");
+      if (TABS.some((t) => t.key === h)) setTab(h as TabKey);
+    };
+    applyHash();
+    window.addEventListener("hashchange", applyHash);
+    return () => window.removeEventListener("hashchange", applyHash);
+  }, []);
+
+  const selectTab = (k: TabKey) => {
+    setTab(k);
+    if (typeof window !== "undefined") window.history.replaceState(null, "", `#${k}`);
+  };
 
   const marketByAddress = useMemo(() => {
     const map = new Map<string, FirmMarket>();
@@ -360,7 +378,7 @@ export default function StatsPage() {
         <StatCard
           label="Annualized Revenue"
           value={formatDollar(annualRevenueUsd, 2, true)}
-          loading={dbrLoading}
+          loading={dbrLoading || issLoading}
           icon={TrendingUp}
         />
         <StatCard
@@ -372,7 +390,7 @@ export default function StatsPage() {
       </div>
 
       <div className="relative mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
+        <Tabs value={tab} onValueChange={(v) => selectTab(v as TabKey)}>
           <TabsList className="h-auto flex-wrap gap-1 bg-muted/60 p-1">
             {TABS.map((t) => (
               <TabsTrigger key={t.key} value={t.key} className="text-xs">

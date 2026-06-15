@@ -84,6 +84,7 @@ function DistributionPie({
                     borderRadius: 8,
                     fontSize: 12,
                   }}
+                  itemStyle={{ color: "var(--color-foreground)" }}
                   formatter={(value, name) => [
                     `${formatDollar(Number(value), 0)} (${total > 0 ? ((Number(value) / total) * 100).toFixed(1) : 0}%)`,
                     String(name),

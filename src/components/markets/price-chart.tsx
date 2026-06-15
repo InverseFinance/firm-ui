@@ -113,6 +113,8 @@ export function PriceChart({ market }: { market: FirmMarket }) {
                     borderRadius: 8,
                     fontSize: 12,
                   }}
+                  labelStyle={{ color: "var(--color-foreground)" }}
+                  itemStyle={{ color: "var(--color-foreground)" }}
                   labelFormatter={(t) => new Date(Number(t)).toLocaleDateString()}
                   formatter={(value) => [formatDollar(Number(value), precision), "Price"]}
                 />

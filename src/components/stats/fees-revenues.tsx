@@ -1,11 +1,17 @@
 "use client";
 
-import { useMemo } from "react";
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Flame } from "lucide-react";
-import { useDbrEmissions, useFirmPositions } from "@/hooks/use-firm-stats";
+import { useTheme } from "next-themes";
+import { Activity, Flame, LineChart as LineChartIcon, Timer, TrendingUp } from "lucide-react";
+import {
+  useDbrEmissions,
+  useDbrIssuance,
+  useDbrComboHisto,
+  useDbrHolders,
+  useFirmPositions,
+} from "@/hooks/use-firm-stats";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TimeSeriesChart } from "@/components/stats/time-series-chart";
 import { cn } from "@/lib/utils";
 import { formatDollar, shortenNumber } from "@/lib/format";
 
@@ -43,140 +49,131 @@ function Metric({
   );
 }
 
-export function FeesRevenues() {
-  const { totalSupply, totalBurnedToDate, yearlyIssuance, priceUsd, priceHistory, isLoading } =
-    useDbrEmissions();
-  const { totals, isLoading: posLoading } = useFirmPositions();
+function ChartCard({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon: typeof Flame;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Icon className="size-4" />
+          </span>
+          {title}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  );
+}
 
-  // Borrowers burn DBR at totalDebt DBR/year; stakers are issued yearlyIssuance DBR/year.
-  const annualFeesDbr = totals.debt; // DBR/year
-  const annualRevenueDbr = yearlyIssuance; // DBR/year
+const dbrFmt = (v: number) => `${shortenNumber(v, 1)}`;
+const daysFmt = (v: number) => `${Math.round(v)}d`;
+const priceFmt = (v: number) => formatDollar(v, 4, true);
+
+export function FeesRevenues() {
+  const { resolvedTheme } = useTheme();
+  const { priceUsd } = useDbrEmissions();
+  const { issuance, isLoading: issLoading } = useDbrIssuance();
+  const { totals, isLoading: posLoading } = useFirmPositions();
+  const { inventoryDays, isLoading: holdersLoading } = useDbrHolders();
+  const { data: combo, isLoading: comboLoading } = useDbrComboHisto();
+
+  // borrowers burn DBR at totalDebt DBR/year; stakers+auctions are issued issuance.total DBR/year
+  const annualFeesDbr = totals.debt;
+  const annualRevenueDbr = issuance.total;
   const annualFeesUsd = annualFeesDbr * priceUsd;
   const annualRevenueUsd = annualRevenueDbr * priceUsd;
   const netUsd = annualFeesUsd - annualRevenueUsd;
 
-  const priceData = useMemo(
-    () => priceHistory.map(([time, price]) => ({ time, price })).filter((d) => !!d.time),
-    [priceHistory],
-  );
-
-  const loading = isLoading || posLoading;
+  const loading = issLoading || posLoading;
+  const theme = resolvedTheme === "light" ? "light" : "dark";
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metric
-          label="Annualized Fees (DBR burn)"
-          value={formatDollar(annualFeesUsd, 0)}
-          sub={`${shortenNumber(annualFeesDbr, 2)} DBR / year`}
+          label="Annualized Fees"
+          value={formatDollar(annualFeesUsd, 2, true)}
+          sub={`${shortenNumber(annualFeesDbr, 2)} DBR burned / year`}
           loading={loading}
           tone="success"
         />
         <Metric
-          label="Annualized Revenue (DBR issuance)"
-          value={formatDollar(annualRevenueUsd, 0)}
-          sub={`${shortenNumber(annualRevenueDbr, 2)} DBR / year`}
+          label="Annualized Revenue"
+          value={formatDollar(annualRevenueUsd, 2, true)}
+          sub={`${shortenNumber(annualRevenueDbr, 2)} DBR issued / year`}
           loading={loading}
         />
         <Metric
-          label="Net annualized (fees − issuance)"
-          value={formatDollar(netUsd, 0)}
-          sub={netUsd >= 0 ? "DBR net deflationary" : "DBR net inflationary"}
+          label="Net annualized"
+          value={formatDollar(netUsd, 2, true)}
+          sub={netUsd >= 0 ? "Fees exceed issuance" : "Issuance exceeds fees"}
           loading={loading}
           tone={netUsd >= 0 ? "success" : "destructive"}
         />
         <Metric
-          label="DBR burned to date"
-          value={`${shortenNumber(totalBurnedToDate, 2)} DBR`}
-          sub={formatDollar(totalBurnedToDate * priceUsd, 0)}
-          loading={loading}
-        />
-        <Metric
-          label="DBR yearly issuance"
-          value={`${shortenNumber(yearlyIssuance, 2)} DBR`}
-          sub="Streamed to INV stakers"
-          loading={loading}
-        />
-        <Metric
-          label="DBR total supply"
-          value={`${shortenNumber(totalSupply, 2)} DBR`}
-          sub={`Price ${formatDollar(priceUsd, 4)}`}
-          loading={loading}
+          label="DBR Inventory"
+          value={`${Math.round(inventoryDays)} days`}
+          sub="Held by users ÷ daily burn"
+          loading={holdersLoading}
         />
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Flame className="size-4" />
-            </span>
-            DBR price history
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <Skeleton className="h-64 w-full" />
-          ) : priceData.length === 0 ? (
-            <p className="py-16 text-center text-sm text-muted-foreground">No price history.</p>
-          ) : (
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={priceData} margin={{ top: 4, right: 8, bottom: 0, left: 8 }}>
-                  <defs>
-                    <linearGradient id="dbrPriceFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="var(--color-primary)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis
-                    dataKey="time"
-                    type="number"
-                    scale="time"
-                    domain={["dataMin", "dataMax"]}
-                    tickFormatter={(t: number) =>
-                      new Date(t).toLocaleDateString("en-US", { month: "short", year: "2-digit" })
-                    }
-                    tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }}
-                    axisLine={false}
-                    tickLine={false}
-                    minTickGap={48}
-                  />
-                  <YAxis
-                    tickFormatter={(v: number) => formatDollar(v, 3, true)}
-                    tick={{ fontSize: 11, fill: "var(--color-muted-foreground)" }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={64}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "var(--color-popover)",
-                      border: "1px solid var(--color-border)",
-                      borderRadius: 8,
-                      fontSize: 12,
-                    }}
-                    labelFormatter={(t) => new Date(Number(t)).toLocaleDateString()}
-                    formatter={(value) => [formatDollar(Number(value), 4), "DBR price"]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="price"
-                    stroke="var(--color-primary)"
-                    strokeWidth={2}
-                    fill="url(#dbrPriceFill)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <ChartCard title="Annualized DBR burn & issuance over time" icon={TrendingUp}>
+        <TimeSeriesChart
+          data={combo}
+          isLoading={comboLoading}
+          dualAxis
+          series={[
+            { key: "burn", name: "Annualized burn", color: "var(--color-destructive)", type: "area", axis: "left", format: dbrFmt },
+            { key: "issuance", name: "Annualized issuance", color: "var(--color-primary)", type: "area", axis: "left", format: dbrFmt },
+            { key: "circSupply", name: "DBR Circ. Supply", color: "#a78bfa", type: "line", axis: "left", format: dbrFmt },
+            { key: "dbrPrice", name: "DBR Price", color: "#60a5fa", type: "line", axis: "right", format: priceFmt },
+          ]}
+        />
+      </ChartCard>
+
+      <ChartCard title="DBR Daily Net-Issuance Rate" icon={Activity}>
+        <TimeSeriesChart
+          data={combo}
+          isLoading={comboLoading}
+          series={[
+            { key: "dailyNetIssuance", name: "Daily net issuance (DBR)", color: "var(--color-primary)", type: "area", split: true, format: dbrFmt },
+          ]}
+        />
+      </ChartCard>
+
+      <ChartCard title="FiRM Borrows & DBR Inventory days" icon={Timer}>
+        <TimeSeriesChart
+          data={combo}
+          isLoading={comboLoading}
+          dualAxis
+          series={[
+            { key: "burn", name: "FiRM Borrows (DOLA)", color: "var(--color-primary)", type: "area", axis: "left", format: dbrFmt },
+            { key: "inventory", name: "DBR Inventory (days)", color: "#fbbf24", type: "line", axis: "right", format: daysFmt },
+          ]}
+        />
+      </ChartCard>
+
+      <ChartCard title="FiRM revenues & fees (DefiLlama)" icon={LineChartIcon}>
+        <iframe
+          title="FiRM fees & revenue"
+          className="h-[360px] w-full rounded-lg border border-border/60"
+          src={`https://defillama.com/chart/protocol/inverse-finance-firm?mcap=false&tokenPrice=false&fees=true&revenue=true&events=false&tvl=false&include_pool2_in_tvl=true&include_staking_in_tvl=true&include_govtokens_in_tvl=true&theme=${theme}`}
+        />
+      </ChartCard>
 
       <p className="text-xs leading-relaxed text-muted-foreground">
         Borrowers consume (burn) DBR at a rate equal to their outstanding DOLA debt — one DBR per
-        DOLA per year. New DBR is issued via streaming to INV stakers on FiRM, plus DSA and virtual
-        DBR auctions. There is no max supply.{" "}
+        DOLA per year. New DBR is issued via streaming to INV stakers on FiRM, DSA (sDOLA), the
+        classic DBR auction, jrDOLA and INV buybacks. There is no max supply.{" "}
         <a
           href="https://docs.inverse.finance/inverse-finance/inverse-finance/products/tokens/dbr#dbr-supply-and-issuance"
           target="_blank"

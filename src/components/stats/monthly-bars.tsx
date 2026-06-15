@@ -55,6 +55,7 @@ export function MonthlyBars({
             }}
             formatter={(value) => [valueFormatter(Number(value)), ""]}
             labelStyle={{ color: "var(--color-foreground)" }}
+            itemStyle={{ color: "var(--color-foreground)" }}
           />
           <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
             {data.map((_, i) => (

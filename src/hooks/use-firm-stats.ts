@@ -87,6 +87,7 @@ export function useDbrHolders() {
         timestamp: number;
         totalDebt: number;
         dbrHeldByAllUsers: number;
+        inventory: number; // DBR inventory in days (held / daily burn)
         activeDbrHolders: DbrHolder[];
       }>("/f2/dbr-deficits?v2"),
     staleTime: STALE,
@@ -116,6 +117,7 @@ export function useDbrHolders() {
     spenders,
     totalDebt: query.data?.totalDebt ?? 0,
     dbrHeldByAllUsers: query.data?.dbrHeldByAllUsers ?? 0,
+    inventoryDays: query.data?.inventory ?? 0,
     isLoading: query.isLoading,
   };
 }
@@ -241,6 +243,193 @@ export function useReplenishmentsEvolution() {
   const events = query.data?.events ?? [];
   const totalDaoIncome = events.length ? events[events.length - 1].daoFeeAcc : 0;
   return { events, totalDaoIncome, isLoading: query.isLoading };
+}
+
+// ---------------------------------------------------------------------------
+// DBR issuance breakdown — annualized DBR issued across ALL sources, mirroring
+// the legacy transparency/dbr#Issuance total:
+//   INV-staker streaming + DSA (sDOLA) + classic DBR auction + jrDOLA + INV buybacks
+// ---------------------------------------------------------------------------
+
+export type DbrIssuance = {
+  stakers: number;
+  dsa: number;
+  classicAuction: number;
+  jrDola: number;
+  invBuyBacks: number;
+  total: number;
+};
+
+export function useDbrIssuance(): { issuance: DbrIssuance; isLoading: boolean } {
+  const emissions = useDbrEmissions();
+  const auction = useQuery({
+    queryKey: ["firm", "dbr-auction"],
+    queryFn: () =>
+      apiGet<{ yearlyRewardBudget: number; jrDolaYearlyRewardBudget: number }>("/auctions/dbr"),
+    staleTime: STALE,
+    refetchInterval: 300_000,
+  });
+  const buybacks = useQuery({
+    queryKey: ["firm", "inv-buybacks"],
+    queryFn: () => apiGet<{ dbrRatePerYear: number }>("/auctions/inv-buy-backs"),
+    staleTime: STALE,
+    refetchInterval: 300_000,
+  });
+  const dsa = useQuery({
+    queryKey: ["firm", "dola-staking"],
+    queryFn: () => apiGet<{ dsaYearlyDbrEarnings: number }>("/dola-staking"),
+    staleTime: STALE,
+    refetchInterval: 300_000,
+  });
+
+  const stakers = emissions.yearlyIssuance;
+  const classicAuction = auction.data?.yearlyRewardBudget ?? 0;
+  const jrDola = auction.data?.jrDolaYearlyRewardBudget ?? 0;
+  const invBuyBacks = buybacks.data?.dbrRatePerYear ?? 0;
+  const dsaEarnings = dsa.data?.dsaYearlyDbrEarnings ?? 0;
+
+  return {
+    issuance: {
+      stakers,
+      dsa: dsaEarnings,
+      classicAuction,
+      jrDola,
+      invBuyBacks,
+      total: stakers + dsaEarnings + classicAuction + jrDola + invBuyBacks,
+    },
+    isLoading: emissions.isLoading || auction.isLoading || buybacks.isLoading || dsa.isLoading,
+  };
+}
+
+// step-function: latest value at or before a timestamp, from a sorted-asc array
+function valueAtOrBefore(rates: { t: number; v: number }[], ts: number): number {
+  let v = 0;
+  for (const r of rates) {
+    if (r.t <= ts) v = r.v;
+    else break;
+  }
+  return v;
+}
+
+export type DbrComboPoint = {
+  time: number;
+  burn: number; // annualized DBR burn = total DOLA debt
+  issuance: number; // annualized DBR issuance (all sources)
+  inventory: number; // DBR inventory in days
+  dbrPrice: number; // DBR price (USD) at that date
+  circSupply: number; // DBR circulating supply
+  dailyNetIssuance: number; // (issuance - burn) / 365 — +ve = inflationary
+};
+
+/**
+ * Daily history of annualized burn (=debt) vs annualized issuance (5 sources,
+ * via step functions) and DBR inventory days. Mirrors the legacy combodata.
+ */
+export function useDbrComboHisto(): { data: DbrComboPoint[]; isLoading: boolean } {
+  const debtHisto = useQuery({
+    queryKey: ["firm", "debt-histo"],
+    queryFn: () => apiGet<{ debts: number[][]; timestamps: number[] }>("/f2/debt-histo?v=1"),
+    staleTime: 300_000,
+  });
+  const circSupply = useQuery({
+    queryKey: ["firm", "dbr-circ-evolution"],
+    queryFn: () =>
+      apiGet<{ evolution: { utcDate: string; inventory: number; circSupply: number }[] }>(
+        "/dbr/circulating-supply-evolution?v=2",
+      ),
+    staleTime: 300_000,
+  });
+  const emissionsData = useDbrEmissions(); // reuses the /api/dbr query (price history)
+  const emissions = useQuery({
+    queryKey: ["firm", "dbr-emissions-evolution"],
+    queryFn: () =>
+      apiGet<{ rewardRatesHistory: { rates: { timestamp: number; yearlyRewardRate: number }[] } }>(
+        "/transparency/dbr-emissions-evolution?v=2",
+      ),
+    staleTime: 300_000,
+  });
+  const auction = useQuery({
+    queryKey: ["firm", "dbr-auction-histo"],
+    queryFn: () => apiGet<{ historicalRates: { timestamp: number; rate: number }[] }>("/auctions/dbr"),
+    staleTime: 300_000,
+  });
+  const buybacks = useQuery({
+    queryKey: ["firm", "inv-buybacks-histo"],
+    queryFn: () => apiGet<{ rateUpdates: { timestamp: number; rate: number }[] }>("/auctions/inv-buy-backs"),
+    staleTime: 300_000,
+  });
+  const dsaHisto = useQuery({
+    queryKey: ["firm", "dola-staking-histo"],
+    queryFn: () =>
+      apiGet<{ totalEntries: { timestamp: number; dsaYearlyDbrEarnings: number }[] }>(
+        "/dola-staking/history?v=1.0.2",
+      ),
+    staleTime: 300_000,
+  });
+
+  const data = useMemo<DbrComboPoint[]>(() => {
+    const debts = debtHisto.data?.debts ?? [];
+    const timestamps = debtHisto.data?.timestamps ?? [];
+    if (debts.length === 0) return [];
+
+    const stakerRates = (emissions.data?.rewardRatesHistory?.rates ?? [])
+      .map((r) => ({ t: r.timestamp, v: r.yearlyRewardRate }))
+      .sort((a, b) => a.t - b.t);
+    const auctionRates = (auction.data?.historicalRates ?? [])
+      .map((r) => ({ t: r.timestamp, v: r.rate }))
+      .sort((a, b) => a.t - b.t);
+    const buybackRates = (buybacks.data?.rateUpdates ?? [])
+      .map((r) => ({ t: r.timestamp, v: r.rate }))
+      .sort((a, b) => a.t - b.t);
+    const dsaRates = (dsaHisto.data?.totalEntries ?? [])
+      .map((r) => ({ t: r.timestamp, v: r.dsaYearlyDbrEarnings }))
+      .sort((a, b) => a.t - b.t);
+    const invByDate = new Map<string, number>();
+    const circByDate = new Map<string, number>();
+    for (const e of circSupply.data?.evolution ?? []) {
+      invByDate.set(e.utcDate, e.inventory);
+      circByDate.set(e.utcDate, e.circSupply);
+    }
+    const priceRates = (emissionsData.priceHistory ?? [])
+      .map(([t, v]) => ({ t, v }))
+      .sort((a, b) => a.t - b.t);
+
+    let lastInv = 0;
+    let lastCirc = 0;
+    return timestamps
+      .map((tsec, i) => {
+        const ms = tsec * 1000;
+        const burn = (debts[i] ?? []).reduce((a, b) => a + b, 0);
+        const issuance =
+          valueAtOrBefore(stakerRates, ms) +
+          valueAtOrBefore(auctionRates, ms) +
+          valueAtOrBefore(buybackRates, ms) +
+          valueAtOrBefore(dsaRates, ms);
+        const utc = new Date(ms).toISOString().slice(0, 10);
+        lastInv = invByDate.get(utc) ?? lastInv;
+        lastCirc = circByDate.get(utc) ?? lastCirc;
+        const dbrPrice = valueAtOrBefore(priceRates, ms);
+        return {
+          time: ms,
+          burn,
+          issuance,
+          // inventory days are meaningless (astronomically high) when debt is tiny;
+          // cap the display at 365d (1y runway) so the meaningful range stays readable
+          inventory: Math.min(lastInv, 365),
+          dbrPrice,
+          circSupply: lastCirc,
+          dailyNetIssuance: (issuance - burn) / 365,
+        };
+      })
+      // drop the dead near-zero-debt bootstrap period
+      .filter((d) => !!d.time && d.burn > 100_000);
+  }, [debtHisto.data, circSupply.data, emissions.data, auction.data, buybacks.data, dsaHisto.data, emissionsData.priceHistory]);
+
+  return {
+    data,
+    isLoading:
+      debtHisto.isLoading || circSupply.isLoading || emissions.isLoading || auction.isLoading,
+  };
 }
 
 /** Sum a value by calendar month (UTC), returning the last `months` buckets. */
