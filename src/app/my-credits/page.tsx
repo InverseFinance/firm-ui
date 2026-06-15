@@ -17,12 +17,12 @@ export default function DashboardPage() {
       />
 
       <section className="relative mb-8 space-y-3">
-        <p className="text-sm font-semibold uppercase tracking-widest text-primary">DBR Dashboard</p>
+        <p className="text-sm font-semibold uppercase tracking-widest text-primary">Borrowing Credits</p>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
           Manage your <span className="text-primary">DBR</span>
         </h1>
         <p className="max-w-2xl text-muted-foreground sm:text-lg">
-          DBR (DOLA Borrowing Rights) is how FiRM fixes your borrow rate. Track your runway, understand the
+          DBR (DOLA Borrowing Rights) is how FiRM fixes your borrow rate, you can see it as tokenized borrowing credits for DOLA. Track your runway, understand the
           mechanics, and top up your DBR with any token.
         </p>
       </section>

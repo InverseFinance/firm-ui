@@ -114,7 +114,7 @@ export function FeesRevenues() {
         <Metric
           label="Net annualized"
           value={formatDollar(netUsd, 2, true)}
-          sub={netUsd >= 0 ? "Fees exceed issuance" : "Issuance exceeds fees"}
+          sub={netUsd >= 0 ? "Current policy: deflationary" : "Current policy: inflationary"}
           loading={loading}
           tone={netUsd >= 0 ? "success" : "destructive"}
         />

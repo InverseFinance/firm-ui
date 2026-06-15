@@ -175,7 +175,7 @@ export function MarketsDistribution() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        {shortenNumber(markets.length, 0)} markets — Stable Collaterals = stablecoins and stable LPs,
+        Stable Collaterals = stablecoins and stable LPs,
         Volatile Collaterals = everything else.
       </p>
     </div>
