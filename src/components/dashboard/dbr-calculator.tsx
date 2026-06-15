@@ -68,10 +68,9 @@ export function DbrCalculator() {
 
   // Plan-a-loan
   const [borrow, setBorrow] = useState("10000");
-  const [months, setMonths] = useState("12");
+  const [days, setDays] = useState("365");
   const borrowNum = parseFloat(borrow) || 0;
-  const monthsNum = parseFloat(months) || 0;
-  const durationDays = monthsNum * DAYS_PER_MONTH;
+  const durationDays = parseFloat(days) || 0;
   const dbrNeeded = dbrCostForDuration(borrowNum, durationDays);
   const dbrCostUsd = dbrNeeded * priceUsd;
   const fixedRate = priceUsd * 100;
@@ -99,22 +98,25 @@ export function DbrCalculator() {
         <TabsContent value="plan" className="space-y-4 pt-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Borrow amount" value={borrow} onChange={setBorrow} suffix="DOLA" />
-            <Field label="For how long" value={months} onChange={setMonths} suffix="months" />
+            <Field label="For how long" value={days} onChange={setDays} suffix="days" />
           </div>
           <div className="flex flex-wrap gap-2">
-            {DURATION_PRESETS.map((m) => (
-              <button
-                key={m}
-                onClick={() => setMonths(String(m))}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  monthsNum === m
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {m === 12 ? "1 year" : m === 24 ? "2 years" : `${m} mo`}
-              </button>
-            ))}
+            {DURATION_PRESETS.map((m) => {
+              const presetDays = Math.round(m * DAYS_PER_MONTH);
+              return (
+                <button
+                  key={m}
+                  onClick={() => setDays(String(presetDays))}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                    durationDays === presetDays
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {m === 12 ? "1 year" : m === 24 ? "2 years" : `${m} mo`}
+                </button>
+              );
+            })}
           </div>
           <div className="rounded-lg border border-border/60 bg-background/40 p-4">
             <Row label="DBR needed" value={`${shortenNumber(dbrNeeded, 2)} DBR`} strong />
@@ -125,7 +127,7 @@ export function DbrCalculator() {
             <Row label="Fixed borrow rate" value={priceUsd > 0 ? `${formatPercent(fixedRate)} / yr` : "—"} />
           </div>
           <p className="text-xs text-muted-foreground">
-            Borrowing {shortenNumber(borrowNum, 2)} DOLA for {monthsNum || 0} month(s) burns{" "}
+            Borrowing {shortenNumber(borrowNum, 2)} DOLA for {shortenNumber(durationDays, 0)} day(s) burns{" "}
             {shortenNumber(dbrNeeded, 2)} DBR. Acquire at least that much (plus a buffer) to keep your rate fixed
             the whole time.
           </p>

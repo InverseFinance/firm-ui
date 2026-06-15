@@ -4,16 +4,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useTheme } from "next-themes";
-import { Moon, Sun } from "lucide-react";
+import { Moon, Sun, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FirmLogo } from "@/components/brand/firm-logo";
 import { cn } from "@/lib/utils";
+
+const DOCS_URL =
+  "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
 
 const NAV = [
   { href: "/", label: "Markets" },
   { href: "/my-credits", label: "Borrowing Credits" },
   { href: "/stats", label: "Stats" },
   { href: "/faq", label: "FAQ" },
+  { href: "/audits", label: "Audits" },
+  { href: DOCS_URL, label: "Docs", external: true },
 ];
 
 function ThemeToggle() {
@@ -43,6 +48,20 @@ export function SiteHeader() {
 
         <nav className="hidden items-center gap-1 md:flex">
           {NAV.map((item) => {
+            if (item.external) {
+              return (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {item.label}
+                  <ExternalLink className="size-3" />
+                </a>
+              );
+            }
             const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
             return (
               <Link
