@@ -96,6 +96,25 @@ function SortHeader({
   );
 }
 
+/** Protocol points multiplier; ×leverage gives the max-leveraged points (legacy MarketPointsInfo). */
+function PointsBadge({ market, leverage }: { market: FirmMarket; leverage?: number }) {
+  if (!market.points || market.points <= 0) return null;
+  const lev = leverage && leverage > 1 ? leverage : 1;
+  const mult = Math.round(market.points * lev);
+  return (
+    <span
+      className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground"
+      title={`${market.points}x points base${lev > 1 ? `, ${mult}x at ${lev.toFixed(1)}x leverage` : ""}`}
+    >
+      {market.pointsImage && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={market.pointsImage} alt="" width={14} height={14} className="size-3.5 rounded-full" />
+      )}
+      {mult}x points{lev > 1 ? ` @ ${lev.toFixed(1)}x` : ""}
+    </span>
+  );
+}
+
 function MarketRow({
   market,
   isLeverageView,
@@ -131,6 +150,9 @@ function MarketRow({
             )}
           </div>
           <div className="truncate text-xs text-muted-foreground">{market.badgeInfo}</div>
+          <div className="md:hidden">
+            <PointsBadge market={market} leverage={isLeverageView ? maxLev : undefined} />
+          </div>
         </div>
       </div>
 
@@ -159,7 +181,7 @@ function MarketRow({
         <span className="tabular-nums">{shortenNumber(market.leftToBorrow, 2)} DOLA</span>
       </div>
 
-      <div className="hidden text-left md:block">
+      <div className="hidden flex-col items-start text-left md:flex">
         {isLeverageView ? (
           hasLiquidity ? (
             netApy > 0 ? (
@@ -180,6 +202,7 @@ function MarketRow({
             {apy > 0 ? formatPercent(apy) : "—"}
           </span>
         )}
+        <PointsBadge market={market} leverage={isLeverageView ? maxLev : undefined} />
       </div>
 
       <ChevronRight className="hidden size-4 text-muted-foreground transition-all group-hover:translate-x-0.5 group-hover:text-primary md:block" />
