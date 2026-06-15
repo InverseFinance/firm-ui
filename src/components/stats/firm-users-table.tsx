@@ -79,12 +79,12 @@ export function FirmUsersTable({ search }: { search: string }) {
         Hide small spenders (debt under {SMALL_SPENDER_DEBT.toLocaleString()} DOLA)
       </label>
 
-      <div className="overflow-x-auto rounded-xl border border-border/60">
+      <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card">
         <table className="w-full min-w-[760px] text-sm">
           <thead>
-            <tr className="border-b border-border/60 bg-muted/40">
+            <tr className="border-b border-border/60 bg-muted/50">
               {headers.map((h) => (
-                <th key={h} className="px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <th key={h} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   {h}
                 </th>
               ))}
@@ -94,21 +94,21 @@ export function FirmUsersTable({ search }: { search: string }) {
             {isLoading ? (
               Array.from({ length: 8 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/40">
-                  <td colSpan={headers.length} className="px-3 py-2.5">
+                  <td colSpan={headers.length} className="px-4 py-3">
                     <Skeleton className="h-5 w-full" />
                   </td>
                 </tr>
               ))
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={headers.length} className="px-3 py-10 text-center text-muted-foreground">
+                <td colSpan={headers.length} className="px-4 py-12 text-center text-muted-foreground">
                   No users match the filters.
                 </td>
               </tr>
             ) : (
               filtered.map((u) => (
-                <tr key={u.user} className="border-b border-border/40 last:border-0 hover:bg-accent/30">
-                  <td className="whitespace-nowrap px-3 py-2.5">
+                <tr key={u.user} className="border-b border-border/40 transition-colors last:border-0 hover:bg-primary/[0.04]">
+                  <td className="whitespace-nowrap px-4 py-3">
                     <a
                       href={`https://etherscan.io/address/${u.user}`}
                       target="_blank"
@@ -118,24 +118,24 @@ export function FirmUsersTable({ search }: { search: string }) {
                       {shortAddr(u.user)}
                     </a>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
                     {u.invStaked > 0 ? shortenNumber(u.invStaked, 2) : "—"}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
                     <span className={u.dbrBalance < 0 ? "text-destructive" : undefined}>
                       {shortenNumber(u.dbrBalance, 2)}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
                     {u.depletionTimestamp
                       ? new Date(u.depletionTimestamp).toLocaleDateString()
                       : "—"}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{formatDollar(u.tvl, 0)}</td>
-                  <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{formatDollar(u.tvl, 0)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
                     {u.debt > 0 ? `${shortenNumber(u.debt, 2)} DOLA` : "—"}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2.5">
+                  <td className="whitespace-nowrap px-4 py-3">
                     <span className="flex items-center gap-1.5">
                       {u.topMarkets.map((p) => (
                         <span key={p.market.address} title={`${p.market.name}: ${shortenNumber(p.debt, 2)} DOLA debt`}>

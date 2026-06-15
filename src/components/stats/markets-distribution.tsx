@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { PieChart as PieIcon, Receipt, type LucideIcon } from "lucide-react";
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { useMarkets } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
@@ -39,13 +40,27 @@ function toSlices(entries: { name: string; value: number }[], maxSlices = 10): S
   return [...top, { name: "Others", value: others }];
 }
 
-function DistributionPie({ title, slices, isLoading }: { title: string; slices: Slice[]; isLoading: boolean }) {
+function DistributionPie({
+  title,
+  slices,
+  isLoading,
+  icon: Icon,
+}: {
+  title: string;
+  slices: Slice[];
+  isLoading: boolean;
+  icon: LucideIcon;
+}) {
   const total = slices.reduce((s, e) => s + e.value, 0);
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">
-          {title} <span className="text-sm font-normal text-muted-foreground">({formatDollar(total, 0)})</span>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Icon className="size-4" />
+          </span>
+          {title}{" "}
+          <span className="text-sm font-normal text-muted-foreground">({formatDollar(total, 0)})</span>
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -92,7 +107,7 @@ export function MarketsDistribution() {
   const { markets, isLoading: marketsLoading } = useMarkets();
   const { tvls, isLoading: tvlLoading } = useFirmTvl();
   const [category, setCategory] = useState<CategoryKey>("all");
-  const [groupByType, setGroupByType] = useState(false);
+  const [groupByType, setGroupByType] = useState(true);
 
   const tvlByAddress = useMemo(() => {
     const map = new Map<string, number>();
@@ -154,8 +169,8 @@ export function MarketsDistribution() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <DistributionPie title="Distribution by TVL" slices={tvlSlices} isLoading={isLoading} />
-        <DistributionPie title="Distribution by Debt" slices={debtSlices} isLoading={isLoading} />
+        <DistributionPie title="Distribution by TVL" slices={tvlSlices} isLoading={isLoading} icon={PieIcon} />
+        <DistributionPie title="Distribution by Debt" slices={debtSlices} isLoading={isLoading} icon={Receipt} />
       </div>
 
       <p className="text-xs text-muted-foreground">

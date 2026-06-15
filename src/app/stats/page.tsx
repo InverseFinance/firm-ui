@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Banknote, HandCoins, Users, Vault, Zap, type LucideIcon } from "lucide-react";
 import { useMarkets } from "@/hooks/use-markets";
 import {
   useFirmPositions,
@@ -48,14 +49,45 @@ function TxLink({ hash }: { hash: string }) {
   );
 }
 
-function StatCard({ label, value, loading }: { label: string; value: string; loading?: boolean }) {
+function StatCard({
+  label,
+  value,
+  loading,
+  icon: Icon,
+  highlight,
+}: {
+  label: string;
+  value: string;
+  loading?: boolean;
+  icon: LucideIcon;
+  highlight?: boolean;
+}) {
   return (
-    <Card className="p-5">
-      <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+    <Card
+      className={cn(
+        "p-5 transition-colors",
+        highlight
+          ? "border-primary/40 bg-primary/[0.06] shadow-[0_0_28px_-14px_var(--color-primary)]"
+          : "hover:border-primary/25",
+      )}
+    >
+      <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+        <span
+          className={cn(
+            "flex size-6 items-center justify-center rounded-md",
+            highlight ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary",
+          )}
+        >
+          <Icon className="size-3.5" />
+        </span>
+        {label}
+      </div>
       {loading ? (
         <Skeleton className="mt-2 h-7 w-24" />
       ) : (
-        <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+        <div className={cn("mt-2 text-2xl font-semibold tabular-nums", highlight && "text-primary")}>
+          {value}
+        </div>
       )}
     </Card>
   );
@@ -73,12 +105,12 @@ function Table({
   emptyText?: string;
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-border/60">
+    <div className="relative overflow-x-auto rounded-2xl border border-border/60 bg-card">
       <table className="w-full min-w-[640px] text-sm">
         <thead>
-          <tr className="border-b border-border/60 bg-muted/40">
+          <tr className="border-b border-border/60 bg-muted/50">
             {headers.map((h) => (
-              <th key={h} className="px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <th key={h} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 {h}
               </th>
             ))}
@@ -88,22 +120,22 @@ function Table({
           {isLoading ? (
             Array.from({ length: 8 }).map((_, i) => (
               <tr key={i} className="border-b border-border/40">
-                <td colSpan={headers.length} className="px-3 py-2.5">
+                <td colSpan={headers.length} className="px-4 py-3">
                   <Skeleton className="h-5 w-full" />
                 </td>
               </tr>
             ))
           ) : rows.length === 0 ? (
             <tr>
-              <td colSpan={headers.length} className="px-3 py-10 text-center text-muted-foreground">
+              <td colSpan={headers.length} className="px-4 py-12 text-center text-muted-foreground">
                 {emptyText}
               </td>
             </tr>
           ) : (
             rows.map((cells, i) => (
-              <tr key={i} className="border-b border-border/40 last:border-0 hover:bg-accent/30">
+              <tr key={i} className="border-b border-border/40 transition-colors last:border-0 hover:bg-primary/[0.04]">
                 {cells.map((c, j) => (
-                  <td key={j} className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                  <td key={j} className="whitespace-nowrap px-4 py-3 tabular-nums">
                     {c}
                   </td>
                 ))}
@@ -243,24 +275,37 @@ export default function StatsPage() {
   const nbBorrowers = useMemo(() => positions.filter((p) => p.debt > 1).length, [positions]);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-      <h1 className="mb-6 text-2xl font-semibold">FiRM Stats</h1>
+    <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
+      {/* decorative glow */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-20 left-1/2 h-72 w-[42rem] max-w-full -translate-x-1/2 rounded-full bg-primary/10 blur-3xl"
+      />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="TVL" value={formatDollar(totals.tvl, 0)} loading={posLoading} />
-        <StatCard label="Total Debt" value={`${shortenNumber(totals.debt, 2)} DOLA`} loading={posLoading} />
-        <StatCard label="Users" value={String(nbUniqueUsers)} loading={posLoading} />
-        <StatCard label="Borrowers" value={String(nbBorrowers)} loading={posLoading} />
+      <section className="relative mb-10 space-y-3">
+        <p className="text-sm font-semibold uppercase tracking-widest text-primary">Protocol Stats</p>
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">FiRM Stats</h1>
+        <p className="max-w-2xl text-muted-foreground">
+          Live market distribution, positions, DBR users and on-chain events across FiRM.
+        </p>
+      </section>
+
+      <div className="relative mb-8 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StatCard label="TVL" value={formatDollar(totals.tvl, 0)} loading={posLoading} icon={Vault} highlight />
+        <StatCard label="Total Debt" value={`${shortenNumber(totals.debt, 2)} DOLA`} loading={posLoading} icon={Banknote} />
+        <StatCard label="Users" value={String(nbUniqueUsers)} loading={posLoading} icon={Users} />
+        <StatCard label="Borrowers" value={String(nbBorrowers)} loading={posLoading} icon={HandCoins} />
         <StatCard
           label="DBR held by users"
           value={shortenNumber(dbrHeldByAllUsers, 2)}
           loading={holdersLoading}
+          icon={Zap}
         />
       </div>
 
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="relative mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
-          <TabsList className="h-auto flex-wrap">
+          <TabsList className="h-auto flex-wrap gap-1 bg-muted/60 p-1">
             {TABS.map((t) => (
               <TabsTrigger key={t.key} value={t.key} className="text-xs">
                 {t.label}
@@ -273,7 +318,7 @@ export default function StatsPage() {
             placeholder="Filter by address…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className={cn("max-w-xs font-mono text-xs")}
+            className={cn("max-w-xs rounded-full font-mono text-xs")}
           />
         )}
       </div>
