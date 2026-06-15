@@ -589,6 +589,7 @@ export function BorrowForm({
                 ? `Wallet: ${shortenNumber(depositIsDola ? dolaBalance : nativeActive ? ethBalance : position.collateralBalance, 4)}`
                 : `Deposited: ${shortenNumber(position.deposits, 4)}`
             }
+            unitPriceUsd={depositIsDola ? dolaPrice : market.price}
           />
         )}
         {usesDebt(mode) && !leverageUpActive && (

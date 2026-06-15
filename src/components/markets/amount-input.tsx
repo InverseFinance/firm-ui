@@ -1,7 +1,7 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
-import { shortenNumber } from "@/lib/format";
+import { formatDollar } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function AmountInput({
@@ -12,6 +12,7 @@ export function AmountInput({
   max,
   maxLabel = "Max",
   balanceLabel,
+  unitPriceUsd,
   disabled,
 }: {
   label: string;
@@ -21,8 +22,13 @@ export function AmountInput({
   max?: number;
   maxLabel?: string;
   balanceLabel?: string;
+  /** USD price per unit of `symbol`; shows the entered amount's USD value below */
+  unitPriceUsd?: number;
   disabled?: boolean;
 }) {
+  const amountNum = parseFloat(value) || 0;
+  const showUsd = !!unitPriceUsd && unitPriceUsd > 0 && amountNum > 0;
+
   function handle(v: string) {
     // allow only a valid decimal number
     if (v === "" || /^\d*\.?\d*$/.test(v)) onChange(v);
@@ -58,9 +64,9 @@ export function AmountInput({
           <span className="text-sm font-medium text-muted-foreground">{symbol}</span>
         </div>
       </div>
-      {max !== undefined && (
+      {showUsd && (
         <div className="text-right text-xs text-muted-foreground">
-          {shortenNumber(max, 4)} {symbol} available
+          ≈ {formatDollar(amountNum * unitPriceUsd!, 2)}
         </div>
       )}
     </div>
