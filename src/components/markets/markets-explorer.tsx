@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAccount } from "wagmi";
 import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
+import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useAccountDbr } from "@/hooks/use-account-position";
 import {
@@ -57,7 +58,7 @@ function HeaderCell({ children, className }: { children: React.ReactNode; classN
   );
 }
 
-type MarketSortKey = "market" | "cf" | "debt" | "available" | "yield";
+type MarketSortKey = "market" | "cf" | "tvl" | "debt" | "available" | "yield";
 
 function SortHeader({
   label,
@@ -117,10 +118,12 @@ function PointsBadge({ market, leverage }: { market: FirmMarket; leverage?: numb
 
 function MarketRow({
   market,
+  tvl,
   isLeverageView,
   dbrPriceUsd,
 }: {
   market: FirmMarket;
+  tvl: number;
   isLeverageView: boolean;
   dbrPriceUsd: number;
 }) {
@@ -131,7 +134,7 @@ function MarketRow({
   return (
     <Link
       href={`/markets/${market.name}`}
-      className="group grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_24px_-14px_var(--color-primary)] md:grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto]"
+      className="group grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_24px_-14px_var(--color-primary)] md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]"
     >
       <div className="flex items-center gap-3">
         <AssetIcon market={market} size={36} />
@@ -171,6 +174,10 @@ function MarketRow({
         <span className={cn("tabular-nums font-medium", isLeverageView && "hidden md:inline")}>
           {formatPercent(market.collateralFactor * 100, 0)}
         </span>
+      </div>
+
+      <div className="hidden text-left md:block">
+        <span className="tabular-nums">{tvl > 0 ? shortenNumber(tvl, 2, true) : "—"}</span>
       </div>
 
       <div className="hidden text-left md:block">
@@ -350,6 +357,7 @@ function MyPositions() {
 export function MarketsExplorer() {
   const { markets, isLoading } = useMarkets();
   const dbr = useDbrPrice();
+  const { tvls } = useFirmTvl();
   const { isConnected } = useAccount();
   const { positions } = usePortfolio();
   const [search, setSearch] = useState("");
@@ -358,6 +366,13 @@ export function MarketsExplorer() {
 
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
   const isLeverageView = category === "leverage";
+
+  const tvlByAddress = useMemo(() => {
+    const map = new Map<string, number>();
+    tvls.forEach((t) => map.set(t.market.address.toLowerCase(), t.tvl));
+    return map;
+  }, [tvls]);
+  const tvlOf = (m: FirmMarket) => tvlByAddress.get(m.address.toLowerCase()) ?? 0;
 
   const onSort = (k: MarketSortKey) =>
     setSort((prev) => (prev?.key === k ? { key: k, dir: prev.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "desc" }));
@@ -382,6 +397,7 @@ export function MarketsExplorer() {
         switch (sort.key) {
           case "market": return m.name.toLowerCase();
           case "cf": return m.collateralFactor;
+          case "tvl": return tvlOf(m);
           case "debt": return m.totalDebt;
           case "available": return m.leftToBorrow;
           case "yield": return isLeverageView ? netApyOf(m) : m.supplyApy + (m.extraApy || 0);
@@ -397,7 +413,7 @@ export function MarketsExplorer() {
     // default sort
     return list.sort((a, b) => (isLeverageView ? netApyOf(b) - netApyOf(a) : b.totalDebt - a.totalDebt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [markets, search, category, positions, isLeverageView, dbrPriceUsd, sort]);
+  }, [markets, search, category, positions, isLeverageView, dbrPriceUsd, sort, tvlByAddress]);
 
   return (
     <div className="space-y-6">
@@ -441,9 +457,10 @@ export function MarketsExplorer() {
           ))}
         </div>
 
-        <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto] gap-2 px-4 md:grid">
+        <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 px-4 md:grid">
           <SortHeader label="Market" sortKey="market" sort={sort} onSort={onSort} className="-ml-4" />
           <SortHeader label="Collateral Factor" sortKey="cf" sort={sort} onSort={onSort} />
+          <SortHeader label="TVL" sortKey="tvl" sort={sort} onSort={onSort} />
           <SortHeader label="Total Borrowed" sortKey="debt" sort={sort} onSort={onSort} />
           <SortHeader label="Available" sortKey="available" sort={sort} onSort={onSort} />
           <SortHeader
@@ -462,6 +479,7 @@ export function MarketsExplorer() {
                 <MarketRow
                   key={market_key(m)}
                   market={m}
+                  tvl={tvlOf(m)}
                   isLeverageView={isLeverageView}
                   dbrPriceUsd={dbrPriceUsd}
                 />
