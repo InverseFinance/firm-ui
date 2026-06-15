@@ -212,8 +212,11 @@ function MarketRow({
 
 /** Connected user's positions, shown above the markets list. */
 function MyPositions() {
-  const { positions, isConnected, isLoading } = usePortfolio();
+  const { positions: allPositions, isConnected, isLoading } = usePortfolio();
   const accountDbr = useAccountDbr();
+
+  // hide dust positions in phasing-out markets (deposits below $1)
+  const positions = allPositions.filter((p) => !(p.market.isPhasingOut && p.depositsUsd < 1));
 
   if (!isConnected) return null;
   if (isLoading) return <Skeleton className="h-24 w-full rounded-xl" />;
