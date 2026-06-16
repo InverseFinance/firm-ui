@@ -103,23 +103,28 @@ const DBR = ADDRESSES.DBR as Address;
 // Placeholder used only for read-only quoting when no wallet is connected.
 const QUOTE_PLACEHOLDER = "0x1111111111111111111111111111111111111111" as Address;
 
-export type DbrQuote = {
-  /** DBR received, in token units (18 decimals). */
+export type EnsoQuote = {
+  /** Output token received, in token units (`decimalsOut`). */
   amountOut: number;
   amountOutRaw: bigint;
   /** Price impact as a percentage (e.g. 0.42 = 0.42%), null if unknown. */
   priceImpactPerc: number | null;
-  /** Effective DBR per 1 input token. */
+  /** Effective output tokens per 1 input token. */
   rate: number;
   gas: string;
 };
 
-/** Read-only estimate of the DBR received for `amount` of `token`. */
-export async function quoteDbrPurchase(
+/** DBR-specific alias kept for the Get-DBR card. */
+export type DbrQuote = EnsoQuote;
+
+/** Read-only estimate of the `tokenOut` received for `amount` of `token`. */
+export async function quoteEnsoSwap(
   token: BuyToken,
   amount: string,
+  tokenOut: Address,
+  decimalsOut: number,
   slippageBps: number = DEFAULT_DBR_SLIPPAGE_BPS,
-): Promise<DbrQuote> {
+): Promise<EnsoQuote> {
   const amountInRaw = parseUnits(amount || "0", token.decimals);
   const { address } = getAccount(wagmiConfig);
   const route = await client().getRouteData({
@@ -129,13 +134,13 @@ export async function quoteDbrPurchase(
     spender: (address as Address) ?? QUOTE_PLACEHOLDER,
     amountIn: [amountInRaw.toString()],
     tokenIn: [token.ensoAddress],
-    tokenOut: [DBR],
+    tokenOut: [tokenOut],
     slippage: slippageBps,
     routingStrategy: "router",
   });
 
   const amountOutRaw = BigInt(route.amountOut);
-  const amountOut = Number(formatUnits(amountOutRaw, 18));
+  const amountOut = Number(formatUnits(amountOutRaw, decimalsOut));
   const amountInNum = Number(formatUnits(amountInRaw, token.decimals));
   const piRaw = route.priceImpact;
   const priceImpactPerc = piRaw === null || piRaw === undefined ? null : Number(piRaw) / 100;
@@ -149,12 +154,13 @@ export async function quoteDbrPurchase(
 }
 
 /**
- * Buys DBR by routing `amount` of `token` through Enso.
- * Approves the Enso router for ERC20 inputs, then sends the route transaction.
+ * Routes `amount` of `token` into `tokenOut` through Enso, delivering the output
+ * to the connected wallet. Approves the Enso router for ERC20 inputs first.
  */
-export async function executeDbrPurchase(
+export async function executeEnsoSwap(
   token: BuyToken,
   amount: string,
+  tokenOut: Address,
   slippageBps: number = DEFAULT_DBR_SLIPPAGE_BPS,
 ): Promise<Hash> {
   const { address } = getAccount(wagmiConfig);
@@ -181,7 +187,7 @@ export async function executeDbrPurchase(
     spender: user,
     amountIn: [amountInRaw.toString()],
     tokenIn: [token.ensoAddress],
-    tokenOut: [DBR],
+    tokenOut: [tokenOut],
     slippage: slippageBps,
     routingStrategy: "router",
   });
@@ -193,4 +199,22 @@ export async function executeDbrPurchase(
   });
   await waitForTransactionReceipt(wagmiConfig, { hash });
   return hash;
+}
+
+/** Read-only estimate of the DBR received for `amount` of `token`. */
+export function quoteDbrPurchase(
+  token: BuyToken,
+  amount: string,
+  slippageBps: number = DEFAULT_DBR_SLIPPAGE_BPS,
+): Promise<DbrQuote> {
+  return quoteEnsoSwap(token, amount, DBR, 18, slippageBps);
+}
+
+/** Buys DBR by routing `amount` of `token` through Enso into the wallet. */
+export function executeDbrPurchase(
+  token: BuyToken,
+  amount: string,
+  slippageBps: number = DEFAULT_DBR_SLIPPAGE_BPS,
+): Promise<Hash> {
+  return executeEnsoSwap(token, amount, DBR, slippageBps);
 }

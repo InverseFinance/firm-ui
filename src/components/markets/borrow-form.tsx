@@ -10,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AmountInput } from "@/components/markets/amount-input";
+import { ZapInModal } from "@/components/markets/zap-in-modal";
 import { PositionSummary } from "@/components/markets/position-summary";
 import {
   LeverageToggle,
@@ -204,6 +205,7 @@ export function BorrowForm({
   const [col, setCol] = useState("");
   const [debt, setDebt] = useState("");
   const [durationDays, setDurationDays] = useState(365);
+  const [zapOpen, setZapOpen] = useState(false);
   // null = no explicit user choice → default ON when the user holds no DBR
   const [autoBuyChoice, setAutoBuyChoice] = useState<boolean | null>(null);
   // sell DBR alongside a repayment
@@ -590,6 +592,18 @@ export function BorrowForm({
                 : `Deposited: ${shortenNumber(position.deposits, 4)}`
             }
             unitPriceUsd={depositIsDola ? dolaPrice : market.price}
+            labelAction={
+              isCollateralDeposit(mode) && !depositIsDola ? (
+                <button
+                  type="button"
+                  onClick={() => setZapOpen(true)}
+                  className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+                  title={`Zap any token into ${market.name}`}
+                >
+                  <Zap className="size-3" /> Zap in
+                </button>
+              ) : undefined
+            }
           />
         )}
         {usesDebt(mode) && !leverageUpActive && (
@@ -767,6 +781,8 @@ export function BorrowForm({
           </Link>
         </p>
       )}
+
+      <ZapInModal market={market} open={zapOpen} onOpenChange={setZapOpen} onDone={onDone} />
     </div>
   );
 }

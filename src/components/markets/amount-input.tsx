@@ -13,6 +13,7 @@ export function AmountInput({
   maxLabel = "Max",
   balanceLabel,
   unitPriceUsd,
+  labelAction,
   disabled,
 }: {
   label: string;
@@ -24,6 +25,8 @@ export function AmountInput({
   balanceLabel?: string;
   /** USD price per unit of `symbol`; shows the entered amount's USD value below */
   unitPriceUsd?: number;
+  /** Optional control rendered next to the label (e.g. a Zap-in button). */
+  labelAction?: React.ReactNode;
   disabled?: boolean;
 }) {
   const amountNum = parseFloat(value) || 0;
@@ -36,7 +39,10 @@ export function AmountInput({
   return (
     <div className={cn("space-y-1.5", disabled && "opacity-60")}>
       <div className="flex items-center justify-between text-xs">
-        <span className="font-medium text-muted-foreground">{label}</span>
+        <span className="flex items-center gap-2 font-medium text-muted-foreground">
+          {label}
+          {labelAction}
+        </span>
         {balanceLabel !== undefined && (
           <span className="text-muted-foreground">{balanceLabel}</span>
         )}
