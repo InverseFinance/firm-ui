@@ -143,3 +143,24 @@
     animation: none;
   }
 }
+
+/* News banner flip transition */
+@keyframes news-flip-in {
+  0% {
+    transform: rotateX(-90deg);
+    opacity: 0;
+  }
+  100% {
+    transform: rotateX(0deg);
+    opacity: 1;
+  }
+}
+.news-flip-in {
+  animation: news-flip-in 0.45s ease-out both;
+  transform-origin: center bottom;
+}
+@media (prefers-reduced-motion: reduce) {
+  .news-flip-in {
+    animation: none;
+  }
+}

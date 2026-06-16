@@ -1,0 +1,59 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { apiGet } from "@/lib/api";
+import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
+import { calculateNetApy } from "@/lib/firm-math";
+import type { FirmMarket } from "@/types/firm";
+
+/** sDOLA staking APY (headline `apy` from the DOLA-staking endpoint). */
+export function useSDolaApy(): number | undefined {
+  const query = useQuery({
+    queryKey: ["news", "sdola-apy"],
+    queryFn: () => apiGet<{ apy: number }>("/dola-staking"),
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+  return query.data?.apy;
+}
+
+export type InvData = { price?: number; change24h?: number };
+
+/** INV spot price + 24h change from CoinGecko (CORS-enabled public endpoint). */
+export function useInvData(): InvData {
+  const query = useQuery({
+    queryKey: ["news", "inv-cg"],
+    queryFn: async (): Promise<InvData> => {
+      const res = await fetch(
+        "https://api.coingecko.com/api/v3/simple/price?ids=inverse-finance&vs_currencies=usd&include_24hr_change=true",
+      );
+      if (!res.ok) throw new Error(`coingecko ${res.status}`);
+      const j = (await res.json()) as Record<string, { usd?: number; usd_24h_change?: number }>;
+      const d = j["inverse-finance"];
+      return { price: d?.usd, change24h: d?.usd_24h_change };
+    },
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    retry: 1,
+  });
+  return query.data ?? {};
+}
+
+/** The FiRM market with the highest net-yield at max leverage (borrowable, live). */
+export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number } {
+  const { markets } = useMarkets();
+  const dbr = useDbrPrice();
+  const dbrPriceUsd = dbr?.priceUsd ?? 0;
+
+  let best: FirmMarket | undefined;
+  let bestApy = -Infinity;
+  for (const m of markets) {
+    if (m.isPhasingOut || m.borrowPaused || m.leftToBorrow < 1) continue;
+    const na = calculateNetApy(m.supplyApy + (m.extraApy || 0), m.collateralFactor, dbrPriceUsd);
+    if (na > bestApy) {
+      bestApy = na;
+      best = m;
+    }
+  }
+  return { market: best, netApy: best ? bestApy : 0 };
+}
