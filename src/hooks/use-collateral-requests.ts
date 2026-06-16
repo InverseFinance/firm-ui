@@ -34,6 +34,8 @@ export type CollateralRequestGroup = {
   latestTimestamp: number;
   /** every request carrying a description, newest first */
   comments: RequestComment[];
+  /** lowercased accounts that have requested this collateral */
+  accounts: string[];
 };
 
 function groupBySymbol(requests: CollateralRequest[]): CollateralRequestGroup[] {
@@ -54,12 +56,14 @@ function groupBySymbol(requests: CollateralRequest[]): CollateralRequestGroup[] 
       .filter((r) => !!r.description?.trim())
       .map((r) => ({ account: r.account, description: r.description!.trim(), timestamp: r.timestamp }))
       .sort((a, b) => b.timestamp - a.timestamp);
+    const accounts = [...new Set(arr.map((r) => r.account?.toLowerCase()).filter(Boolean) as string[])];
     groups.push({
       symbol,
       address,
       count: arr.length,
       latestTimestamp: Math.max(...arr.map((r) => r.timestamp || 0)),
       comments,
+      accounts,
     });
   }
 

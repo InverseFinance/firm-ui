@@ -5,6 +5,25 @@
 
 export const API_BASE = "/api/inverse";
 
+// Absolute upstream base — used for POSTs that must hit the real API directly
+// (the /api/inverse rewrite is read-only/GET-oriented).
+export const INVERSE_API_URL =
+  process.env.NEXT_PUBLIC_INVERSE_API_URL || "https://www.inverse.finance/api";
+
+/**
+ * POST JSON to the Inverse API at NEXT_PUBLIC_INVERSE_API_URL and return the
+ * parsed body regardless of HTTP status (the API returns `{status,message}`
+ * with 400 for validation errors, which callers need to read).
+ */
+export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${INVERSE_API_URL}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(body),
+  });
+  return (await res.json()) as T;
+}
+
 export async function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
   const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
   const res = await fetch(url, {

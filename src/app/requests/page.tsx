@@ -1,15 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Boxes, ChevronDown, ExternalLink, MessageSquare, Search } from "lucide-react";
+import { useAccount } from "wagmi";
+import { Boxes, ChevronDown, ExternalLink, MessageSquare, PlusCircle, Search, ThumbsUp } from "lucide-react";
 import { useCollateralRequests, type CollateralRequestGroup } from "@/hooks/use-collateral-requests";
+import { RequestCollateralModal } from "@/components/requests/request-collateral-modal";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { shortAddress, formatDate } from "@/lib/format";
 
-const SUBMIT_URL = "https://www.inverse.finance/firm/request-collateral";
 const ETHERSCAN = "https://etherscan.io/address/";
 
 function timeAgo(ts: number): string {
@@ -41,41 +43,79 @@ function AddressLink({ address, label }: { address: string; label?: string }) {
   );
 }
 
-function RequestGroupCard({ group }: { group: CollateralRequestGroup }) {
+function RequestGroupCard({
+  group,
+  onPlusOne,
+  alreadyRequested,
+}: {
+  group: CollateralRequestGroup;
+  onPlusOne: (group: CollateralRequestGroup) => void;
+  alreadyRequested: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const hasComments = group.comments.length > 0;
 
   return (
     <Card className="overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-accent/40"
-        aria-expanded={open}
-      >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-          <Boxes className="size-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">{group.symbol}</span>
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
-              {group.count} request{group.count > 1 ? "s" : ""}
-            </span>
-            {group.address && <AddressLink address={group.address} />}
+      <div className="flex items-center gap-2 p-4 transition-colors hover:bg-accent/40">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          aria-expanded={open}
+        >
+          <span className="flex relative size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <Boxes className="size-5" />
+            <div className="absolute top-0 left-0 right-0 bottom-0" style={{
+              backgroundSize: 'contain',
+              borderRadius: '100px',
+              backgroundImage: (group.symbol === 'sinvUSD' ? `url('https://app.monolith.market/invUSD.png')` : `url('https://token-icons.llamao.fi/icons/tokens/1/${group.address?.toLowerCase()}?h=64&w=64')`),
+            }}>&nbsp;</div>
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{group.symbol}</span>
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
+                {group.count} request{group.count > 1 ? "s" : ""}
+              </span>
+              {group.address && <AddressLink address={group.address} />}
+            </div>
+            <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <MessageSquare className="size-3" />
+                {group.comments.length} comment{group.comments.length === 1 ? "" : "s"}
+              </span>
+              <span>· latest {timeAgo(group.latestTimestamp)}</span>
+            </div>
           </div>
-          <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <MessageSquare className="size-3" />
-              {group.comments.length} comment{group.comments.length === 1 ? "" : "s"}
-            </span>
-            <span>· latest {timeAgo(group.latestTimestamp)}</span>
-          </div>
-        </div>
-        <ChevronDown
-          className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
-        />
-      </button>
+        </button>
+        {alreadyRequested ? (
+          <span
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-2.5 text-xs font-medium text-primary"
+            title="You already requested this collateral"
+          >
+            <ThumbsUp className="size-3.5 fill-current" /> +1
+          </span>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0 gap-1 px-2.5"
+            onClick={() => onPlusOne(group)}
+            title={`+1 — request ${group.symbol} too`}
+          >
+            <ThumbsUp className="size-3.5" /> +1
+          </Button>
+        )}
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-label={open ? "Collapse" : "Expand"}
+          className="shrink-0 text-muted-foreground"
+        >
+          <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
+        </button>
+      </div>
 
       {open && (
         <div className="space-y-2 border-t border-border/60 bg-background/40 p-4">
@@ -97,9 +137,23 @@ function RequestGroupCard({ group }: { group: CollateralRequestGroup }) {
 
 export default function RequestsPage() {
   const { groups, totalRequests, isLoading, isError } = useCollateralRequests();
+  const { address } = useAccount();
+  const myAddress = address?.toLowerCase();
   const [search, setSearch] = useState("");
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const [prefill, setPrefill] = useState<{ collateral?: string; description?: string } | undefined>();
 
   const filtered = groups.filter((g) => g.symbol.toLowerCase().includes(search.toLowerCase().trim()));
+
+  function openBlank() {
+    setPrefill(undefined);
+    setSubmitOpen(true);
+  }
+
+  function plusOne(group: CollateralRequestGroup) {
+    setPrefill({ collateral: group.address || group.symbol, description: "+1" });
+    setSubmitOpen(true);
+  }
 
   return (
     <div className="relative mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
@@ -113,15 +167,12 @@ export default function RequestsPage() {
         <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
           Collateral suggestions submitted by the community for FiRM.
         </p>
-        <a
-          href={SUBMIT_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-        >
-          Submit a collateral request <ExternalLink className="size-4" />
-        </a>
+        <Button className="mt-4 gap-1.5" onClick={openBlank}>
+          <PlusCircle className="size-4" /> Submit a collateral request
+        </Button>
       </div>
+
+      <RequestCollateralModal open={submitOpen} onOpenChange={setSubmitOpen} initial={prefill} />
 
       {!isLoading && !isError && groups.length > 0 && (
         <div className="relative mb-4 flex items-center justify-between gap-3">
@@ -158,7 +209,14 @@ export default function RequestsPage() {
 
         {!isLoading &&
           !isError &&
-          filtered.map((g) => <RequestGroupCard key={g.symbol} group={g} />)}
+          filtered.map((g) => (
+            <RequestGroupCard
+              key={g.symbol}
+              group={g}
+              onPlusOne={plusOne}
+              alreadyRequested={!!myAddress && g.accounts.includes(myAddress)}
+            />
+          ))}
 
         {!isLoading && !isError && groups.length > 0 && filtered.length === 0 && (
           <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
