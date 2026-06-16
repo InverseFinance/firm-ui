@@ -17,6 +17,7 @@ const NAV = [
   { href: "/", label: "Markets" },
   { href: "/my-credits", label: "Borrowing Credits" },
   { href: "/stats", label: "Stats" },
+  { href: "/requests", label: "Requests" },
   { href: "/faq", label: "FAQ" },
   { href: "/audits", label: "Audits" },
   { href: DOCS_URL, label: "Docs", external: true },
