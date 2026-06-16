@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Coins, Sparkles, TrendingUp, Sun } from "lucide-react";
+import { Coins, Sparkles, TrendingUp, Sun, Moon } from "lucide-react";
 import { useSDolaApy, useInvData, useTopNetYieldMarket } from "@/hooks/use-news";
 import { usePrices } from "@/hooks/use-rewards";
 import { cn } from "@/lib/utils";
@@ -14,8 +14,8 @@ function greeting(date: Date): string {
   const h = date.getHours();
   if (h < 5) return "gn";
   if (h < 12) return "gm";
-  if (h < 17) return "ga";
-  if (h < 21) return "ge";
+  if (h < 18) return "ga";
+  if (h < 23) return "ge";
   return "gn";
 }
 
@@ -48,12 +48,13 @@ export function NewsBanner() {
 
     if (now) {
       const time = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
+      const greet = greeting(now);
       list.push({
         key: "greeting",
-        icon: <Sun className="size-3.5 text-amber-400" />,
+        icon: ['gm', 'ga'].includes(greet) ? <Sun className="size-3.5 text-amber-400" /> : <Moon className="size-3.5 text-amber-400" />,
         content: (
           <span>
-            <span className="font-semibold lowercase">{greeting(now)}</span>{" "}
+            <span className="font-semibold lowercase">{greet}</span>{" "}
             <span className="text-muted-foreground">· {time}</span>
           </span>
         ),
