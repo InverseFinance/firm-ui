@@ -129,7 +129,15 @@ export function NewsBanner() {
   const clickable = !!item.onClick;
 
   return (
-    <div className="fixed right-4 top-20 z-30 max-[420px]:hidden sm:right-6" style={{ perspective: "600px" }}>
+    <div
+      className={cn(
+        // mobile: full-width sticky bar tucked right under the navbar
+        "sticky top-16 z-30 w-full border-b border-border/60 bg-card/95 backdrop-blur-md",
+        // desktop: floating pill, top-right below the navbar
+        "sm:fixed sm:inset-auto sm:right-6 sm:top-20 sm:w-auto sm:border-0 sm:bg-transparent sm:backdrop-blur-none",
+      )}
+      style={{ perspective: "600px" }}
+    >
       <div
         role={clickable ? "button" : undefined}
         tabIndex={clickable ? 0 : undefined}
@@ -142,8 +150,10 @@ export function NewsBanner() {
           if (clickable && (e.key === "Enter" || e.key === " ")) item.onClick?.();
         }}
         className={cn(
-          "flex items-center gap-2 rounded-full border border-border/70 bg-card/90 py-2 pl-3 pr-3.5 text-sm shadow-lg backdrop-blur-md transition-colors",
-          clickable && "cursor-pointer hover:border-primary/50",
+          "flex w-full items-center justify-center gap-2 px-4 py-2 text-sm transition-colors",
+          // desktop: rounded pill chrome
+          "sm:w-auto sm:justify-start sm:rounded-full sm:border sm:border-border/70 sm:bg-card/90 sm:py-2 sm:pl-3 sm:pr-3.5 sm:shadow-lg sm:backdrop-blur-md",
+          clickable && "cursor-pointer sm:hover:border-primary/50",
         )}
         aria-live="polite"
       >

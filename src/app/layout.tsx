@@ -23,10 +23,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Providers>
           <div className="relative flex min-h-dvh flex-col">
             <SiteHeader />
+            <NewsBanner />
             <main className="flex-1">{children}</main>
             <SiteFooter />
           </div>
-          <NewsBanner />
           <Toaster richColors closeButton position="bottom-right" />
         </Providers>
       </body>
