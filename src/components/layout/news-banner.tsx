@@ -227,9 +227,6 @@ export function NewsBanner() {
     if (index >= items.length && items.length > 0) setIndex(0);
   }, [items.length, index]);
 
-  // close any open popover when the displayed item changes
-  useEffect(() => setOpen(false), [index]);
-
   // auto-advance unless paused, hovered, or a popover is open
   useEffect(() => {
     if (paused || open || items.length <= 1) return;
