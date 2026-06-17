@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAccount } from "wagmi";
-import { readContract } from "@wagmi/core";
+import { readContract, signMessage } from "@wagmi/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { isAddress, type Address } from "viem";
@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 const MAX_DESC = 500;
 const FORUM_URL = "https://forum.inverse.finance/c/collateral-requests/11";
 const DISCORD_URL = "https://discord.gg/YpYJC7R5nv";
+
+export const REQ_COL_SIGN_MSG = "I would like to suggest a new collateral on FiRM: "
 
 type PostResult = { status: "success" } | { status: "error"; message?: string };
 
@@ -121,6 +123,18 @@ export function RequestCollateralModal({
         symbol = trimmed;
       }
 
+      // sign a message to prove account ownership
+      let sig: string;
+      try {
+        sig = await signMessage(wagmiConfig, {
+          message: `${REQ_COL_SIGN_MSG}${symbol}\nSubmitted by ${address.toLowerCase()}`,
+        });
+      } catch {
+        setError("Signature request rejected.");
+        setSubmitting(false);
+        return;
+      }
+
       const result = await apiPost<PostResult>("/f2/request-collateral", {
         value,
         symbol,
@@ -128,6 +142,7 @@ export function RequestCollateralModal({
         account: address,
         wouldUse: false,
         decimals,
+        sig,
       });
 
       if (result.status === "success") {
@@ -170,7 +185,7 @@ export function RequestCollateralModal({
             <CheckCircle2 className="size-12 text-success" />
             <div>
               <p className="font-semibold">Request submitted!</p>
-              <p className="text-sm text-muted-foreground">Thanks — it&apos;ll show up in the list shortly.</p>
+              <p className="text-sm text-muted-foreground">Thanks, it&apos;ll show up in the list shortly.</p>
             </div>
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Close
