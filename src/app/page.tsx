@@ -16,7 +16,7 @@ export default function HomePage() {
         </p>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-5xl">
           Borrow <span className="text-primary">DOLA</span> at a{" "}
-          <span className="bg-gradient-to-r from-primary to-emerald-300 bg-clip-text text-transparent">
+          <span className="bg-gradient-to-r from-primary to-[color-mix(in_oklab,var(--color-primary)_55%,white)] bg-clip-text text-transparent">
             fixed rate
           </span>
         </h1>
