@@ -5,7 +5,6 @@ import { Providers } from "./providers";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { NewsBanner } from "@/components/layout/news-banner";
-import { AnimeDecor } from "@/components/theme/anime-decor";
 import "./globals.css";
 
 // Apply the saved skin before paint to avoid a flash of the default palette.
@@ -39,7 +38,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <main className="flex-1">{children}</main>
             <SiteFooter />
           </div>
-          <AnimeDecor />
           <Toaster richColors closeButton position="bottom-right" />
         </Providers>
       </body>
