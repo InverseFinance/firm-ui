@@ -5,7 +5,20 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useTheme } from "next-themes";
-import { Moon, Sun, ExternalLink, Menu, X } from "lucide-react";
+import {
+  Moon,
+  Sun,
+  ExternalLink,
+  Menu,
+  X,
+  LayoutGrid,
+  Coins,
+  BarChart3,
+  Inbox,
+  HelpCircle,
+  ShieldCheck,
+  BookOpen,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FirmLogo } from "@/components/brand/firm-logo";
 import { SkinSwitcher } from "@/components/theme/skin-switcher";
@@ -15,13 +28,13 @@ const DOCS_URL =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
 
 const NAV = [
-  { href: "/", label: "Markets" },
-  { href: "/my-credits", label: "Borrowing Credits" },
-  { href: "/stats", label: "Stats" },
-  { href: "/requests", label: "Requests" },
-  { href: "/faq", label: "FAQ" },
-  { href: "/security", label: "Security" },
-  { href: DOCS_URL, label: "Docs", external: true },
+  { href: "/", label: "Markets", icon: LayoutGrid },
+  { href: "/my-credits", label: "Borrowing Credits", icon: Coins },
+  { href: "/stats", label: "Stats", icon: BarChart3 },
+  { href: "/requests", label: "Requests", icon: Inbox },
+  { href: "/faq", label: "FAQ", icon: HelpCircle },
+  { href: "/security", label: "Security", icon: ShieldCheck },
+  { href: DOCS_URL, label: "Docs", icon: BookOpen, external: true },
 ];
 
 function ThemeToggle() {
@@ -58,6 +71,7 @@ export function SiteHeader() {
 
         <nav className="hidden items-center gap-1 md:flex">
           {NAV.map((item) => {
+            const Icon = item.icon;
             if (item.external) {
               return (
                 <a
@@ -65,8 +79,9 @@ export function SiteHeader() {
                   href={item.href}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
+                  <Icon className="size-4 shrink-0" />
                   {item.label}
                   <ExternalLink className="size-3" />
                 </a>
@@ -78,10 +93,11 @@ export function SiteHeader() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  "inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
                   active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
+                <Icon className="size-4 shrink-0" />
                 {item.label}
               </Link>
             );
@@ -114,6 +130,7 @@ export function SiteHeader() {
         <nav className="border-t border-border/70 bg-background/95 backdrop-blur-lg md:hidden">
           <div className="mx-auto flex max-w-7xl flex-col gap-1 px-4 py-3 sm:px-6">
             {NAV.map((item) => {
+              const Icon = item.icon;
               if (item.external) {
                 return (
                   <a
@@ -122,8 +139,9 @@ export function SiteHeader() {
                     target="_blank"
                     rel="noreferrer"
                     onClick={() => setOpen(false)}
-                    className="flex items-center gap-1.5 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="flex items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
+                    <Icon className="size-4 shrink-0" />
                     {item.label}
                     <ExternalLink className="size-3.5" />
                   </a>
@@ -136,10 +154,11 @@ export function SiteHeader() {
                   href={item.href}
                   onClick={() => setOpen(false)}
                   className={cn(
-                    "rounded-md px-3 py-2.5 text-sm font-medium transition-colors hover:bg-accent",
+                    "flex items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-medium transition-colors hover:bg-accent",
                     active ? "bg-accent/60 text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
+                  <Icon className="size-4 shrink-0" />
                   {item.label}
                 </Link>
               );
