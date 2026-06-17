@@ -13,21 +13,27 @@ import {
   Timer,
   Zap,
   type LucideIcon,
+  Users,
+  CalendarCheck,
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
 const INVERSE = "https://www.inverse.finance";
-const SECURITY_BLOG =
-  "https://www.inverse.finance/blog/posts/en-US/an-in-depth-analysis-of-the-security-design-of-firm";
 
 type AuditLink = { label: string; href: string };
 type AuditSection = { label: string; description?: string; href?: string; icon: LucideIcon; links: AuditLink[] };
 
 const AUDIT_SECTIONS: AuditSection[] = [
   {
+    label: "Active FiRM bug bounty program",
+    description: "Up to $100k in rewards for whitehats finding issues",
+    icon: Bug,
+    links: [{ label: "By Sherlock, live since March 30th, 2026", href: "https://audits.sherlock.xyz/bug-bounties/233/" }],
+  },
+  {
     label: "FiRM, sDOLA & jrDOLA audits",
-    description: "Go to the audits documentation page",
-    href: "https://docs.inverse.finance/inverse-finance/technical/audits",
+    description: "Main security audits related to FiRM",
+    // href: "https://docs.inverse.finance/inverse-finance/technical/audits",
     icon: FileText,
     links: [
       { label: "Junior Tranches contest, by Sherlock, Nov 14th, 2025", href: `${INVERSE}/audits/junior-sherlock-contest.pdf` },
@@ -38,12 +44,8 @@ const AUDIT_SECTIONS: AuditSection[] = [
     ],
   },
   {
-    label: "FiRM bug bounty programs",
-    icon: Bug,
-    links: [{ label: "By Sherlock, live since March 30th, 2026", href: "https://audits.sherlock.xyz/bug-bounties/233/" }],
-  },
-  {
     label: "Safety score and other audits",
+    description: "By neutral third-parties",
     icon: BadgeCheck,
     links: [
       { label: "DefiSafety score: 87% (Oct 23th, 2023)", href: "https://defisafety.com/app/pqrs/567" },
@@ -59,12 +61,17 @@ const FEATURES: Feature[] = [
   {
     icon: Lock,
     title: "Personal Collateral Escrows",
-    body: "Your collateral sits in your own escrow contract — isolated not just per market but per user. Deposits are never pooled, so another user's position or a problem in another market can't touch your funds.",
+    body: "Your collateral sits in your own escrow contract, isolated not just per market but per user. Deposits are never pooled with other users.",
+  },
+  {
+    icon: Zap,
+    title: "Flash-loan protection",
+    body: "Untrusted smart contractts cannot borrow on FiRM providing protection against attacks relying on flash-loans and other same-block attacks.",
   },
   {
     icon: Boxes,
-    title: "Isolated markets",
-    body: "Every market stands on its own. Your collateral can never be borrowed by anyone else, and the risk from one collateral type never spreads to the others.",
+    title: "Collaterals not lent out",
+    body: "Your collateral can never be borrowed by anyone else, you can withdraw your collaterals any time as long as your loan stays healthy and avoids liquidation.",
   },
   {
     icon: Gauge,
@@ -76,15 +83,11 @@ const FEATURES: Feature[] = [
     title: "Daily borrowing limits",
     body: "Each market caps how much DOLA can be borrowed per day. This throttles potential attacks and contains the blast radius of any unforeseen issue.",
   },
+
   {
-    icon: Zap,
-    title: "Flash-loan protection",
-    body: "Borrowing and liquidation paths are guarded against same-block, flash-loan-driven price manipulation.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Fixed rate, no surprises",
-    body: "Interest is pre-paid with DBR, so there are no variable-rate spikes silently pushing healthy positions toward liquidation.",
+    icon: Users,
+    title: "Risk Working Group",
+    body: "A seasoned internal team with years of experience is regularly monitoring pre-existing markets and providing neutral risk assessments for potential new collaterals on FiRM.",
   },
 ];
 
@@ -155,21 +158,16 @@ function SafetyTab() {
         ))}
       </div>
 
-      <div className="flex flex-col items-center gap-4 rounded-2xl border border-primary/25 bg-primary/[0.06] p-6 text-center sm:flex-row sm:justify-between sm:text-left">
-        <div>
-          <h3 className="font-semibold">Built safety-first — and independently verified.</h3>
+      <div className=" rounded-2xl border border-primary/25 bg-primary/[0.06] p-6 ">
+        <div className="flex flex-col items-left gap-2 ">
+          <span className="flex flex-row gap-2">
+            <h3 className="font-semibold">FiRM is lindy</h3>
+            <CalendarCheck className="bg-primary/10 text-primary" />
+          </span>
           <p className="text-sm text-muted-foreground">
-            FiRM scores 87% on DefiSafety and has been audited by Code4rena, Nomoi and Sherlock.
+            Passing time is one of the greatest way to evaluate a protocol's safety and FiRM proudly stands with more than 3 years of operation with money at stake in production.
           </p>
         </div>
-        <a
-          href={SECURITY_BLOG}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-        >
-          Read the security deep-dive <ExternalLink className="size-4" />
-        </a>
       </div>
     </div>
   );
