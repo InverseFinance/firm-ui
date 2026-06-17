@@ -3,10 +3,11 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
-import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet } from "lucide-react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { useCollateralBalances } from "@/hooks/use-token-balance";
 import { useAccountDbr } from "@/hooks/use-account-position";
 import {
   isBtcOrEth,
@@ -116,14 +117,32 @@ function PointsBadge({ market, leverage }: { market: FirmMarket; leverage?: numb
   );
 }
 
+/** Theme-inverted floating pill showing the wallet balance of a market's collateral. */
+function WalletBalancePill({ market, balance }: { market: FirmMarket; balance: number }) {
+  if (!(balance > 0)) return null;
+  const symbol = market.underlying?.symbol || market.collateralSymbol || market.name;
+  const usd = balance * (market.price || 0);
+  return (
+    <span
+      title={`You hold ${balance} ${symbol}${usd > 0 ? ` (${formatDollar(usd, 2)})` : ""} in your wallet`}
+      className="absolute -top-2 right-3 z-10 inline-flex items-center gap-1 rounded-full bg-foreground px-2 py-0.5 text-[11px] font-semibold text-background shadow-sm ring-1 ring-background/10"
+    >
+      <Wallet className="size-3" />
+      {shortenNumber(balance, 2)} {symbol}
+    </span>
+  );
+}
+
 function MarketRow({
   market,
   tvl,
+  walletBalance,
   isLeverageView,
   dbrPriceUsd,
 }: {
   market: FirmMarket;
   tvl: number;
+  walletBalance: number;
   isLeverageView: boolean;
   dbrPriceUsd: number;
 }) {
@@ -134,8 +153,9 @@ function MarketRow({
   return (
     <Link
       href={`/markets/${market.name}`}
-      className="group grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_24px_-14px_var(--color-primary)] md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]"
+      className="group relative grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_24px_-14px_var(--color-primary)] md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]"
     >
+      <WalletBalancePill market={market} balance={walletBalance} />
       <div className="flex items-center gap-3">
         <AssetIcon market={market} size={36} />
         <div className="min-w-0">
@@ -221,6 +241,7 @@ function MarketRow({
 function MyPositions() {
   const { positions: allPositions, isConnected, isLoading } = usePortfolio();
   const accountDbr = useAccountDbr();
+  const walletBalances = useCollateralBalances(allPositions.map((p) => p.market));
 
   // hide dust positions in phasing-out markets (deposits below $1)
   const positions = allPositions.filter((p) => !(p.market.isPhasingOut && p.depositsUsd < 1));
@@ -316,8 +337,9 @@ function MyPositions() {
             <Link
               key={p.market.address}
               href={`/markets/${p.market.name}`}
-              className="grid grid-cols-2 items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-4 py-3.5 transition-colors hover:border-primary/50 md:grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto]"
+              className="relative grid grid-cols-2 items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-4 py-3.5 transition-colors hover:border-primary/50 md:grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto]"
             >
+              <WalletBalancePill market={p.market} balance={walletBalances[p.market.address.toLowerCase()] ?? 0} />
               <div className="flex items-center gap-3">
                 <AssetIcon market={p.market} size={36} />
                 <div className="min-w-0">
@@ -373,6 +395,8 @@ export function MarketsExplorer() {
     return map;
   }, [tvls]);
   const tvlOf = (m: FirmMarket) => tvlByAddress.get(m.address.toLowerCase()) ?? 0;
+
+  const collateralBalances = useCollateralBalances(markets);
 
   const onSort = (k: MarketSortKey) =>
     setSort((prev) => (prev?.key === k ? { key: k, dir: prev.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "desc" }));
@@ -480,6 +504,7 @@ export function MarketsExplorer() {
                   key={market_key(m)}
                   market={m}
                   tvl={tvlOf(m)}
+                  walletBalance={collateralBalances[m.address.toLowerCase()] ?? 0}
                   isLeverageView={isLeverageView}
                   dbrPriceUsd={dbrPriceUsd}
                 />

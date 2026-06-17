@@ -341,7 +341,7 @@ export default function StatsPage() {
         <p className="text-sm font-semibold uppercase tracking-widest text-primary">Protocol Stats</p>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">FiRM Stats</h1>
         <p className="max-w-2xl text-muted-foreground">
-          Live market distribution, positions, DBR users and on-chain events across FiRM.
+          Live market distribution, positions, users and on-chain events across FiRM.
         </p>
       </section>
 
