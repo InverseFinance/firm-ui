@@ -390,14 +390,43 @@
     radial-gradient(44rem 30rem at 50% 120%, rgba(48, 209, 88, 0.12), transparent 60%);
   background-attachment: fixed;
 }
-:root[data-skin="liquid-glass"] .bg-card { background-color: rgba(255, 255, 255, 0.55) !important; }
-:root[data-skin="liquid-glass"] .bg-popover { background-color: rgba(255, 255, 255, 0.7) !important; }
-.dark[data-skin="liquid-glass"] .bg-card { background-color: rgba(18, 24, 38, 0.55) !important; }
-.dark[data-skin="liquid-glass"] .bg-popover { background-color: rgba(20, 27, 43, 0.72) !important; }
+/* Apple liquid glass: frosted translucent material + top sheen + specular rim + soft drop shadow.
+   The bright inset top edge + faint bottom edge is the key "glass lozenge" cue. Fills stay opaque
+   enough to read over flat surfaces; the backdrop blur frosts whatever scrolls behind overlays. */
+:root[data-skin="liquid-glass"] :is(.bg-card, .bg-popover) {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.5),
+    rgba(255, 255, 255, 0.1) 38%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.7);
+  box-shadow:
+    0 10px 30px -12px rgba(15, 23, 42, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.9),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.25);
+}
+:root[data-skin="liquid-glass"] .bg-card { background-color: rgba(255, 255, 255, 0.6) !important; }
+:root[data-skin="liquid-glass"] .bg-popover { background-color: rgba(255, 255, 255, 0.82) !important; }
+.dark[data-skin="liquid-glass"] :is(.bg-card, .bg-popover) {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14),
+    rgba(255, 255, 255, 0.04) 38%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 14px 44px -16px rgba(0, 0, 0, 0.65),
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.06);
+}
+.dark[data-skin="liquid-glass"] .bg-card { background-color: rgba(20, 28, 44, 0.6) !important; }
+.dark[data-skin="liquid-glass"] .bg-popover { background-color: rgba(22, 30, 48, 0.86) !important; }
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   :root[data-skin="liquid-glass"] :is(.bg-card, .bg-popover) {
-    -webkit-backdrop-filter: blur(20px) saturate(1.6);
-    backdrop-filter: blur(20px) saturate(1.6);
+    -webkit-backdrop-filter: blur(22px) saturate(180%) brightness(1.06);
+    backdrop-filter: blur(22px) saturate(180%) brightness(1.06);
   }
 }
 
@@ -431,9 +460,24 @@
 :root[data-skin="cyber"] .bg-card {
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 42%, rgba(0, 0, 0, 0.08));
 }
+/* discreet faceted line-work (hexagon, triangles, thin diagonals) + neon glow */
 .dark[data-skin="cyber"] body {
   background-image:
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='1440' height='900' viewBox='0 0 1440 900'><g fill='none' stroke='%23ffd60a' stroke-opacity='0.07'><polygon points='1182,64 1330,150 1330,322 1182,408 1034,322 1034,150'/><path d='M1034 236 H1330 M1182 64 V408'/><path d='M-60 860 L540 470'/><path d='M120 900 L640 560'/><polygon points='66,70 236,38 286,150 150,206'/><path d='M40 250 L300 196'/></g><g fill='none' stroke='%2300e5ff' stroke-opacity='0.06'><polygon points='96,668 268,668 182,300'/><path d='M1500 600 L960 980'/><path d='M0 150 L392 -44'/></g></svg>"),
     radial-gradient(46rem 26rem at 100% -10%, rgba(255, 214, 10, 0.07), transparent 55%),
     radial-gradient(40rem 24rem at 0% 110%, rgba(0, 229, 255, 0.06), transparent 55%);
+  background-repeat: no-repeat, no-repeat, no-repeat;
+  background-position: center, right top, left bottom;
+  background-size: cover, auto, auto;
   background-attachment: fixed;
 }
+:root[data-skin="cyber"]:not(.dark) body {
+  background-image:
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='1440' height='900' viewBox='0 0 1440 900'><g fill='none' stroke='%2314181d' stroke-opacity='0.06'><polygon points='1182,64 1330,150 1330,322 1182,408 1034,322 1034,150'/><path d='M1034 236 H1330 M1182 64 V408'/><path d='M-60 860 L540 470'/><path d='M120 900 L640 560'/><polygon points='66,70 236,38 286,150 150,206'/><path d='M40 250 L300 196'/></g><g fill='none' stroke='%23b78700' stroke-opacity='0.10'><polygon points='96,668 268,668 182,300'/><path d='M1500 600 L960 980'/><path d='M0 150 L392 -44'/></g></svg>");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+  background-attachment: fixed;
+}
+
+/* skins updated */
