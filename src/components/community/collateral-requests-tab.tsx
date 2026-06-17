@@ -135,7 +135,7 @@ function RequestGroupCard({
   );
 }
 
-export default function RequestsPage() {
+export function CollateralRequestsTab() {
   const { groups, totalRequests, isLoading, isError } = useCollateralRequests();
   const { address } = useAccount();
   const myAddress = address?.toLowerCase();
@@ -149,50 +149,47 @@ export default function RequestsPage() {
     setPrefill(undefined);
     setSubmitOpen(true);
   }
-
   function plusOne(group: CollateralRequestGroup) {
     setPrefill({ collateral: group.address || group.symbol, description: "+1" });
     setSubmitOpen(true);
   }
 
   return (
-    <div className="relative mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 -top-20 mx-auto h-72 max-w-2xl rounded-full bg-primary/10 blur-3xl"
-      />
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        Collateral types the community wants added to FiRM, grouped by token. Each request can carry a comment.
+      </p>
 
-      <div className="relative mb-8 text-center">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Collateral Requests</h1>
-        <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
-          Collateral suggestions submitted by the community for FiRM.
-        </p>
-        <Button className="mt-4 gap-1.5" onClick={openBlank}>
-          <PlusCircle className="size-4" /> Submit a collateral request
-        </Button>
-      </div>
-
-      <RequestCollateralModal open={submitOpen} onOpenChange={setSubmitOpen} initial={prefill} />
-
-      {!isLoading && !isError && groups.length > 0 && (
-        <div className="relative mb-4 flex items-center justify-between gap-3">
-          <span className="text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground tabular-nums">{groups.length}</span> collaterals ·{" "}
-            <span className="font-semibold text-foreground tabular-nums">{totalRequests}</span> requests
-          </span>
-          <div className="relative max-w-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm text-muted-foreground">
+          {!isLoading && !isError && groups.length > 0 ? (
+            <>
+              <span className="font-semibold text-foreground tabular-nums">{groups.length}</span> collaterals ·{" "}
+              <span className="font-semibold text-foreground tabular-nums">{totalRequests}</span> requests
+            </>
+          ) : (
+            ""
+          )}
+        </span>
+        <div className="flex items-center gap-2">
+          <div className="relative">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder="Search symbol…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="rounded-full pl-9"
+              className="h-9 w-40 rounded-full pl-9"
             />
           </div>
+          <Button className="gap-1.5" onClick={openBlank}>
+            <PlusCircle className="size-4" /> Suggest collateral
+          </Button>
         </div>
-      )}
+      </div>
 
-      <div className="relative space-y-3">
+      <RequestCollateralModal open={submitOpen} onOpenChange={setSubmitOpen} initial={prefill} />
+
+      <div className="space-y-3">
         {isLoading && Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-20 w-full rounded-xl" />)}
 
         {isError && (
