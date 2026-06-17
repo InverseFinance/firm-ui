@@ -23,7 +23,7 @@ const SOCIALS = [
   { label: "Discord", href: "https://discord.gg/YpYJC7R5nv", icon: DiscordIcon, external: true },
   { label: "Forum", href: "https://forum.inverse.finance", icon: MessagesSquare, external: true },
   { label: "Docs", href: "https://docs.inverse.finance", icon: BookOpen, external: true },
-  { label: "Audits", href: "/audits", icon: ShieldCheck, external: false },
+  { label: "Audits", href: "/security#audits", icon: ShieldCheck, external: false },
 ];
 
 export function SiteFooter() {

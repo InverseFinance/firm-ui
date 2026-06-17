@@ -19,7 +19,7 @@ const NAV = [
   { href: "/stats", label: "Stats" },
   { href: "/requests", label: "Requests" },
   { href: "/faq", label: "FAQ" },
-  { href: "/audits", label: "Audits" },
+  { href: "/security", label: "Security" },
   { href: DOCS_URL, label: "Docs", external: true },
 ];
 
