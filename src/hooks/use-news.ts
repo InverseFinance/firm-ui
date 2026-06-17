@@ -3,18 +3,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
+import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { calculateNetApy } from "@/lib/firm-math";
 import type { FirmMarket } from "@/types/firm";
 
-/** sDOLA staking APY (headline `apy` from the DOLA-staking endpoint). */
-export function useSDolaApy(): number | undefined {
+export type SDolaStats = { apy?: number; tvl?: number };
+
+/** sDOLA staking APY + TVL (from the DOLA-staking endpoint). */
+export function useSDolaStats(): SDolaStats {
   const query = useQuery({
-    queryKey: ["news", "sdola-apy"],
-    queryFn: () => apiGet<{ apy: number }>("/dola-staking"),
+    queryKey: ["news", "sdola-stats"],
+    queryFn: () => apiGet<{ apy: number; tvlUsd: number }>("/dola-staking"),
     staleTime: 5 * 60_000,
     refetchInterval: 5 * 60_000,
   });
-  return query.data?.apy;
+  return { apy: query.data?.apy, tvl: query.data?.tvlUsd };
 }
 
 export type InvData = { price?: number; change24h?: number };
@@ -40,9 +43,10 @@ export function useInvData(): InvData {
 }
 
 /** The FiRM market with the highest net-yield at max leverage (borrowable, live). */
-export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number } {
+export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number; tvl: number } {
   const { markets } = useMarkets();
   const dbr = useDbrPrice();
+  const { tvls } = useFirmTvl();
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
 
   let best: FirmMarket | undefined;
@@ -55,5 +59,8 @@ export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number } 
       best = m;
     }
   }
-  return { market: best, netApy: best ? bestApy : 0 };
+  const tvl = best
+    ? (tvls.find((t) => t.market.address.toLowerCase() === best!.address.toLowerCase())?.tvl ?? 0)
+    : 0;
+  return { market: best, netApy: best ? bestApy : 0, tvl };
 }
