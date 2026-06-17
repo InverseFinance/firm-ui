@@ -8,6 +8,7 @@ import { useTheme } from "next-themes";
 import { Moon, Sun, ExternalLink, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FirmLogo } from "@/components/brand/firm-logo";
+import { SkinSwitcher } from "@/components/theme/skin-switcher";
 import { cn } from "@/lib/utils";
 
 const DOCS_URL =
@@ -88,6 +89,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
+          <SkinSwitcher />
           <ThemeToggle />
           <ConnectButton
             showBalance={false}

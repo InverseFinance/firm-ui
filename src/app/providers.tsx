@@ -9,6 +9,7 @@ import { ThemeProvider } from "next-themes";
 import "@rainbow-me/rainbowkit/styles.css";
 
 import { wagmiConfig } from "@/lib/wagmi";
+import { SkinProvider } from "@/components/theme/skin-provider";
 
 function RainbowKitWithTheme({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
@@ -39,12 +40,14 @@ export function Providers({ children }: { children: ReactNode }) {
   );
 
   return (
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
-      <WagmiProvider config={wagmiConfig}>
-        <QueryClientProvider client={queryClient}>
-          <RainbowKitWithTheme>{children}</RainbowKitWithTheme>
-        </QueryClientProvider>
-      </WagmiProvider>
-    </ThemeProvider>
+    <SkinProvider>
+      <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
+        <WagmiProvider config={wagmiConfig}>
+          <QueryClientProvider client={queryClient}>
+            <RainbowKitWithTheme>{children}</RainbowKitWithTheme>
+          </QueryClientProvider>
+        </WagmiProvider>
+      </ThemeProvider>
+    </SkinProvider>
   );
 }
