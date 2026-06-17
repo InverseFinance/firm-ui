@@ -43,7 +43,7 @@ export function FirmLogo({ height = 32, className }: { height?: number; classNam
       aria-label="FiRM"
       role="img"
       className={cn(
-        "firm-logo relative inline-flex select-none items-center overflow-hidden rounded-lg bg-gradient-to-br from-[#4ADE9B] to-[#059669] px-3 font-extrabold leading-none tracking-tight text-white shadow-sm transition-transform duration-300 hover:scale-[1.04]",
+        "firm-logo relative inline-flex select-none items-center overflow-hidden rounded-lg bg-gradient-to-br from-[color-mix(in_oklab,var(--color-primary),white_16%)] to-[color-mix(in_oklab,var(--color-primary),black_18%)] px-3 font-extrabold leading-none tracking-tight text-primary-foreground shadow-sm transition-transform duration-300 hover:scale-[1.04]",
         className,
       )}
       style={{ height, fontSize: Math.round(height * 0.55) }}
