@@ -79,27 +79,29 @@ export function StatsIcon({ className }: NavIconProps) {
   );
 }
 
-/** Community — two figures that lean in for a hug on hover. */
+/** Community — two people side by side; a third joins from the right on hover. */
 export function CommunityIcon({ className }: NavIconProps) {
-  const hug =
-    "transition-transform duration-300 ease-out motion-reduce:transition-none motion-reduce:group-hover:[transform:none]";
+  // overlapping figures fill with the page background so they occlude their neighbour cleanly
+  const mask = "var(--color-background)";
   return (
     <svg {...SVG} className={cn(base, className)}>
-      {/* left figure leans right toward the other */}
-      <g
-        className={cn(hug, "group-hover:[transform:translateX(2.5px)_rotate(11deg)]")}
-        style={{ transformBox: "fill-box", transformOrigin: "center bottom" }}
-      >
-        <circle cx="8.5" cy="9" r="3" />
-        <path d="M3.5 20a5 5 0 0 1 10 0" />
+      {/* first person */}
+      <g>
+        <circle cx="7.5" cy="8" r="2.3" />
+        <path d="M4.2 17.5a3.3 3.3 0 0 1 6.6 0" />
       </g>
-      {/* right figure leans left */}
+      {/* second person (masks the slight overlap with the first) */}
+      <g>
+        <circle cx="12.5" cy="8" r="2.3" fill={mask} />
+        <path d="M9.2 17.5a3.3 3.3 0 0 1 6.6 0" fill={mask} />
+      </g>
+      {/* newcomer — fades, slides and pops into the group from the right on hover */}
       <g
-        className={cn(hug, "group-hover:[transform:translateX(-2.5px)_rotate(-11deg)]")}
+        className="opacity-0 [transform:translateX(3.5px)_scale(0.8)] transition-all duration-500 ease-out group-hover:opacity-100 group-hover:[transform:translateX(0)_scale(1)] motion-reduce:transition-none motion-reduce:group-hover:opacity-100 motion-reduce:group-hover:[transform:none]"
         style={{ transformBox: "fill-box", transformOrigin: "center bottom" }}
       >
-        <circle cx="15.5" cy="9" r="3" />
-        <path d="M10.5 20a5 5 0 0 1 10 0" />
+        <circle cx="17.5" cy="8" r="2.3" fill={mask} />
+        <path d="M14.2 17.5a3.3 3.3 0 0 1 6.6 0" fill={mask} />
       </g>
     </svg>
   );
