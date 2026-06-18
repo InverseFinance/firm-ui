@@ -71,7 +71,7 @@ export function GovernanceProposalsTab() {
           INV tokenholders above the required threshold can independantely submit new governance proposals.
         </p>
         <p className="text-sm text-muted-foreground">
-          The 20 most recent on-chain governance proposals. Select one to view the full details on inverse.finance.
+          Below are the 20 most recent on-chain governance proposals. Select one to view the full details on inverse.finance.
         </p>
       </div>
 

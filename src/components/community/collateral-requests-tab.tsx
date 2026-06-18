@@ -163,10 +163,16 @@ export function CollateralRequestsTab() {
   const { address } = useAccount();
   const myAddress = address?.toLowerCase();
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"requests" | "power">("requests");
   const [submitOpen, setSubmitOpen] = useState(false);
   const [prefill, setPrefill] = useState<{ collateral?: string; description?: string } | undefined>();
 
   const filtered = groups.filter((g) => g.symbol.toLowerCase().includes(search.toLowerCase().trim()));
+  const sorted = [...filtered].sort((a, b) =>
+    sort === "power"
+      ? b.invScore - a.invScore || b.count - a.count
+      : b.count - a.count || b.latestTimestamp - a.latestTimestamp,
+  );
 
   function openBlank() {
     setPrefill(undefined);
@@ -184,16 +190,42 @@ export function CollateralRequestsTab() {
       </p>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <span className="text-sm text-muted-foreground">
-          {!isLoading && !isError && groups.length > 0 ? (
-            <>
-              <span className="font-semibold text-foreground tabular-nums">{groups.length}</span> collaterals ·{" "}
-              <span className="font-semibold text-foreground tabular-nums">{totalRequests}</span> requests
-            </>
-          ) : (
-            ""
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-sm text-muted-foreground">
+            {!isLoading && !isError && groups.length > 0 ? (
+              <>
+                <span className="font-semibold text-foreground tabular-nums">{groups.length}</span> collaterals ·{" "}
+                <span className="font-semibold text-foreground tabular-nums">{totalRequests}</span> requests
+              </>
+            ) : (
+              ""
+            )}
+          </span>
+          {!isLoading && !isError && groups.length > 0 && (
+            <div className="inline-flex items-center rounded-full border border-border/60 bg-muted/40 p-0.5 text-xs">
+              {(
+                [
+                  ["requests", "Requests"],
+                  ["power", "INV power"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSort(key)}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 font-medium transition-colors",
+                    sort === key
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
-        </span>
+        </div>
         <div className="flex items-center gap-2">
           <div className="relative flex-1 sm:flex-initial">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -229,7 +261,7 @@ export function CollateralRequestsTab() {
 
         {!isLoading &&
           !isError &&
-          filtered.map((g) => (
+          sorted.map((g) => (
             <RequestGroupCard
               key={g.symbol}
               group={g}

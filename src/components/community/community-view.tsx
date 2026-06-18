@@ -1,35 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LockIcon, Users, Vote } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { CollateralRequestsTab } from "@/components/community/collateral-requests-tab";
+import { TokenGatedPollsTab } from "@/components/community/token-gated-polls-tab";
 import { GovernanceProposalsTab } from "@/components/community/governance-proposals-tab";
 
 const FORUM_URL = "https://forum.inverse.finance";
 
 type Tab = "requests" | "polls" | "proposals";
 const isTab = (v: string): v is Tab => v === "requests" || v === "polls" || v === "proposals";
-
-function PollsTab() {
-  return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border py-16 text-center">
-      <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-        <Vote className="size-6" />
-      </span>
-      <div>
-        <p className="font-semibold">Polls are coming soon</p>
-        <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-          Soon you&apos;ll be able to vote on community polls right here. For now, join the discussion on the{" "}
-          <a href={FORUM_URL} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-            forum
-          </a>
-          .
-        </p>
-      </div>
-    </div>
-  );
-}
 
 export function CommunityView() {
   const [tab, setTab] = useState<Tab>("requests");
@@ -62,7 +42,7 @@ export function CommunityView() {
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Community</h1>
         <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
           FiRM is a product of the <span className="font-medium text-foreground">Inverse Finance DAO&nbsp;</span> and is governed by a
-          fully onchain Governance system. Here the community can also suggest new collaterals or vote on polls via offchain means or via the&nbsp; 
+          fully onchain Governance system powered by the INV token. Here the community can also suggest new collaterals or vote on polls via offchain means or via the&nbsp; 
           <a href={FORUM_URL} target="_blank" rel="noreferrer" className="text-primary hover:underline">
             forum
           </a>
@@ -80,7 +60,7 @@ export function CommunityView() {
           <CollateralRequestsTab />
         </TabsContent>
         <TabsContent value="polls">
-          <PollsTab />
+          <TokenGatedPollsTab />
         </TabsContent>
         <TabsContent value="proposals">
           <GovernanceProposalsTab />
