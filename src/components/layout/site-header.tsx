@@ -62,14 +62,14 @@ export function SiteHeader() {
   }, [pathname]);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-lg">
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2">
-          <FirmLogo height={32} />
+    <header className="sticky top-0 z-40 border-b border-border/40 bg-background/55 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
+        <Link href="/" className="flex shrink-0 items-center gap-2">
+          <FirmLogo height={30} />
           {/* <span className="hidden text-xs text-muted-foreground sm:inline">by Inverse Finance</span> */}
         </Link>
 
-        <nav className="hidden items-center gap-1 md:flex">
+        <nav className="hidden items-center gap-0.5 rounded-full border border-border/40 bg-muted/30 p-1 md:flex lg:gap-1">
           {NAV.map((item) => {
             const Icon = item.icon;
             if (item.external) {
@@ -79,11 +79,12 @@ export function SiteHeader() {
                   href={item.href}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  title={item.label}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground lg:px-3"
                 >
                   <Icon className="size-4 shrink-0" />
-                  {item.label}
-                  <ExternalLink className="size-3" />
+                  <span className="hidden lg:inline">{item.label}</span>
+                  <ExternalLink className="hidden size-3 opacity-60 lg:inline" />
                 </a>
               );
             }
@@ -92,19 +93,23 @@ export function SiteHeader() {
               <Link
                 key={item.href}
                 href={item.href}
+                title={item.label}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 text-sm font-medium transition-all lg:px-3",
+                  active
+                    ? "bg-background text-foreground shadow-sm ring-1 ring-border/50"
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                 )}
               >
                 <Icon className="size-4 shrink-0" />
-                {item.label}
+                <span className="hidden lg:inline">{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <SkinSwitcher />
           <ThemeToggle />
           <ConnectButton
