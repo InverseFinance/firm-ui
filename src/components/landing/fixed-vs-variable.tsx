@@ -17,8 +17,7 @@ export function FixedVsVariable() {
       <div className="mx-auto max-w-2xl text-center">
         <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Stop sweating variable rates</h2>
         <p className="mt-3 text-muted-foreground">
-          Variable borrow rates spike when you least expect it. Hold DBR and your rate stays locked — flat,
-          predictable, and 😎.
+          Variable borrow rates spike when you least expect it. Hold DBR and your rate stays locked. FiRM is ideal for long-term borrowing or leveraging yields and points.
         </p>
       </div>
 
