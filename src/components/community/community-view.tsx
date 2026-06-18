@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Users, Vote } from "lucide-react";
+import { LockIcon, Users, Vote } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { CollateralRequestsTab } from "@/components/community/collateral-requests-tab";
 import { GovernanceProposalsTab } from "@/components/community/governance-proposals-tab";
@@ -73,7 +73,7 @@ export function CommunityView() {
       <Tabs value={tab} onValueChange={selectTab} className="relative">
         <TabsList className="mx-auto mb-6 grid w-full max-w-lg grid-cols-3">
           <TabsTrigger value="requests">Collateral Requests</TabsTrigger>
-          <TabsTrigger value="polls">Polls</TabsTrigger>
+          <TabsTrigger value="polls">Token-Gated Polls</TabsTrigger>
           <TabsTrigger value="proposals">Onchain Proposals</TabsTrigger>
         </TabsList>
         <TabsContent value="requests">

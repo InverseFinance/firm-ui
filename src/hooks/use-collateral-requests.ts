@@ -15,12 +15,15 @@ export type CollateralRequest = {
   description?: string;
   wouldUse?: boolean;
   decimals?: number;
+  /** requester's INV-based score (INV balance + votes) at request time */
+  invScore?: number;
 };
 
 export type RequestComment = {
   account: string;
   description: string;
   timestamp: number;
+  invScore: number;
 };
 
 /** Requests for one collateral, grouped by symbol — forum-style. */
@@ -36,6 +39,8 @@ export type CollateralRequestGroup = {
   comments: RequestComment[];
   /** lowercased accounts that have requested this collateral */
   accounts: string[];
+  /** sum of every requester's INV score for this collateral */
+  invScore: number;
 };
 
 function groupBySymbol(requests: CollateralRequest[]): CollateralRequestGroup[] {
@@ -54,9 +59,21 @@ function groupBySymbol(requests: CollateralRequest[]): CollateralRequestGroup[] 
     const address = arr.find((r) => !!r.value)?.value;
     const comments = arr
       .filter((r) => !!r.description?.trim())
-      .map((r) => ({ account: r.account, description: r.description!.trim(), timestamp: r.timestamp }))
+      .map((r) => ({
+        account: r.account,
+        description: r.description!.trim(),
+        timestamp: r.timestamp,
+        invScore: r.invScore ?? 0,
+      }))
       .sort((a, b) => b.timestamp - a.timestamp);
     const accounts = [...new Set(arr.map((r) => r.account?.toLowerCase()).filter(Boolean) as string[])];
+    // total INV weight backing this collateral — one score per unique requester
+    const scoreByAccount = new Map<string, number>();
+    for (const r of arr) {
+      const acc = r.account?.toLowerCase();
+      if (acc) scoreByAccount.set(acc, r.invScore ?? 0);
+    }
+    const invScore = [...scoreByAccount.values()].reduce((sum, s) => sum + s, 0);
     groups.push({
       symbol,
       address,
@@ -64,6 +81,7 @@ function groupBySymbol(requests: CollateralRequest[]): CollateralRequestGroup[] 
       latestTimestamp: Math.max(...arr.map((r) => r.timestamp || 0)),
       comments,
       accounts,
+      invScore,
     });
   }
 

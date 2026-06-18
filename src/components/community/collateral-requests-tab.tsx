@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useAccount } from "wagmi";
-import { Boxes, ChevronDown, ExternalLink, MessageSquare, PlusCircle, Search, ThumbsUp } from "lucide-react";
+import { Boxes, ChevronDown, ExternalLink, MessageSquare, PlusCircle, Search, ThumbsUp, Vote } from "lucide-react";
 import { useCollateralRequests, type CollateralRequestGroup } from "@/hooks/use-collateral-requests";
 import { RequestCollateralModal } from "@/components/requests/request-collateral-modal";
 import { Card } from "@/components/ui/card";
@@ -10,9 +10,15 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { shortAddress, formatDate } from "@/lib/format";
+import { shortAddress, formatDate, shortenNumber } from "@/lib/format";
 
 const ETHERSCAN = "https://etherscan.io/address/";
+
+/** Format an INV score; sub-1 dust (e.g. 7e-18) reads as 0. */
+function fmtScore(score: number): string {
+  if (!score || score < 1) return "0";
+  return shortenNumber(score, 2);
+}
 
 function timeAgo(ts: number): string {
   const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
@@ -73,19 +79,27 @@ function RequestGroupCard({
             }}>&nbsp;</div>
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold">{group.symbol}</span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="truncate font-semibold">{group.symbol}</span>
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
                 {group.count} request{group.count > 1 ? "s" : ""}
               </span>
-              {group.address && <AddressLink address={group.address} />}
             </div>
-            <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1" title="Total INV score backing this collateral">
+                <Vote className="size-3" />
+                {fmtScore(group.invScore)} INV
+              </span>
               <span className="inline-flex items-center gap-1">
-                <MessageSquare className="size-3" />
+                · <MessageSquare className="size-3" />
                 {group.comments.length} comment{group.comments.length === 1 ? "" : "s"}
               </span>
               <span>· latest {timeAgo(group.latestTimestamp)}</span>
+              {group.address && (
+                <span className="inline-flex items-center gap-1">
+                  · <AddressLink address={group.address} />
+                </span>
+              )}
             </div>
           </div>
         </button>
@@ -123,7 +137,16 @@ function RequestGroupCard({
           {group.comments.map((c, i) => (
             <div key={`${c.account}-${c.timestamp}-${i}`} className="rounded-lg border border-border/60 bg-card p-3">
               <div className="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <AddressLink address={c.account} />
+                <div className="flex items-center gap-2">
+                  <AddressLink address={c.account} />
+                  <span
+                    className="inline-flex items-center gap-1 tabular-nums"
+                    title="Requester's INV score"
+                  >
+                    <Vote className="size-3" />
+                    {fmtScore(c.invScore)} INV
+                  </span>
+                </div>
                 <span title={formatDate(c.timestamp)}>{timeAgo(c.timestamp)}</span>
               </div>
               <p className="whitespace-pre-wrap break-words text-sm">{c.description}</p>
@@ -160,7 +183,7 @@ export function CollateralRequestsTab() {
         Collateral types the community wants added to FiRM, grouped by token. Each request can carry a comment.
       </p>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <span className="text-sm text-muted-foreground">
           {!isLoading && !isError && groups.length > 0 ? (
             <>
@@ -172,16 +195,16 @@ export function CollateralRequestsTab() {
           )}
         </span>
         <div className="flex items-center gap-2">
-          <div className="relative">
+          <div className="relative flex-1 sm:flex-initial">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder="Search symbol…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-9 w-40 rounded-full pl-9"
+              className="h-9 w-full rounded-full pl-9 sm:w-40"
             />
           </div>
-          <Button className="gap-1.5" onClick={openBlank}>
+          <Button className="shrink-0 gap-1.5 whitespace-nowrap" onClick={openBlank}>
             <PlusCircle className="size-4" /> Suggest collateral
           </Button>
         </div>
