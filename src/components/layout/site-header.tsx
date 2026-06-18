@@ -5,22 +5,18 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useTheme } from "next-themes";
-import {
-  Moon,
-  Sun,
-  ExternalLink,
-  Menu,
-  X,
-  LayoutGrid,
-  Coins,
-  BarChart3,
-  Users,
-  HelpCircle,
-  ShieldCheck,
-  BookOpen,
-} from "lucide-react";
+import { Moon, Sun, ExternalLink, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FirmLogo } from "@/components/brand/firm-logo";
+import {
+  MarketsIcon,
+  CreditsIcon,
+  StatsIcon,
+  CommunityIcon,
+  FaqIcon,
+  SecurityIcon,
+  DocsIcon,
+} from "@/components/brand/nav-icons";
 import { SkinSwitcher } from "@/components/theme/skin-switcher";
 import { cn } from "@/lib/utils";
 
@@ -28,13 +24,13 @@ const DOCS_URL =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
 
 const NAV = [
-  { href: "/", label: "Markets", icon: LayoutGrid },
-  { href: "/my-credits", label: "Borrowing Credits", icon: Coins },
-  { href: "/stats", label: "Stats", icon: BarChart3 },
-  { href: "/community", label: "Community", icon: Users },
-  { href: "/faq", label: "FAQ", icon: HelpCircle },
-  { href: "/security", label: "Security", icon: ShieldCheck },
-  { href: DOCS_URL, label: "Docs", icon: BookOpen, external: true },
+  { href: "/", label: "Markets", icon: MarketsIcon },
+  { href: "/my-credits", label: "Borrowing Credits", icon: CreditsIcon },
+  { href: "/stats", label: "Stats", icon: StatsIcon },
+  { href: "/community", label: "Community", icon: CommunityIcon },
+  { href: "/faq", label: "FAQ", icon: FaqIcon },
+  { href: "/security", label: "Security", icon: SecurityIcon },
+  { href: DOCS_URL, label: "Docs", icon: DocsIcon, external: true },
 ];
 
 function ThemeToggle() {
@@ -80,7 +76,7 @@ export function SiteHeader() {
                   target="_blank"
                   rel="noreferrer"
                   title={item.label}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground lg:px-3"
+                  className="group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground lg:px-3"
                 >
                   <Icon className="size-4 shrink-0" />
                   <span className="hidden lg:inline">{item.label}</span>
@@ -96,7 +92,7 @@ export function SiteHeader() {
                 title={item.label}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 text-sm font-medium transition-all lg:px-3",
+                  "group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1.5 text-sm font-medium transition-all lg:px-3",
                   active
                     ? "bg-background text-foreground shadow-sm ring-1 ring-border/50"
                     : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
@@ -144,7 +140,7 @@ export function SiteHeader() {
                     target="_blank"
                     rel="noreferrer"
                     onClick={() => setOpen(false)}
-                    className="flex items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="group flex items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
                     <Icon className="size-4 shrink-0" />
                     {item.label}
@@ -159,7 +155,7 @@ export function SiteHeader() {
                   href={item.href}
                   onClick={() => setOpen(false)}
                   className={cn(
-                    "flex items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-medium transition-colors hover:bg-accent",
+                    "group flex items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-medium transition-colors hover:bg-accent",
                     active ? "bg-accent/60 text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
