@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { FirmLogo } from "@/components/brand/firm-logo";
 import { HeroCoins } from "@/components/landing/hero-coins";
 import { LandingStats } from "@/components/landing/landing-stats";
+import { FixedVsVariable } from "@/components/landing/fixed-vs-variable";
 
 const DOCS_URL =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
@@ -243,6 +244,9 @@ export default function LandingPage() {
           ))}
         </div>
       </section>
+
+      {/* ───────────────────────── Fixed vs variable (3D) ───────────────────────── */}
+      <FixedVsVariable />
 
       {/* ───────────────────────── How it works ───────────────────────── */}
       <section className="relative overflow-hidden border-y border-border/60 bg-card/40">
