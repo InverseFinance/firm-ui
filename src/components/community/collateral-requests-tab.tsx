@@ -70,8 +70,7 @@ function RequestGroupCard({
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
           aria-expanded={open}
         >
-          <span className="flex relative size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Boxes className="size-5" />
+          <span className="flex relative size-10 shrink-0 items-center justify-center text-primary">
             <div className="absolute top-0 left-0 right-0 bottom-0" style={{
               backgroundSize: 'contain',
               borderRadius: '100px',
