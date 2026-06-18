@@ -24,7 +24,7 @@ const DOCS_URL =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
 
 const NAV = [
-  { href: "/", label: "Markets", icon: MarketsIcon },
+  { href: "/markets", label: "Markets", icon: MarketsIcon },
   { href: "/my-credits", label: "Borrowing Credits", icon: CreditsIcon },
   { href: "/stats", label: "Stats", icon: StatsIcon },
   { href: "/community", label: "Community", icon: CommunityIcon },
