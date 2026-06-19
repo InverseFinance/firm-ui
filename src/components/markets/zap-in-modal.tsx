@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { AssetIcon } from "@/components/markets/asset-icon";
-import { useEnsoSwapQuote } from "@/hooks/use-enso";
+import { useEnsoSwapQuote, useBuyTokenBalances } from "@/hooks/use-enso";
 import { useTokenBalance, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { BUY_TOKENS, DEFAULT_DBR_SLIPPAGE_BPS, executeEnsoSwap, type BuyToken } from "@/lib/enso";
@@ -51,6 +51,7 @@ function TokenSelect({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const balances = useBuyTokenBalances();
   useEffect(() => {
     if (!open) return;
     const onClick = (e: MouseEvent) => {
@@ -72,24 +73,37 @@ function TokenSelect({
         <ChevronDown className="size-4 text-muted-foreground" />
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-1 w-36 overflow-hidden rounded-lg border border-border bg-popover shadow-lg">
-          {tokens.map((t) => (
-            <button
-              key={t.symbol}
-              type="button"
-              onClick={() => {
-                onSelect(t);
-                setOpen(false);
-              }}
-              className={cn(
-                "flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-accent",
-                t.symbol === token.symbol && "bg-accent/50 font-semibold",
-              )}
-            >
-              <TokenLogo src={t.logo} alt={t.symbol} size={20} />
-              {t.symbol}
-            </button>
-          ))}
+        <div className="absolute right-0 z-20 mt-1 w-60 overflow-hidden rounded-lg border border-border bg-popover shadow-lg">
+          {tokens.map((t) => {
+            const bal = balances[t.symbol];
+            return (
+              <button
+                key={t.symbol}
+                type="button"
+                onClick={() => {
+                  onSelect(t);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-accent",
+                  t.symbol === token.symbol && "bg-accent/50 font-semibold",
+                )}
+              >
+                <TokenLogo src={t.logo} alt={t.symbol} size={20} />
+                {t.symbol}
+                {bal && bal.balance > 0 && (
+                  <span className="ml-auto text-right leading-tight">
+                    <span className="block tabular-nums">{shortenNumber(bal.balance, bal.balance < 1 ? 4 : 2)}</span>
+                    {bal.usd > 0 && (
+                      <span className="block text-[11px] font-normal text-muted-foreground tabular-nums">
+                        {formatDollar(bal.usd, 2)}
+                      </span>
+                    )}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

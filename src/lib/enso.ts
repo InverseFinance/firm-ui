@@ -42,6 +42,8 @@ export type BuyToken = {
   /** Logo URL (sources from legacy variables/images.ts). */
   logo: string;
   isNative?: boolean;
+  /** key into the /api/prices map (coingeckoId) for USD value. */
+  priceKey?: string;
 };
 
 const INVERSE_ASSETS = "https://www.inverse.finance";
@@ -60,14 +62,23 @@ export const BUY_TOKENS: BuyToken[] = [
     decimals: 18,
     isNative: true,
     logo: `${CG}/279/small/ethereum.png`,
+    priceKey: "ethereum",
   },
-  { symbol: "WETH", address: WETH_ADDRESS, ensoAddress: WETH_ADDRESS, decimals: 18, logo: `${CG}/2518/small/weth.png` },
+  {
+    symbol: "WETH",
+    address: WETH_ADDRESS,
+    ensoAddress: WETH_ADDRESS,
+    decimals: 18,
+    logo: `${CG}/2518/small/weth.png`,
+    priceKey: "weth",
+  },
   {
     symbol: "USDC",
     address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
     ensoAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
     decimals: 6,
     logo: `${CG}/6319/small/USD_Coin_icon.png`,
+    priceKey: "usd-coin",
   },
   {
     symbol: "USDT",
@@ -75,6 +86,7 @@ export const BUY_TOKENS: BuyToken[] = [
     ensoAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
     decimals: 6,
     logo: `${CG}/325/small/Tether-logo.png`,
+    priceKey: "tether",
   },
   {
     symbol: "DAI",
@@ -82,6 +94,7 @@ export const BUY_TOKENS: BuyToken[] = [
     ensoAddress: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
     decimals: 18,
     logo: `${CG}/9956/small/4943.png?1636636734`,
+    priceKey: "dai",
   },
   {
     symbol: "DOLA",
@@ -89,6 +102,7 @@ export const BUY_TOKENS: BuyToken[] = [
     ensoAddress: ADDRESSES.DOLA as Address,
     decimals: 18,
     logo: `${INVERSE_ASSETS}/assets/v2/dola-small.png`,
+    priceKey: "dola-usd",
   },
   {
     symbol: "INV",
@@ -96,6 +110,7 @@ export const BUY_TOKENS: BuyToken[] = [
     ensoAddress: ADDRESSES.INV as Address,
     decimals: 18,
     logo: `${INVERSE_ASSETS}/assets/inv-square-dark.jpeg`,
+    priceKey: "inverse-finance",
   },
 ];
 
