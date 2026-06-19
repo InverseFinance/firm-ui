@@ -119,9 +119,10 @@ function PointsBadge({ market, leverage }: { market: FirmMarket; leverage?: numb
 
 /** Theme-inverted floating pill showing the wallet balance of a market's collateral. */
 function WalletBalancePill({ market, balance }: { market: FirmMarket; balance: number }) {
-  if (!(balance > 0)) return null;
   const symbol = market.underlying?.symbol || market.collateralSymbol || market.name;
   const usd = balance * (market.price || 0);
+  // hide dust: only surface holdings worth at least $1 at the oracle price
+  if (!(usd >= 1)) return null;
   return (
     <span
       title={`You hold ${balance} ${symbol}${usd > 0 ? ` (${formatDollar(usd, 2)})` : ""} in your wallet`}
