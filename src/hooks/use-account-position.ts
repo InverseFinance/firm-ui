@@ -105,7 +105,7 @@ export function useAccountDbr(previewDebt?: number): AccountDBR {
     const balance = Number(formatUnits(balRaw, 18));
     const debt = previewDebt ?? Number(formatUnits(debtRaw, 18));
     const dailyBurn = debt > 0 ? debt / 365 : 0;
-    const monthlyBurn = dailyBurn * 30;
+    const monthlyBurn = dailyBurn * 30.416;
     const daysLeft = dailyBurn > 0 ? balance / dailyBurn : Infinity;
     const expiryTimestamp =
       dailyBurn > 0 && isFinite(daysLeft) ? Date.now() + daysLeft * ONE_DAY_MS : null;
