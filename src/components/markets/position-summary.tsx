@@ -108,12 +108,12 @@ export function PositionSummary({
           preview={`${shortenNumber(next.newDebt, 2)} DOLA`}
           changed={changed && debtDelta !== 0}
         />
-        <Stat
+        {/* <Stat
           label="Borrowing power"
           current={`${shortenNumber(current.newCreditLeft, 2)} DOLA`}
           preview={`${shortenNumber(next.newCreditLeft, 2)} DOLA`}
           changed={changed}
-        />
+        /> */}
         <Stat
           label="Liquidation price"
           current={current.newLiquidationPrice ? formatDollar(current.newLiquidationPrice, 4) : "—"}
@@ -128,7 +128,7 @@ export function PositionSummary({
             changed={runwayChanged}
           />
         )}
-        <Stat label="Oracle price" current={formatDollar(market.price, market.price < 10 ? 4 : 2)} />
+        {/* <Stat label="Oracle price" current={formatDollar(market.price, market.price < 10 ? 4 : 2)} /> */}
       </div>
     </div>
   );

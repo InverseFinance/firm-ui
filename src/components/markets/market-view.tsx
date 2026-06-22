@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
   BarChart3,
   ExternalLink,
   Flame,
+  LogOut,
   Sparkles,
   Wallet,
 } from "lucide-react";
 import { useMarket, useDbrPrice } from "@/hooks/use-markets";
 import { useAccountPosition, useAccountDbr } from "@/hooks/use-account-position";
+import { useAleData } from "@/hooks/use-ale";
+import { ExitPositionModal } from "@/components/markets/exit-position-modal";
 import { calculateNetApy, theoreticalMaxLeverage } from "@/lib/firm-math";
 import { cn } from "@/lib/utils";
 import { AssetIcon } from "@/components/markets/asset-icon";
@@ -43,6 +47,8 @@ export function MarketView({ marketName }: { marketName: string }) {
   const accountDbr = useAccountDbr();
   const dbr = useDbrPrice();
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
+  const { aleData } = useAleData(market);
+  const [exitOpen, setExitOpen] = useState(false);
 
   if (isLoading) {
     return (
@@ -74,6 +80,13 @@ export function MarketView({ marketName }: { marketName: string }) {
   const maxLev = theoreticalMaxLeverage(market.collateralFactor);
   const netApy = calculateNetApy(apy, market.collateralFactor, dbrPriceUsd);
   const hasLiquidity = market.leftToBorrow >= 1;
+  // one-click exit: only for ALE markets where the user actually has a position
+  const canExit =
+    !!aleData?.hasAleFeat &&
+    !market.isLeverageComingSoon &&
+    !market.isLeverageSuspended &&
+    position.debt > 0 &&
+    position.deposits > 0;
 
   return (
     <div className="relative mx-auto max-w-6xl px-4 py-8 sm:px-6">
@@ -190,7 +203,16 @@ export function MarketView({ marketName }: { marketName: string }) {
               Manage your position
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            {canExit && (
+              <Button
+                variant="outline"
+                className="w-full gap-1.5"
+                onClick={() => setExitOpen(true)}
+              >
+                <LogOut className="size-4" /> Sell collateral &amp; exit position
+              </Button>
+            )}
             <BorrowForm market={market} position={position} accountDbr={accountDbr} onDone={refetch} />
           </CardContent>
         </Card>
@@ -272,6 +294,18 @@ export function MarketView({ marketName }: { marketName: string }) {
           </Card>
         </div>
       </div>
+
+      {canExit && aleData && (
+        <ExitPositionModal
+          market={market}
+          position={position}
+          accountDbr={accountDbr}
+          aleData={aleData}
+          open={exitOpen}
+          onOpenChange={setExitOpen}
+          onDone={refetch}
+        />
+      )}
 
       <div className="mt-6 space-y-6">
         <PriceChart market={market} />
