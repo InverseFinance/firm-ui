@@ -108,11 +108,24 @@ export function SiteHeader() {
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
           <SkinSwitcher />
           <ThemeToggle />
-          <ConnectButton
-            showBalance={false}
-            accountStatus={{ smallScreen: "avatar", largeScreen: "full" }}
-            chainStatus="icon"
-          />
+          {/* RainbowKit's connect label is a plain string, so swap it by breakpoint:
+              "Connect" on mobile, "Connect Wallet" on sm+ */}
+          <div className="sm:hidden">
+            <ConnectButton
+              label="Connect"
+              showBalance={false}
+              accountStatus={{ smallScreen: "avatar", largeScreen: "full" }}
+              chainStatus="icon"
+            />
+          </div>
+          <div className="hidden sm:block">
+            <ConnectButton
+              label="Connect Wallet"
+              showBalance={false}
+              accountStatus={{ smallScreen: "avatar", largeScreen: "full" }}
+              chainStatus="icon"
+            />
+          </div>
           <Button
             variant="ghost"
             size="icon"
