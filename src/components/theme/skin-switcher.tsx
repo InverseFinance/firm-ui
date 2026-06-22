@@ -29,8 +29,13 @@ export function SkinSwitcher() {
   const toggle = () => {
     if (!open && btnRef.current) {
       const r = btnRef.current.getBoundingClientRect();
-      // fixed-position the panel just under the button; header is sticky so this stays valid
-      setPos({ top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) });
+      // fixed-position the panel just under the button; header is sticky so this stays valid.
+      // clamp so the panel never runs off either edge (on mobile the button isn't near the
+      // right edge, so anchoring to it would push the panel off-screen to the left).
+      const panelW = Math.min(288, window.innerWidth - 16); // w-72, capped to viewport
+      const maxRight = window.innerWidth - panelW - 8; // keep the left edge ≥ 8px on-screen
+      const right = Math.min(Math.max(8, window.innerWidth - r.right), maxRight);
+      setPos({ top: r.bottom + 8, right });
     }
     setOpen((o) => !o);
   };
