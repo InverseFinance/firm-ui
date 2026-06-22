@@ -5,7 +5,7 @@ import { useAccount } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { ArrowDown, ChevronDown, Loader2, Zap } from "lucide-react";
-import type { Address } from "viem";
+import { formatUnits, type Address } from "viem";
 import {
   Dialog,
   DialogContent,
@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { useEnsoSwapQuote, useBuyTokenBalances } from "@/hooks/use-enso";
-import { useTokenBalance, useNativeBalance } from "@/hooks/use-token-balance";
+import { useTokenBalance, useTokenBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { BUY_TOKENS, DEFAULT_DBR_SLIPPAGE_BPS, executeEnsoSwap, type BuyToken } from "@/lib/enso";
 import type { FirmMarket } from "@/types/firm";
@@ -148,6 +148,7 @@ export function ZapInModal({
 
   const nativeBal = useNativeBalance();
   const erc20Bal = useTokenBalance(token.isNative ? undefined : token.address, token.decimals);
+  const erc20Raw = useTokenBalanceRaw(token.isNative ? undefined : token.address);
   const balance = token.isNative ? nativeBal : erc20Bal;
 
   const [debounced, setDebounced] = useState("");
@@ -184,8 +185,8 @@ export function ZapInModal({
 
   function setMax() {
     if (balance <= 0) return;
-    const v = token.isNative ? Math.max(0, balance - 0.01) : balance;
-    setAmount(String(v));
+    // native: leave a little ETH for gas. ERC20: exact on-chain amount (no overshoot).
+    setAmount(token.isNative ? String(Math.max(0, balance - 0.01)) : formatUnits(erc20Raw, token.decimals));
   }
 
   const impactTone =

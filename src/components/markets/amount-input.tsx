@@ -1,5 +1,6 @@
 "use client";
 
+import { formatUnits } from "viem";
 import { Input } from "@/components/ui/input";
 import { formatDollar } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -10,6 +11,8 @@ export function AmountInput({
   value,
   onChange,
   max,
+  maxRaw,
+  decimals = 18,
   maxLabel = "Max",
   balanceLabel,
   unitPriceUsd,
@@ -21,6 +24,10 @@ export function AmountInput({
   value: string;
   onChange: (v: string) => void;
   max?: number;
+  /** Exact on-chain max (bigint). When set, "Max" uses its full-precision value so the
+   *  amount round-trips through parseUnits without overshooting the real balance. */
+  maxRaw?: bigint;
+  decimals?: number;
   maxLabel?: string;
   balanceLabel?: string;
   /** USD price per unit of `symbol`; shows the entered amount's USD value below */
@@ -31,6 +38,7 @@ export function AmountInput({
 }) {
   const amountNum = parseFloat(value) || 0;
   const showUsd = !!unitPriceUsd && unitPriceUsd > 0 && amountNum > 0;
+  const setMax = () => onChange(maxRaw !== undefined ? formatUnits(maxRaw, decimals) : String(max));
 
   function handle(v: string) {
     // allow only a valid decimal number
@@ -57,10 +65,10 @@ export function AmountInput({
           className="h-12 pr-28 text-lg tabular-nums"
         />
         <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-2">
-          {max !== undefined && max > 0 && (
+          {((max !== undefined && max > 0) || (maxRaw !== undefined && maxRaw > 0n)) && (
             <button
               type="button"
-              onClick={() => onChange(String(max))}
+              onClick={setMax}
               disabled={disabled}
               className="rounded-md bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground hover:bg-secondary/70"
             >

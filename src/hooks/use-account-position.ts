@@ -71,6 +71,9 @@ export function useAccountPosition(market?: FirmMarket): {
       collateralBalance: Number(formatUnits(walletRaw, decimals)),
       creditLimit: 0,
       withdrawalLimit: 0,
+      depositsRaw: depositRaw,
+      debtRaw,
+      collateralBalanceRaw: walletRaw,
     };
   }, [batch.data, escrowBalance.data, hasEscrow, escrow, decimals]);
 
@@ -110,6 +113,6 @@ export function useAccountDbr(previewDebt?: number): AccountDBR {
     const expiryTimestamp =
       dailyBurn > 0 && isFinite(daysLeft) ? Date.now() + daysLeft * ONE_DAY_MS : null;
     const depletionPerc = isFinite(daysLeft) ? (daysLeft / 365) * 100 : 100;
-    return { balance, debt, dailyBurn, monthlyBurn, expiryTimestamp, daysLeft, depletionPerc };
+    return { balance, balanceRaw: balRaw, debt, dailyBurn, monthlyBurn, expiryTimestamp, daysLeft, depletionPerc };
   }, [batch.data, previewDebt]);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatUnits } from "viem";
 import { useAccount } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useDbrQuote, useBuyTokenBalances } from "@/hooks/use-enso";
 import { useDbrPrice } from "@/hooks/use-markets";
-import { useTokenBalance, useNativeBalance } from "@/hooks/use-token-balance";
+import { useTokenBalance, useTokenBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import {
   BUY_TOKENS,
@@ -114,6 +115,7 @@ export function BuyDbrCard() {
   // balances for the selected token (native vs ERC20)
   const nativeBal = useNativeBalance();
   const erc20Bal = useTokenBalance(token.isNative ? undefined : token.address, token.decimals);
+  const erc20Raw = useTokenBalanceRaw(token.isNative ? undefined : token.address);
   const balance = token.isNative ? nativeBal : erc20Bal;
 
   // debounce the amount fed to the quote
@@ -143,9 +145,9 @@ export function BuyDbrCard() {
 
   function setMax() {
     if (balance <= 0) return;
-    // leave a little ETH for gas
-    const v = token.isNative ? Math.max(0, balance - 0.01) : balance;
-    setAmount(String(v));
+    // native: leave a little ETH for gas (number). ERC20: use the exact on-chain
+    // amount so it round-trips without overshooting the real balance.
+    setAmount(token.isNative ? String(Math.max(0, balance - 0.01)) : formatUnits(erc20Raw, token.decimals));
   }
 
   const impactTone =

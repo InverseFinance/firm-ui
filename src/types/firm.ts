@@ -119,11 +119,16 @@ export type FirmPosition = {
   creditLimit: number;
   withdrawalLimit: number;
   collateralBalance: number; // wallet balance of collateral token
+  // exact on-chain values — use these for "Max" so amounts round-trip without overshoot
+  depositsRaw: bigint;
+  debtRaw: bigint;
+  collateralBalanceRaw: bigint;
 };
 
 /** Account-wide DBR state. */
 export type AccountDBR = {
   balance: number; // current usable DBR (signed; can be negative => deficit)
+  balanceRaw: bigint; // exact on-chain signed balance (for "Max")
   debt: number; // total DOLA debt across all markets (per DBR contract)
   dailyBurn: number;
   monthlyBurn: number;

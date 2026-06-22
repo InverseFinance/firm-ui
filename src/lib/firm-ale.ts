@@ -27,7 +27,14 @@ import { F2_ALE_ABI, F2_MARKET_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { getFirmSignature } from "@/lib/firm-sign";
 import { approxDbrAndDolaNeeded, ensureAllowance, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx";
+import { emitTxHash } from "@/lib/tx-events";
 import { API_BASE } from "@/lib/api";
+
+/** Surface a submitted tx hash (for the pending toast's Etherscan link), then await its receipt. */
+async function confirmTx(hash: Hash): Promise<void> {
+  emitTxHash(hash);
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+}
 import {
   getCollateralLpOutputFromDolaDeposit,
   getDolaOutputFromLpWithdraw,
@@ -378,7 +385,7 @@ export async function txLeverageUp(
         value: BigInt(quote.value || "0"),
       } as never);
 
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -454,6 +461,6 @@ export async function txLeverageDown(
     value: BigInt(quote.value || "0"),
   } as never);
 
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }

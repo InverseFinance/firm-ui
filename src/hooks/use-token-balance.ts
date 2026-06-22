@@ -19,8 +19,26 @@ export function useTokenBalance(token?: Address, decimals = 18): number {
   return data ? Number(formatUnits(data as bigint, decimals)) : 0;
 }
 
+/** Exact on-chain ERC20 balance (bigint) — for "Max" so the amount round-trips without overshoot. */
+export function useTokenBalanceRaw(token?: Address): bigint {
+  const { address } = useAccount();
+  const { data } = useReadContract({
+    address: token,
+    abi: ERC20_ABI,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
+    query: { enabled: !!address && !!token, refetchInterval: 30_000 },
+  });
+  return (data as bigint | undefined) ?? 0n;
+}
+
 export function useDolaBalance(): number {
   return useTokenBalance(ADDRESSES.DOLA as Address, 18);
+}
+
+/** Exact on-chain DOLA balance (for "Max" so the amount round-trips without overshoot). */
+export function useDolaBalanceRaw(): bigint {
+  return useTokenBalanceRaw(ADDRESSES.DOLA as Address);
 }
 
 /**

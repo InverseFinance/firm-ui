@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import { toast } from "sonner";
 import type { Hash } from "viem";
+import { onTxHash } from "@/lib/tx-events";
 
 function parseTxError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
@@ -15,9 +16,15 @@ function parseTxError(err: unknown): string {
 
 const ETHERSCAN = "https://etherscan.io/tx/";
 
+const viewTx = (hash: Hash) => ({
+  label: "View on Etherscan",
+  onClick: () => window.open(`${ETHERSCAN}${hash}`, "_blank"),
+});
+
 /**
  * Wraps a FiRM transaction with optimistic toasts (pending → success/error),
- * loading state, and an onDone callback to refresh data.
+ * loading state, and an onDone callback to refresh data. Once the tx is
+ * submitted, every toast (pending, success, failed) carries an Etherscan link.
  */
 export function useFirmAction(onDone?: () => void) {
   const [isPending, setPending] = useState(false);
@@ -28,22 +35,36 @@ export function useFirmAction(onDone?: () => void) {
       const toastId = toast.loading(`${label}…`, {
         description: "Confirm in your wallet, then wait for the transaction.",
       });
+
+      // when the tx is submitted, upgrade the pending toast with the Etherscan link
+      let submittedHash: Hash | undefined;
+      onTxHash((hash) => {
+        submittedHash = hash;
+        toast.loading(`${label}…`, {
+          id: toastId,
+          description: "Submitted — waiting for confirmation.",
+          action: viewTx(hash),
+        });
+      });
+
       try {
         const hash = await action();
         toast.success(`${label} confirmed`, {
           id: toastId,
           description: "Transaction included on-chain.",
-          action: {
-            label: "View",
-            onClick: () => window.open(`${ETHERSCAN}${hash}`, "_blank"),
-          },
+          action: viewTx(hash),
         });
         onDone?.();
         return hash;
       } catch (err) {
-        toast.error(`${label} failed`, { id: toastId, description: parseTxError(err) });
+        toast.error(`${label} failed`, {
+          id: toastId,
+          description: parseTxError(err),
+          action: submittedHash ? viewTx(submittedHash) : undefined,
+        });
         return undefined;
       } finally {
+        onTxHash(null);
         setPending(false);
       }
     },

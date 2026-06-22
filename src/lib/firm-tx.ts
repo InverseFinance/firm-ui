@@ -12,9 +12,16 @@ import { wagmiConfig, httpPublicClient } from "@/lib/wagmi";
 import { ERC20_ABI, F2_MARKET_ABI, F2_HELPER_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { getFirmSignature } from "@/lib/firm-sign";
+import { emitTxHash } from "@/lib/tx-events";
 import type { FirmMarket } from "@/types/firm";
 
 const DOLA = ADDRESSES.DOLA as Address;
+
+/** Surface a submitted tx hash (for the pending toast's Etherscan link), then await its receipt. */
+async function confirmTx(hash: Hash): Promise<void> {
+  emitTxHash(hash);
+  await waitForTransactionReceipt(wagmiConfig, { hash });
+}
 
 function requireAccount(): Address {
   const { address } = getAccount(wagmiConfig);
@@ -40,7 +47,7 @@ export async function ensureAllowance(token: Address, spender: Address, amount: 
     functionName: "approve",
     args: [spender, maxUint256],
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
 }
 
 async function send(market: FirmMarket, functionName: string, args: readonly unknown[], value?: bigint): Promise<Hash> {
@@ -51,7 +58,7 @@ async function send(market: FirmMarket, functionName: string, args: readonly unk
     args: args as never,
     value,
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -209,7 +216,7 @@ export async function txDepositAndBorrowWithDbr(
       ? [market.address as Address, borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s]
       : [market.address as Address, dep, borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
   } as never);
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -235,7 +242,7 @@ export async function txExtendLoan(
     functionName: "buyDbrAndBorrowOnBehalf",
     args: [market.address as Address, 0n, approx.dolaForDbr, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -261,7 +268,7 @@ export async function txDepositNative(market: FirmMarket, amount: string): Promi
     args: [market.address as Address],
     value: dola(amount), // ETH, 18 decimals
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -274,7 +281,7 @@ export async function txWithdrawNative(market: FirmMarket, amount: string): Prom
     functionName: "withdrawNativeEthOnBehalf",
     args: [market.address as Address, wd, sig.deadline, sig.v, sig.r, sig.s],
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -292,7 +299,7 @@ export async function txDepositNativeAndBorrow(
     args: [market.address as Address, borrow, sig.deadline, sig.v, sig.r, sig.s],
     value: dola(depositAmount),
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -323,7 +330,7 @@ export async function txDepositNativeAndBorrowWithDbr(
     ],
     value: dola(depositAmount),
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -343,7 +350,7 @@ export async function txRepayAndWithdrawNative(
     functionName: "repayAndWithdrawNativeEthOnBehalf",
     args: [market.address as Address, repay, withdraw, sig.deadline, sig.v, sig.r, sig.s],
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -374,7 +381,7 @@ export async function txSellDbrAndRepay(
     functionName: "sellDbrAndRepayOnBehalf",
     args: [market.address as Address, repay, minDolaOut, dbrToSell],
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }
 
@@ -403,6 +410,6 @@ export async function txSellDbrRepayAndWithdraw(
       : "sellDbrRepayAndWithdrawOnBehalf",
     args: [market.address as Address, repay, minDolaOut, dbrToSell, withdraw, sig.deadline, sig.v, sig.r, sig.s],
   });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
+  await confirmTx(hash);
   return hash;
 }

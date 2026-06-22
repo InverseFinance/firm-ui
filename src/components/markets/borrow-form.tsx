@@ -18,7 +18,7 @@ import {
   SlippageInput,
   ImpactRow,
 } from "@/components/markets/leverage-controls";
-import { useDolaBalance, useNativeBalance } from "@/hooks/use-token-balance";
+import { useDolaBalance, useDolaBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
@@ -193,6 +193,7 @@ export function BorrowForm({
 }) {
   const { isConnected } = useAccount();
   const dolaBalance = useDolaBalance();
+  const dolaRaw = useDolaBalanceRaw();
   const dolaPrice = useDolaPrice();
   const { aleData } = useAleData(market);
   const { run, isPending } = useFirmAction(() => {
@@ -350,6 +351,24 @@ export function BorrowForm({
     return position.deposits;
   }, [position.deposits, position.debt, market.collateralFactor, market.price, leverageDownActive]);
   const maxRepay = Math.min(dolaBalance, position.debt);
+
+  // exact on-chain "Max" amounts (bigint) so the value round-trips through parseUnits
+  // without overshooting the real balance (which would revert the tx)
+  const colDecimals = depositIsDola ? 18 : market.decimals ?? 18;
+  const colMaxRaw = isCollateralDeposit(mode)
+    ? depositIsDola
+      ? dolaRaw
+      : nativeActive
+        ? undefined // native ETH keeps a gas buffer → number max
+        : position.collateralBalanceRaw
+    : leverageDownActive || position.debt <= 0
+      ? position.depositsRaw // full withdrawal
+      : undefined; // partial withdraw keeps the 0.999 safety margin
+  const debtMaxRaw = isDebtBorrow(mode)
+    ? undefined // borrow max is a derived limit, not a balance
+    : dolaRaw < position.debtRaw
+      ? dolaRaw
+      : position.debtRaw;
 
   // --- validation -----------------------------------------------------------
   const error = useMemo(() => {
@@ -591,6 +610,8 @@ export function BorrowForm({
                     : position.collateralBalance
                 : maxWithdraw
             }
+            maxRaw={colMaxRaw}
+            decimals={colDecimals}
             balanceLabel={
               isCollateralDeposit(mode)
                 ? `Wallet: ${shortenNumber(depositIsDola ? dolaBalance : nativeActive ? ethBalance : position.collateralBalance, 4)}`
@@ -624,6 +645,8 @@ export function BorrowForm({
             value={debt}
             onChange={setDebt}
             max={isDebtBorrow(mode) ? maxBorrow : maxRepay}
+            maxRaw={debtMaxRaw}
+            decimals={18}
             balanceLabel={
               isDebtBorrow(mode)
                 ? `Max: ${shortenNumber(maxBorrow, 2)}`
@@ -710,6 +733,8 @@ export function BorrowForm({
                 value={dbrSellAmount}
                 onChange={setDbrSellAmount}
                 max={accountDbr.balance}
+                maxRaw={accountDbr.balanceRaw > 0n ? accountDbr.balanceRaw : undefined}
+                decimals={18}
                 balanceLabel={`Balance: ${shortenNumber(accountDbr.balance, 2)}`}
               />
               <div className="space-y-1 text-xs text-muted-foreground">
