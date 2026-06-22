@@ -29,7 +29,7 @@ export function ExtendLoanCard({
   position: FirmPosition;
   onDone: () => void;
 }) {
-  const [durationDays, setDurationDays] = useState(365);
+  const [durationDays, setDurationDays] = useState(90);
   const { run, isPending } = useFirmAction(onDone);
 
   const debt = position.debt;
