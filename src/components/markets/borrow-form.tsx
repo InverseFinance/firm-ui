@@ -314,6 +314,8 @@ export function BorrowForm({
     borrowingNow && autoBuyDbr,
   );
   const dbrCostNum = borrowingNow && autoBuyDbr ? (approx?.dolaForDbrWithSlippageNum ?? 0) : 0;
+  // DBR added to the balance when auto-buying (for the runway preview)
+  const dbrBought = borrowingNow && autoBuyDbr ? (approx?.dbrNeededNum ?? 0) : 0;
 
   // --- deltas for health preview -------------------------------------------
   const depositsDelta = leverageUpActive
@@ -787,6 +789,8 @@ export function BorrowForm({
         position={position}
         depositsDelta={depositsDelta}
         debtDelta={debtDelta}
+        accountDbr={accountDbr}
+        dbrBalanceDelta={dbrBought}
       />
 
       {!isConnected ? (

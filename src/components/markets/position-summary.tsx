@@ -1,10 +1,19 @@
 "use client";
 
 import { ArrowRight } from "lucide-react";
-import type { FirmMarket, FirmPosition } from "@/types/firm";
+import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { calcNewHealth, getRiskLevel, RISK_COLORS, type HealthResult } from "@/lib/firm-math";
-import { formatDollar, shortenNumber, formatPercent } from "@/lib/format";
+import { formatDollar, shortenNumber, formatPercent, formatRelativeDays } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+/** DBR runway (days) from a DBR balance and total DOLA debt. */
+function runwayLabel(balance: number, totalDebt: number): string {
+  const dailyBurn = totalDebt > 0 ? totalDebt / 365 : 0;
+  if (dailyBurn <= 0) return "∞";
+  const days = balance / dailyBurn;
+  if (days <= 0) return "Out of DBR";
+  return formatRelativeDays(days);
+}
 
 function Stat({
   label,
@@ -61,15 +70,26 @@ export function PositionSummary({
   position,
   depositsDelta = 0,
   debtDelta = 0,
+  accountDbr,
+  dbrBalanceDelta = 0,
 }: {
   market: FirmMarket;
   position: FirmPosition;
   depositsDelta?: number;
   debtDelta?: number;
+  /** account-wide DBR state, for the runway preview */
+  accountDbr?: AccountDBR;
+  /** DBR added to the balance by the action (e.g. auto-bought DBR) */
+  dbrBalanceDelta?: number;
 }) {
   const current: HealthResult = calcNewHealth(market, position.deposits, position.debt, 0, 0);
   const next: HealthResult = calcNewHealth(market, position.deposits, position.debt, depositsDelta, debtDelta);
   const changed = depositsDelta !== 0 || debtDelta !== 0;
+
+  // DBR runway preview: total debt (across markets) + balance shift by the action
+  const newTotalDebt = accountDbr ? Math.max(0, accountDbr.debt + debtDelta) : 0;
+  const showRunway = !!accountDbr && (accountDbr.debt > 0 || newTotalDebt > 0);
+  const runwayChanged = changed || dbrBalanceDelta !== 0;
 
   return (
     <div className="space-y-4">
@@ -100,6 +120,14 @@ export function PositionSummary({
           preview={next.newLiquidationPrice ? formatDollar(next.newLiquidationPrice, 4) : "—"}
           changed={changed}
         />
+        {showRunway && accountDbr && (
+          <Stat
+            label="DBR runway"
+            current={runwayLabel(accountDbr.balance, accountDbr.debt)}
+            preview={runwayLabel(accountDbr.balance + dbrBalanceDelta, newTotalDebt)}
+            changed={runwayChanged}
+          />
+        )}
         <Stat label="Oracle price" current={formatDollar(market.price, market.price < 10 ? 4 : 2)} />
       </div>
     </div>
