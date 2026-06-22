@@ -196,8 +196,13 @@ export function BorrowForm({
   const dolaPrice = useDolaPrice();
   const { aleData } = useAleData(market);
   const { run, isPending } = useFirmAction(() => {
+    // reset every typed input and toggle after a successful transaction
     setCol("");
     setDebt("");
+    setDbrSellAmount("");
+    setSellDbr(false);
+    setUseLeverage(false);
+    setAutoBuyChoice(false);
     onDone();
   });
 
@@ -683,7 +688,7 @@ export function BorrowForm({
         </div>
       )}
 
-      {sellDbrAvailable && (
+      {/* {sellDbrAvailable && (
         <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
           <label className="flex cursor-pointer items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-medium">
@@ -722,7 +727,7 @@ export function BorrowForm({
             </>
           )}
         </div>
-      )}
+      )} */}
 
       {(isDebtBorrow(mode) || leverageUpActive) && (
         <DbrAutoBuySection
