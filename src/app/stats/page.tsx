@@ -315,7 +315,7 @@ export default function StatsPage() {
     { key: "market", header: "Market", cell: (e) => <MarketCell market={lookupMarket(e.marketAddress)} />, sortValue: (e) => lookupMarket(e.marketAddress)?.name ?? "" },
     { key: "deficit", header: "Deficit", cell: (e) => shortenNumber(e.deficit, 4), sortValue: (e) => e.deficit },
     { key: "cost", header: "Cost", cell: (e) => `${shortenNumber(e.replenishmentCost, 2)} DOLA`, sortValue: (e) => e.replenishmentCost },
-    { key: "reward", header: "Reward", cell: (e) => `${shortenNumber(e.replenisherReward, 4)} DOLA`, sortValue: (e) => e.replenisherReward },
+    { key: "reward", header: "Reward", cell: (e) => `${shortenNumber(e.replenisherReward, 2)} DOLA`, sortValue: (e) => e.replenisherReward },
     { key: "tx", header: "Tx", cell: (e) => <TxLink hash={e.txHash} /> },
   ];
 
@@ -325,7 +325,7 @@ export default function StatsPage() {
     { key: "liquidator", header: "Liquidator", cell: (e) => <AddressLink address={e.liquidator} />, sortValue: (e) => e.liquidator },
     { key: "market", header: "Market", cell: (e) => <MarketCell market={lookupMarket(e.marketAddress)} />, sortValue: (e) => lookupMarket(e.marketAddress)?.name ?? "" },
     { key: "repaid", header: "Repaid", cell: (e) => `${shortenNumber(e.repaidDebt, 2)} DOLA`, sortValue: (e) => e.repaidDebt },
-    { key: "reward", header: "Reward", cell: (e) => formatDollar(e.liquidatorReward, 2), sortValue: (e) => e.liquidatorReward },
+    { key: "reward", header: "Reward", cell: (e) => `${shortenNumber(e.liquidatorReward, 2)} DOLA`, sortValue: (e) => e.liquidatorReward },
     { key: "tx", header: "Tx", cell: (e) => <TxLink hash={e.txHash} /> },
   ];
 
