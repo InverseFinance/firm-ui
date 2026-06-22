@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
-import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet } from "lucide-react";
+import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, AlertTriangle } from "lucide-react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { usePortfolio } from "@/hooks/use-portfolio";
@@ -252,7 +252,9 @@ function MyPositions() {
   if (positions.length === 0 && accountDbr.debt <= 0) return null;
 
   const showDbr = accountDbr.debt > 0;
-  const runwayDanger = isFinite(accountDbr.daysLeft) && accountDbr.daysLeft < 30;
+  // out of DBR: has debt but the balance (and therefore runway) is depleted
+  const outOfDbr = showDbr && accountDbr.balance <= 0;
+  const runwayDanger = outOfDbr || (isFinite(accountDbr.daysLeft) && accountDbr.daysLeft < 30);
 
   return (
     <div className="space-y-3">
@@ -311,6 +313,15 @@ function MyPositions() {
               }}
             />
           </div>
+
+          {outOfDbr && (
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>
+                You are out of DBR, please top-up your balance otherwise the daily cost is 0.15% of your debt.
+              </span>
+            </div>
+          )}
         </Card>
       )}
 
