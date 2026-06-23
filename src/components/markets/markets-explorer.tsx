@@ -31,21 +31,25 @@ import { cn } from "@/lib/utils";
 import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
 
 type CategoryKey =
-  | "leverage"
+  | "stableLev"
+  | "volatileLev"
   | "all"
   | "btceth"
-  | "stable"
-  | "stableLp"
+  | "stables"
   | "compounding"
   | "claimable"
   | "crvcvx";
 
+// "stable side" = stablecoins + any LP (the lower-volatility collateral)
+const isStableSide = (m: FirmMarket) => isStableMarket(m) || isLpMarket(m);
+const isLeveragable = (m: FirmMarket) => !m.borrowPaused && !m.isLeverageComingSoon;
+
 const CATEGORIES: { key: CategoryKey; label: string; match: (m: FirmMarket) => boolean }[] = [
-  { key: "leverage", label: "Leverage", match: (m) => !m.borrowPaused && !m.isLeverageComingSoon },
+  { key: "stableLev", label: "Stable leverage", match: (m) => isLeveragable(m) && isStableSide(m) },
+  { key: "volatileLev", label: "Volatile leverage", match: (m) => isLeveragable(m) && !isStableSide(m) },
   { key: "all", label: "All", match: () => true },
   { key: "btceth", label: "BTC / ETH", match: isBtcOrEth },
-  { key: "stable", label: "Stablecoins", match: (m) => isStableMarket(m) && !isLpMarket(m) },
-  { key: "stableLp", label: "Stable LPs", match: isLpMarket },
+  { key: "stables", label: "Stables / LPs", match: isStableSide },
   { key: "compounding", label: "Compounding", match: (m) => !m.hasClaimableRewards && m.supplyApy > 0 },
   { key: "claimable", label: "Claimable Yield", match: (m) => !!m.hasClaimableRewards },
   { key: "crvcvx", label: "Curve / Convex", match: isCurveConvex },
@@ -395,11 +399,11 @@ export function MarketsExplorer() {
   const { isConnected } = useAccount();
   const { positions } = usePortfolio();
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState<CategoryKey>("leverage");
+  const [category, setCategory] = useState<CategoryKey>("stableLev");
   const [sort, setSort] = useState<{ key: MarketSortKey; dir: "asc" | "desc" } | null>(null);
 
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
-  const isLeverageView = category === "leverage";
+  const isLeverageView = category === "stableLev" || category === "volatileLev";
 
   const tvlByAddress = useMemo(() => {
     const map = new Map<string, number>();
@@ -459,11 +463,11 @@ export function MarketsExplorer() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             Markets
-            {!isLoading && (
+            {/* {!isLoading && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">
                 {filtered.length}
               </span>
-            )}
+            )} */}
           </h2>
           <div className="relative max-w-xs">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
