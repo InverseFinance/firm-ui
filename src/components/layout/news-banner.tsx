@@ -310,7 +310,7 @@ export function NewsBanner() {
                 e.stopPropagation();
                 go(-1);
               }}
-              className="flex size-4 items-center justify-center rounded text-muted-foreground transition-opacity hover:text-foreground sm:opacity-0 sm:group-hover/nav:opacity-100"
+              className="flex size-4 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
             >
               <ChevronLeft className="size-3.5" />
             </button>
@@ -334,7 +334,7 @@ export function NewsBanner() {
                 e.stopPropagation();
                 go(1);
               }}
-              className="flex size-4 items-center justify-center rounded text-muted-foreground transition-opacity hover:text-foreground sm:opacity-0 sm:group-hover/nav:opacity-100"
+              className="flex size-4 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
             >
               <ChevronRight className="size-3.5" />
             </button>
