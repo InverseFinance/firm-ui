@@ -210,7 +210,7 @@ export function BorrowForm({
   const [mode, setMode] = useState<Mode>("d&b");
   const [col, setCol] = useState("");
   const [debt, setDebt] = useState("");
-  const [durationDays, setDurationDays] = useState(365);
+  const [durationDays, setDurationDays] = useState(90);
   const [zapOpen, setZapOpen] = useState(false);
   // null = no explicit user choice → default ON when the user holds no DBR
   const [autoBuyChoice, setAutoBuyChoice] = useState<boolean | null>(null);
