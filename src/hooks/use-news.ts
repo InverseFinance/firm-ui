@@ -5,6 +5,7 @@ import { apiGet } from "@/lib/api";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { calculateNetApy } from "@/lib/firm-math";
+import { isStableMarket, isLpMarket } from "@/lib/markets";
 import type { FirmMarket } from "@/types/firm";
 
 export type SDolaStats = { apy?: number; tvl?: number };
@@ -42,7 +43,10 @@ export function useInvData(): InvData {
   return query.data ?? {};
 }
 
-/** The FiRM market with the highest net-yield at max leverage (borrowable, live). */
+/**
+ * The stable-collateral FiRM market with the highest net-yield at max leverage
+ * (stablecoins + LPs, borrowable, live) — the "top leveraged stable".
+ */
 export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number; tvl: number } {
   const { markets } = useMarkets();
   const dbr = useDbrPrice();
@@ -52,7 +56,9 @@ export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number; t
   let best: FirmMarket | undefined;
   let bestApy = -Infinity;
   for (const m of markets) {
-    if (m.isPhasingOut || m.borrowPaused || m.leftToBorrow < 1) continue;
+    if (m.isPhasingOut || m.borrowPaused || m.isLeverageComingSoon || m.leftToBorrow < 1) continue;
+    // stable side only: stablecoins + LPs
+    if (!(isStableMarket(m) || isLpMarket(m))) continue;
     const na = calculateNetApy(m.supplyApy + (m.extraApy || 0), m.collateralFactor, dbrPriceUsd);
     if (na > bestApy) {
       bestApy = na;

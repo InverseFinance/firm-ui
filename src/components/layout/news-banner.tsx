@@ -189,7 +189,7 @@ export function NewsBanner() {
         icon: <TrendingUp className="size-3.5 text-success" />,
         content: (
           <span>
-            Top leveraged yield: <span className="font-semibold">{topMarket.name}</span>{" "}
+            Top leveraged stable: <span className="font-semibold">{topMarket.name}</span>{" "}
             <span className="font-semibold text-success">{formatPercent(netApy)}</span>
           </span>
         ),
@@ -204,7 +204,8 @@ export function NewsBanner() {
               <PopStat label="TVL" value={topTvl ? formatDollar(topTvl, 2, true) : "—"} />
             </div>
             <p className="text-xs text-muted-foreground">
-              The highest net APY on FiRM right now, loop {topMarket.name} at max leverage to capture it.
+              The highest net APY on a stable FiRM market right now — loop {topMarket.name} at max leverage to
+              capture it.
             </p>
             <Button className="w-full" onClick={() => router.push(`/markets/${encodeURIComponent(topMarket.name)}`)}>
               Open {topMarket.name} market
