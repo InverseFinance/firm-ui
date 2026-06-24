@@ -315,7 +315,7 @@ export async function txLeverageUp(
   // the ALE converts deposit + borrowed DOLA to LP in one go (depositCollateral=false)
   depositIsDola = false,
 ): Promise<Hash> {
-  const dolaToBorrowBn = parseUnits(dolaToBorrow.toFixed(8), 18);
+  const dolaToBorrowBn = parseUnits(dolaToBorrow.toFixed(18), 18);
   const initialDepositBn = parseUnits(initialDeposit || "0", depositIsDola ? 18 : market.decimals);
 
   // optional DBR auto-buy rides along in the same tx
@@ -359,7 +359,7 @@ export async function txLeverageUp(
     console.log('minCollateralOut', minCollateralOut)
     console.log('underlyingExRate', underlyingExRate)
     console.log('minMint', minMint)
-    helperData = encodeTransformer(market, parseUnits(minMint.toFixed(8), market.decimals), quote.extraHelperData);
+    helperData = encodeTransformer(market, parseUnits(minMint.toFixed(market.decimals), market.decimals), quote.extraHelperData);
   }
 
   // the ALE pulls the initial deposit from the user's wallet
@@ -429,7 +429,7 @@ export async function txLeverageDown(
     functionName: "debts",
     args: [account],
   })) as bigint;
-  const minDolaBn = parseUnits(minDolaOut.toFixed(8), 18);
+  const minDolaBn = parseUnits(minDolaOut.toFixed(18), 18);
   const dolaToRepay = minDolaBn > userDebt ? userDebt : minDolaBn;
 
   let helperData: Hex = "0x";
@@ -439,8 +439,9 @@ export async function txLeverageDown(
     if (market.nonProxySwapType?.includes("sDOLA")) {
       const sDolaExRate = await getSDolaExRate();
       if (!sDolaExRate) throw new Error("Could not fetch the sDOLA exchange rate");
-      minForTransformer = parseUnits((minDolaOut / sDolaExRate).toFixed(8), 18);
+      minForTransformer = parseUnits((minDolaOut / sDolaExRate).toFixed(18), 18);
     }
+    console.log(minForTransformer.toString())
     helperData = encodeTransformer(market, minForTransformer, quote.extraHelperData);
   }
 
@@ -456,6 +457,7 @@ export async function txLeverageDown(
       quote.data as Hex,
       permit,
       helperData,
+      // dbr sell data if any
       { amountIn: 0n, minOut: 0n, dola: extraDolaBn },
     ],
     value: BigInt(quote.value || "0"),
