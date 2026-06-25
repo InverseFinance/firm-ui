@@ -23,6 +23,7 @@ import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
 import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
+import { useMultisig } from "@/hooks/use-multisig";
 import { calcMaxBorrow, calculateNetApy } from "@/lib/firm-math";
 import { shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -196,6 +197,9 @@ export function BorrowForm({
   const dolaRaw = useDolaBalanceRaw();
   const dolaPrice = useDolaPrice();
   const { aleData } = useAleData(market);
+  // FiRM blocks borrowing from contracts unless whitelisted
+  const { hasCode, isMultisig, isWhitelisted, isSafeConnector } = useMultisig(market.borrowController);
+  const isNotWhitelistedContract = hasCode && !isWhitelisted;
   const { run, isPending } = useFirmAction(() => {
     // reset every typed input and toggle after a successful transaction
     setCol("");
@@ -435,9 +439,11 @@ export function BorrowForm({
       ? colNum > 0
       : (usesCollateral(mode) && colNum > 0) || (usesDebt(mode) && debtNum > 0);
   const sellDbrIncomplete = sellDbrActive && dbrSellNum <= 0;
+  // contracts can't borrow on FiRM unless whitelisted
+  const blockedContractBorrow = borrowingNow && isNotWhitelistedContract;
   const canSubmit =
     isConnected && hasInput && !error && !needsDbrWarning && !isPending && !waitingForEstimate &&
-    !waitingForLeverage && !sellDbrIncomplete;
+    !waitingForLeverage && !sellDbrIncomplete && !blockedContractBorrow;
 
   async function submit() {
     const label = MODES.find((m) => m.key === mode)!.label;
@@ -659,6 +665,19 @@ export function BorrowForm({
         )}
       </div>
 
+      {/* contract / multisig borrowing on FiRM is gated by a whitelist — flag it right under the borrow input */}
+      {(isDebtBorrow(mode) || leverageUpActive) && isNotWhitelistedContract && (
+        <Msg tone="error">
+          This {isSafeConnector ? "Safe" : isMultisig ? "multisig" : "smart-contract"} wallet isn&apos;t
+          whitelisted to borrow on FiRM, so borrowing is disabled. Borrowing from contracts requires governance
+          whitelisting — request it on the{" "}
+          <a href="https://forum.inverse.finance" target="_blank" rel="noreferrer" className="font-medium underline">
+            forum
+          </a>
+          . You can still deposit, repay and withdraw.
+        </Msg>
+      )}
+
       {leverageUpActive && (
         <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
           <LeverageSlider level={leverageLevel} min={1.05} max={maxLev} onChange={setLeverageLevel} />
@@ -768,6 +787,12 @@ export function BorrowForm({
           isEstimating={isEstimating}
           hasDbr={hasDbr}
         />
+      )}
+
+      {!borrowingNow && hasCode && isMultisig && isWhitelisted && (
+        <Msg tone="info">
+          {isSafeConnector ? "Safe" : "Multisig"} detected and whitelisted to borrow on FiRM.
+        </Msg>
       )}
 
       {error && <Msg tone="error">{error}</Msg>}
