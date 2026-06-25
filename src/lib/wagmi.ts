@@ -1,16 +1,34 @@
-import { getDefaultConfig } from "@rainbow-me/rainbowkit";
+import { connectorsForWallets } from "@rainbow-me/rainbowkit";
+import { safeWallet, ledgerWallet, metaMaskWallet } from "@rainbow-me/rainbowkit/wallets";
 import { mainnet } from "wagmi/chains";
-import { fallback, http, unstable_connector } from "wagmi";
+import { createConfig, fallback, http, unstable_connector } from "wagmi";
 import { injected } from "wagmi/connectors";
+
+import {
+  walletConnectWallet,
+  injectedWallet,
+  rabbyWallet,
+} from '@rainbow-me/rainbowkit/wallets';
 
 const projectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "firm-ui-dev";
 
 const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL_MAINNET;
 
-export const wagmiConfig = getDefaultConfig({
-  appName: "FiRM",
-  appDescription: "Fixed-Rate borrowing on FiRM by Inverse Finance",
-  projectId,
+const connectors = connectorsForWallets(
+  [
+    {
+      groupName: 'Recommended',
+      wallets: [injectedWallet, rabbyWallet, metaMaskWallet, walletConnectWallet, ledgerWallet, safeWallet],
+    },
+  ],
+  {
+    appName: "FiRM",
+    appDescription: "Fixed-Rate borrowing on FiRM by Inverse Finance",
+    projectId,
+  }
+);
+
+export const wagmiConfig = createConfig({
   chains: [mainnet],
   transports: {
     // Prefer the connected wallet's own RPC for reads (no third-party rate limits,
@@ -22,6 +40,7 @@ export const wagmiConfig = getDefaultConfig({
       http(rpcUrl || undefined),
     ]),
   },
+  connectors,
   ssr: true,
 });
 
