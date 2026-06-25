@@ -5,11 +5,13 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { CollateralRequestsTab } from "@/components/community/collateral-requests-tab";
 import { TokenGatedPollsTab } from "@/components/community/token-gated-polls-tab";
 import { GovernanceProposalsTab } from "@/components/community/governance-proposals-tab";
+import { TokensTab } from "@/components/community/tokens-tab";
 
 const FORUM_URL = "https://forum.inverse.finance";
 
-type Tab = "requests" | "polls" | "proposals";
-const isTab = (v: string): v is Tab => v === "requests" || v === "polls" || v === "proposals";
+type Tab = "requests" | "polls" | "proposals" | "tokens";
+const isTab = (v: string): v is Tab =>
+  v === "requests" || v === "polls" || v === "proposals" || v === "tokens";
 
 export function CommunityView() {
   const [tab, setTab] = useState<Tab>("requests");
@@ -51,10 +53,11 @@ export function CommunityView() {
       </div>
 
       <Tabs value={tab} onValueChange={selectTab} className="relative">
-        <TabsList className="mx-auto mb-6 grid w-full max-w-lg grid-cols-3">
+        <TabsList className="mx-auto mb-6 grid w-full max-w-2xl grid-cols-2 sm:grid-cols-4">
           <TabsTrigger value="requests">Collateral Requests</TabsTrigger>
           <TabsTrigger value="polls">Token-Gated Polls</TabsTrigger>
           <TabsTrigger value="proposals">Onchain Proposals</TabsTrigger>
+          <TabsTrigger value="tokens">Tokens</TabsTrigger>
         </TabsList>
         <TabsContent value="requests">
           <CollateralRequestsTab />
@@ -64,6 +67,9 @@ export function CommunityView() {
         </TabsContent>
         <TabsContent value="proposals">
           <GovernanceProposalsTab />
+        </TabsContent>
+        <TabsContent value="tokens">
+          <TokensTab />
         </TabsContent>
       </Tabs>
     </div>
