@@ -168,16 +168,16 @@ export default function LandingPage() {
 
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-10 pt-14 sm:px-6 lg:grid-cols-2 lg:pb-16 lg:pt-24">
           <div className="relative z-10 text-center lg:text-left">
-            <div className="mb-6 flex justify-center lg:justify-start">
+            {/* <div className="mb-6 flex justify-center lg:justify-start">
               <span className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-card/60 px-3 py-1 text-xs font-medium text-muted-foreground backdrop-blur">
                 <span className="size-1.5 rounded-full bg-primary" />
                 A product of the Inverse Finance DAO
               </span>
-            </div>
+            </div> */}
 
-            <div className="mb-5 flex justify-center lg:justify-start">
+            {/* <div className="mb-5 flex justify-center lg:justify-start">
               <FirmLogo height={44} />
-            </div>
+            </div> */}
 
             <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
               Borrow <span className="text-primary">DOLA</span> at a{" "}

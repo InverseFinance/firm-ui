@@ -8,7 +8,12 @@ const nextConfig: NextConfig = {
   // headers, so the browser can't call them cross-origin. Proxy everything
   // through the Next server instead — the upstream stays the Inverse API.
   async rewrites() {
-    return [{ source: "/api/inverse/:path*", destination: `${INVERSE_API}/:path*` }];
+    return [
+      { source: "/api/inverse/:path*", destination: `${INVERSE_API}/:path*` },
+      // Aave v3 GraphQL (used by the landing rate-race chart for historical
+      // variable borrow APY) — proxied same-origin to avoid CORS on the POST.
+      { source: "/api/aave/:path*", destination: "https://api.v3.aave.com/:path*" },
+    ];
   },
   images: {
     remotePatterns: [
