@@ -112,7 +112,7 @@ export function RequestCollateralModal({
             ]);
             resolved = { symbol: s as string, decimals: Number(d) };
           } catch {
-            setError("Couldn't read that token contract — check the address.");
+            setError("Couldn't read that token contract, check the address.");
             setSubmitting(false);
             return;
           }
@@ -152,7 +152,7 @@ export function RequestCollateralModal({
         setError(result.message || "Request failed. Please try again.");
       }
     } catch {
-      setError("Network error — please try again.");
+      setError("Network error: please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -204,7 +204,7 @@ export function RequestCollateralModal({
                 <p className="text-xs text-destructive">
                   {trimmed.startsWith("0x")
                     ? "That doesn't look like a valid address."
-                    : "Symbols must be letters/numbers only — or paste the token address."}
+                    : "Symbols must be letters/numbers only, or paste the token address."}
                 </p>
               )}
               {isAddr && meta.isFetching && (
@@ -213,7 +213,7 @@ export function RequestCollateralModal({
                 </p>
               )}
               {isAddr && meta.isError && (
-                <p className="text-xs text-destructive">Couldn&apos;t read this token contract — check the address.</p>
+                <p className="text-xs text-destructive">Couldn&apos;t read this token contract, check the address.</p>
               )}
               {isAddr && meta.data && (
                 <p className="text-xs text-muted-foreground">

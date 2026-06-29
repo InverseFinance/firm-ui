@@ -178,7 +178,7 @@ const SECTIONS: FaqSection[] = [
         icon: HandCoins,
         body: (
           <P>
-            No — DBRs should stay in your wallet to pay the fee when you have a loan. Your DBR
+            No, DBRs should stay in your wallet to pay the fee when you have a loan. Your DBR
             wallet balance will decrease only if you have a DOLA loan in FiRM.
           </P>
         ),

@@ -361,7 +361,7 @@ function MyPositions() {
                 <div className="min-w-0">
                   <span className="truncate font-medium">{p.market.name}</span>
                   <div className="truncate text-xs text-muted-foreground">
-                    {p.market.isPhasingOut ? "Phasing out — consider exiting" : p.market.badgeInfo}
+                    {p.market.isPhasingOut ? "Phasing out: consider exiting" : p.market.badgeInfo}
                   </div>
                 </div>
               </div>

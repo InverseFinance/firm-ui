@@ -65,7 +65,7 @@ export function RewardsCard({ market, escrow }: { market: FirmMarket; escrow: Ad
           <Skeleton className="h-16 w-full" />
         ) : !hasClaimable ? (
           <p className="text-sm text-muted-foreground">
-            No claimable rewards at the moment — they&apos;ll show here once worth at least $0.1.
+            No claimable rewards at the moment, they&apos;ll show here once worth at least $0.1.
           </p>
         ) : (
           <>

@@ -173,7 +173,7 @@ function DbrAutoBuySection({
 
       {!enabled && !hasDbr && (
         <p className="text-xs text-muted-foreground">
-          You currently hold no DBR — without it, your loan accrues a DBR deficit that can be
+          You currently hold no DBR, without it, your loan accrues a DBR deficit that can be
           force-replenished at a premium.
         </p>
       )}
@@ -386,7 +386,7 @@ export function BorrowForm({
     }
     if ((isDebtBorrow(mode) && debtNum > 0) || (leverageUpActive && levDola > 0)) {
       if (market.borrowPaused) return "Borrowing is paused for this market.";
-      if (market.isPhasingOut) return "This market is phasing out — borrowing is disabled.";
+      if (market.isPhasingOut) return "This market is phasing out: borrowing is disabled.";
       if (effectiveBorrowNum + dbrCostNum > market.leftToBorrow)
         return `Only ${shortenNumber(market.leftToBorrow, 2)} DOLA available to borrow right now${
           dbrCostNum > 0 ? " (incl. the auto-bought DBR cost)" : ""
@@ -670,7 +670,7 @@ export function BorrowForm({
         <Msg tone="error">
           This {isSafeConnector ? "Safe" : isMultisig ? "multisig" : "smart-contract"} wallet isn&apos;t
           whitelisted to borrow on FiRM, so borrowing is disabled. Borrowing from contracts requires governance
-          whitelisting — request it on the{" "}
+          whitelisting, request it on the{" "}
           <a href="https://forum.inverse.finance" target="_blank" rel="noreferrer" className="font-medium underline">
             forum
           </a>

@@ -33,7 +33,7 @@ export function ExtendLoanCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
-          Buy DBR to cover your {shortenNumber(debt, 2)} DOLA debt for a chosen duration — the cost is borrowed
+          Buy DBR to cover your {shortenNumber(debt, 2)} DOLA debt for a chosen duration, the cost is borrowed
           and added to your debt, all in one transaction.
         </p>
         <Button className="w-full" onClick={() => setOpen(true)}>

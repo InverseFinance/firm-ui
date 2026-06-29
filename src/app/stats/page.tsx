@@ -507,7 +507,7 @@ export default function StatsPage() {
 
       {tab !== "markets" && tab !== "fees" && (
         <p className="mt-3 text-xs text-muted-foreground">
-          Showing up to {MAX_ROWS} rows — sort by clicking a column header, or filter to narrow down.
+          Showing up to {MAX_ROWS} rows, sort by clicking a column header, or filter to narrow down.
         </p>
       )}
     </div>

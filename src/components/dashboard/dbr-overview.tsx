@@ -9,7 +9,7 @@ import { formatDollar, formatDate, formatRelativeDays, shortenNumber } from "@/l
 
 function runwayTone(days: number): { bar: string; text: string; label: string } {
   if (!isFinite(days)) return { bar: "bg-muted-foreground/40", text: "text-muted-foreground", label: "No active burn" };
-  if (days <= 0) return { bar: "bg-destructive", text: "text-destructive", label: "Depleted — in deficit" };
+  if (days <= 0) return { bar: "bg-destructive", text: "text-destructive", label: "Depleted, in deficit" };
   if (days < 30) return { bar: "bg-destructive", text: "text-destructive", label: "Critical" };
   if (days < 90) return { bar: "bg-amber-500", text: "text-amber-500", label: "Low" };
   if (days < 180) return { bar: "bg-yellow-500", text: "text-yellow-500", label: "Moderate" };
@@ -76,7 +76,7 @@ export function DbrOverview() {
         <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <span>
-            Your DBR balance is negative. Borrowing has overdrawn your rights — anyone can force-replenish
+            Your DBR balance is negative. Borrowing has overdrawn your rights, anyone can force-replenish
             your DBR at a premium, raising your debt. Buy DBR now to clear the deficit.
           </span>
         </div>

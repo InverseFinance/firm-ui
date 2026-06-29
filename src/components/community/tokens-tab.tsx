@@ -61,14 +61,14 @@ function InvCard() {
         <li className="flex items-start gap-2.5">
           <Vote className="mt-0.5 size-4 shrink-0 text-primary" />
           <span>
-            <span className="font-medium text-foreground">Governance &amp; voting</span> — vote on onchain proposals
+            <span className="font-medium text-foreground">Governance &amp; voting</span>, vote on onchain proposals
             and weigh in on token-gated polls in this Community portal.
           </span>
         </li>
         <li className="flex items-start gap-2.5">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
           <span>
-            <span className="font-medium text-foreground">Borrow against it</span> — INV can be used as collateral
+            <span className="font-medium text-foreground">Borrow against it</span>, INV can be used as collateral
             with a 65% collateral factor our the sister project{" "}
             <a href={MONOLITH_URL} target="_blank" rel="noreferrer" className="text-primary hover:underline">
               Monolith protocol

@@ -9,7 +9,7 @@ const POINTS = [
   {
     icon: Coins,
     title: "1 DBR = 1 DOLA borrowed for 1 year",
-    body: "DOLA Borrowing Rights are pre-paid interest. Holding one DBR lets you borrow one DOLA for a year at a fixed cost — no variable-rate surprises.",
+    body: "DOLA Borrowing Rights are pre-paid interest. Holding one DBR lets you borrow one DOLA for a year at a fixed cost, no variable-rate surprises.",
   },
   {
     icon: Flame,
@@ -28,7 +28,7 @@ const POINTS = [
   },
 ];
 
-/** Educational primer on DBR and its relationship to loans — for newcomers. */
+/** Educational primer on DBR and its relationship to loans, for newcomers. */
 export function DbrExplainer() {
   const dbr = useDbrPrice();
   const fixedRate = (dbr?.priceUsd ?? 0) * 100;
@@ -59,7 +59,7 @@ export function DbrExplainer() {
       {fixedRate > 0 && (
         <div className="rounded-lg bg-primary/5 px-4 py-3 text-sm text-muted-foreground">
           At today&apos;s DBR price, borrowing costs roughly{" "}
-          <span className="font-semibold text-primary">{formatPercent(fixedRate)}</span> per year — fixed for as
+          <span className="font-semibold text-primary">{formatPercent(fixedRate)}</span> per year, fixed for as
           long as your DBR lasts.
         </div>
       )}

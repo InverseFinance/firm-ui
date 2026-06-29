@@ -172,7 +172,7 @@ export function FeesRevenues() {
       </ChartCard>
 
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Borrowers consume (burn) DBR at a rate equal to their outstanding DOLA debt — one DBR per
+        Borrowers consume (burn) DBR at a rate equal to their outstanding DOLA debt, one DBR per
         DOLA per year. New DBR is issued via streaming to INV stakers on FiRM, DSA (sDOLA), the
         classic DBR auction, jrDOLA and INV buybacks. There is no max supply.{" "}
         <a

@@ -67,7 +67,7 @@ export function GovCard({ market, escrow }: { market: FirmMarket; escrow: Addres
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Governance tokens deposited on FiRM keep their voting power — your escrow holds them and
+          Governance tokens deposited on FiRM keep their voting power, your escrow holds them and
           can delegate.
         </p>
 

@@ -240,7 +240,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                   </p>
                 )}
                 <p>
-                  INV stakers on FiRM are streamed DBR continuously — claimable below. DBR lets you
+                  INV stakers on FiRM are streamed DBR continuously, claimable below. DBR lets you
                   borrow DOLA for free or can be sold.
                 </p>
               </CardContent>

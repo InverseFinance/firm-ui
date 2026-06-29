@@ -204,7 +204,7 @@ export function NewsBanner() {
               <PopStat label="TVL" value={topTvl ? formatDollar(topTvl, 2, true) : "—"} />
             </div>
             <p className="text-xs text-muted-foreground">
-              The highest net APY on a stable FiRM market right now — loop {topMarket.name} at max leverage to
+              The highest net APY on a stable FiRM market right now, loop {topMarket.name} at max leverage to
               capture it.
             </p>
             <Button className="w-full" onClick={() => router.push(`/markets/${encodeURIComponent(topMarket.name)}`)}>

@@ -73,7 +73,7 @@ export function ExtendLoanModal({
             Extend your loan
           </DialogTitle>
           <DialogDescription>
-            Buy DBR to cover your {shortenNumber(debt, 2)} DOLA debt for the chosen duration — the cost is
+            Buy DBR to cover your {shortenNumber(debt, 2)} DOLA debt for the chosen duration, the cost is
             borrowed and added to your debt, all in one transaction.
           </DialogDescription>
         </DialogHeader>
@@ -146,7 +146,7 @@ export function ExtendLoanModal({
             ) : quoting ? (
               "Estimating…"
             ) : (
-              "Confirm — extend loan"
+              "Confirm: extend loan"
             )}
           </Button>
         </div>

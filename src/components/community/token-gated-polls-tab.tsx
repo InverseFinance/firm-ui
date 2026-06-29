@@ -218,7 +218,7 @@ export function TokenGatedPollsTab() {
         } catch {}
         if (!opts?.silent) {
           setPolls(null);
-          setError((obj.message as string) || "Verification failed — only INV holders can view the polls.");
+          setError((obj.message as string) || "Verification failed: only INV holders can view the polls.");
         }
         setStatus("idle");
         return;
@@ -347,7 +347,7 @@ export function TokenGatedPollsTab() {
             {q ? (
               <>No polls match “{search}”.</>
             ) : (
-              "No open polls right now — use “Show closed” to see past polls."
+              "No open polls right now, use “Show closed” to see past polls."
             )}
           </div>
         ) : (

@@ -195,7 +195,7 @@ export function BuyInvModal({
             Buy INV
           </DialogTitle>
           <DialogDescription>
-            Acquire INV with any token via Enso routing — it lands directly in your wallet.
+            Acquire INV with any token via Enso routing, it lands directly in your wallet.
           </DialogDescription>
         </DialogHeader>
 
