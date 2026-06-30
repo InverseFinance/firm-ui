@@ -48,7 +48,7 @@ export function FixedVsVariable() {
         <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Stop sweating variable rates</h2>
         <p className="mt-3 text-muted-foreground">
           Real history: Aave&apos;s variable USDC borrow APY versus the rate you&apos;d have locked by holding
-          DBR. Variable rates spike when you least expect it, DBR keeps yours fixed.
+          DBR. Variable rates can spike at any time, DBR keeps your rate fixed.
         </p>
       </div>
 

@@ -37,13 +37,13 @@ export const metadata: Metadata = {
 const FEATURES = [
   {
     icon: Percent,
-    title: "Fixed borrow rate",
-    body: "Hold DBR (DOLA Borrowing Right) to lock your rate for as long as you like, no variable-rate surprises, ever.",
+    title: "Fixed borrow rate without interests",
+    body: "Hold DBR (DOLA Borrowing Right) to lock your rate for as long as you like, no variable-rate surprises and no interests that keeps increasing your debt.",
   },
   {
     icon: Boxes,
-    title: "Isolated markets",
-    body: "Every position lives in its own personal collateral escrow. Risk is contained per market and never spreads.",
+    title: "Isolated markets & positions",
+    body: "Every position lives in its own personal collateral escrow and collaterals are never lent out.",
   },
   {
     icon: TrendingUp,
@@ -53,12 +53,12 @@ const FEATURES = [
   {
     icon: ShieldCheck,
     title: "Safety-first & audited",
-    body: "Pessimistic price oracles, daily borrow limits and multiple independent audits keep the protocol resilient.",
+    body: "Flash-loan attack protection, pessimistic price oracles, daily borrow limits and multiple independent audits keep the protocol resilient.",
   },
   {
     icon: PiggyBank,
-    title: "Earn with sDOLA",
-    body: "Put DOLA to work in sDOLA for real yield streamed from protocol revenue, no emissions games.",
+    title: "Keep Rewards, Points and more",
+    body: "When using FiRM the borrower keeps any reward, yield, point and even governance rights if any of the collateral thanks to the Personal Escrow.",
   },
   {
     icon: Users,
@@ -223,7 +223,7 @@ export default function LandingPage() {
       {/* ───────────────────────── Features ───────────────────────── */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20">
         <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Built for serious borrowers</h2>
+          <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Built for smart borrowers and loopers</h2>
           <p className="mt-3 text-muted-foreground">
             Everything you need to borrow predictably and stay in control of your position.
           </p>

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
-import { useFirmTvl } from "@/hooks/use-firm-stats";
+import { useFirmTvl, useDolaCirculatingSupply } from "@/hooks/use-firm-stats";
 import { Skeleton } from "@/components/ui/skeleton";
 import { shortenNumber } from "@/lib/format";
 
@@ -23,12 +23,10 @@ export function LandingStats() {
   const { markets, isLoading } = useMarkets();
   const dbr = useDbrPrice();
   const { totalTvl, isLoading: tvlLoading } = useFirmTvl();
+  const { circulatingSupply, isLoading: supplyLoading } = useDolaCirculatingSupply();
 
-  const { totalBorrowed, marketCount } = useMemo(
-    () => ({
-      totalBorrowed: markets.reduce((s, m) => s + (m.totalDebt || 0), 0),
-      marketCount: markets.length,
-    }),
+  const totalBorrowed = useMemo(
+    () => markets.reduce((s, m) => s + (m.totalDebt || 0), 0),
     [markets],
   );
 
@@ -37,7 +35,11 @@ export function LandingStats() {
       <StatItem label="Fixed borrow rate" value={dbr ? `${(dbr.priceDola * 100).toFixed(2)}%` : "—"} loading={!dbr} />
       <StatItem label="Total value locked" value={shortenNumber(totalTvl, 2, true)} loading={tvlLoading} />
       <StatItem label="DOLA borrowed" value={shortenNumber(totalBorrowed, 2, true)} loading={isLoading} />
-      <StatItem label="Markets" value={marketCount ? String(marketCount) : "—"} loading={isLoading} />
+      <StatItem
+        label="Battle-tested & lindy"
+        value={"+3 years"}
+        loading={supplyLoading}
+      />
     </div>
   );
 }
