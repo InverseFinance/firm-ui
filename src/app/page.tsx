@@ -38,7 +38,7 @@ const FEATURES = [
   {
     icon: Percent,
     title: "Fixed borrow rate",
-    body: "Hold DBR (DOLA Borrowing Right) to lock your rate for as long as you like — no variable-rate surprises, ever.",
+    body: "Hold DBR (DOLA Borrowing Right) to lock your rate for as long as you like, no variable-rate surprises, ever.",
   },
   {
     icon: Boxes,
@@ -58,7 +58,7 @@ const FEATURES = [
   {
     icon: PiggyBank,
     title: "Earn with sDOLA",
-    body: "Put DOLA to work in sDOLA for real yield streamed from protocol revenue — no emissions games.",
+    body: "Put DOLA to work in sDOLA for real yield streamed from protocol revenue, no emissions games.",
   },
   {
     icon: Users,
@@ -71,7 +71,7 @@ const STEPS = [
   {
     icon: Coins,
     title: "Deposit collateral",
-    body: "Supply ETH, LSTs, LP tokens and more into an isolated market — your collateral stays in your own escrow.",
+    body: "Supply ETH, LSTs, LP tokens and more into an isolated market, your collateral stays in your own escrow.",
   },
   {
     icon: Gauge,
@@ -90,7 +90,7 @@ const TOKENS = [
     src: "/tokens/dola.png",
     name: "DOLA",
     tag: "The stablecoin you borrow",
-    body: "A decentralized, debt-backed stablecoin that stays close to $1 — the asset you mint when you borrow on FiRM.",
+    body: "A decentralized, debt-backed stablecoin that stays close to $1, the asset you mint when you borrow on FiRM.",
   },
   {
     src: "/tokens/dbr.png",

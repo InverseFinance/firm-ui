@@ -22,19 +22,18 @@ const fmt = (ms: number) =>
 const PRESETS = [
   { days: 30, label: "1M" },
   { days: 90, label: "3M" },
-  { days: 180, label: "6M" },
-  { days: 365, label: "1Y" },
 ];
 
 export function FixedVsVariable() {
   const now = startOfUtcDay(Date.now());
-  // default reference start: 180 days ago
-  const [startMs, setStartMs] = useState(() => now - 180 * DAY);
+  // default reference start: 90 days ago (last 3 months)
+  const [startMs, setStartMs] = useState(() => now - 90 * DAY);
 
   const { data, minMs, isLoading, isError } = useRateHistory(startMs);
 
-  // calendar bounds: from the earliest data we have, up to a week ago (need a span)
-  const minStart = minMs ?? now - 365 * DAY;
+  // calendar bounds: at most 3 months back (matching the 1M/3M options), up to a
+  // week ago — clamped to the earliest data we actually have
+  const minStart = Math.max(minMs ?? now - 90 * DAY, now - 90 * DAY);
   const maxStart = now - 7 * DAY;
   const activeDays = Math.round((now - startMs) / DAY);
 
@@ -49,7 +48,7 @@ export function FixedVsVariable() {
         <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Stop sweating variable rates</h2>
         <p className="mt-3 text-muted-foreground">
           Real history: Aave&apos;s variable USDC borrow APY versus the rate you&apos;d have locked by holding
-          DBR. Variable rates spike when you least expect it — DBR keeps yours fixed.
+          DBR. Variable rates spike when you least expect it, DBR keeps yours fixed.
         </p>
       </div>
 
@@ -107,7 +106,7 @@ export function FixedVsVariable() {
             </div>
           ) : data.length < 2 ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-              No rate data for this range — try an earlier start date.
+              No rate data for this range: try an earlier start date.
             </div>
           ) : (
             <RateRaceScene data={data} />
@@ -118,11 +117,11 @@ export function FixedVsVariable() {
       <div className="mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm">
         <span className="inline-flex items-center gap-2">
           <span className="h-1 w-7 rounded-full bg-[#10b981]" />
-          Fixed rate with DBR <span aria-hidden>😎</span>
+          FiRM fixed-rate
         </span>
         <span className="inline-flex items-center gap-2">
           <span className="h-1 w-7 rounded-full bg-[#f59e0b]" />
-          Aave variable rate <span aria-hidden>😎 → 😟 → 😨 → 💀</span>
+          Aave variable-rate
         </span>
         {range && <span className="text-xs text-muted-foreground tabular-nums">{range}</span>}
       </div>

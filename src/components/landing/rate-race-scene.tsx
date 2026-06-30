@@ -9,8 +9,6 @@ const PAUSE_SECS = 1.8; // hold on the finished chart before replaying
 const COL_FIXED = "#10b981";
 const COL_VARIABLE = "#f59e0b"; // the variable line is always orange
 const COL_GRID = "rgba(120, 160, 140, 0.12)";
-// emoji escalates on the label as the variable rate runs above the locked fixed rate
-const EMOJI = ["😎", "😟", "😨", "💀"];
 
 // padding (CSS px) — right gap leaves room for the leading-edge labels
 const PAD_L = 18;
@@ -20,13 +18,13 @@ const PAD_B = 22;
 
 const LINE_W = 2.25; // thin lines
 
-// how far the variable rate sits above the fixed rate, as a percentage of fixed
-function severity(abovePct: number): number {
-  if (abovePct >= 75) return 3;
-  if (abovePct >= 50) return 2;
-  if (abovePct >= 25) return 1;
-  return 0;
-}
+// spike markers: a permanent icon above any peak where the variable rate runs at
+// least SPIKE_PCT above the (locked) fixed rate — 😨 ≥20%, 😱 ≥50%, 💀 ≥100%.
+// If nothing clears SPIKE_PCT, fall back to the top 3 peaks above FALLBACK_PCT (😟).
+const SPIKE_PCT = 20;
+const FALLBACK_PCT = 10;
+const spikeEmoji = (abovePct: number) =>
+  abovePct >= 100 ? "💀" : abovePct >= 50 ? "😱" : "😨";
 
 const fmtDate = (t: number) =>
   new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -60,6 +58,48 @@ export default function RateRaceScene({ data }: { data: RateSample[] }) {
     const pad = hi > lo ? (hi - lo) * 0.18 : 1;
     const loVal = lo - pad;
     const hiVal = hi + pad;
+
+    // permanent spike markers: one per contiguous run where the variable rate is
+    // ≥ threshold above the fixed rate, anchored at the run's peak
+    type Marker = { i: number; value: number; emoji: string };
+    const peakRegions = (thresholdPct: number): { i: number; value: number }[] => {
+      const out: { i: number; value: number }[] = [];
+      let peakI = -1;
+      let peakV = -Infinity;
+      const close = () => {
+        if (peakI >= 0) {
+          out.push({ i: peakI, value: peakV });
+          peakI = -1;
+          peakV = -Infinity;
+        }
+      };
+      for (let i = 0; i < N; i++) {
+        const above = (varSeries[i] / fixedRate - 1) * 100;
+        if (above >= thresholdPct) {
+          if (varSeries[i] > peakV) {
+            peakV = varSeries[i];
+            peakI = i;
+          }
+        } else {
+          close();
+        }
+      }
+      close();
+      return out;
+    };
+
+    // keep at most the 5 biggest peaks so the chart never gets crowded
+    let markers: Marker[] = peakRegions(SPIKE_PCT)
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 5)
+      .map((r) => ({ ...r, emoji: spikeEmoji((r.value / fixedRate - 1) * 100) }));
+    if (markers.length === 0) {
+      // nothing cleared SPIKE_PCT — surface the top 3 milder peaks (≥ FALLBACK_PCT) with 😟
+      markers = peakRegions(FALLBACK_PCT)
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 3)
+        .map((r) => ({ ...r, emoji: "😟" }));
+    }
 
     const canvas = document.createElement("canvas");
     canvas.style.cssText = "position:absolute;inset:0;display:block;width:100%;height:100%";
@@ -156,18 +196,32 @@ export default function RateRaceScene({ data }: { data: RateSample[] }) {
         for (let i = 1; i <= upto; i++) ctx.lineTo(xAt(i), yAt(varSeries[i]));
       });
 
+      // permanent spike markers, drawn once the reveal head has passed them
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.font = "600 12px ui-sans-serif, system-ui, -apple-system, sans-serif";
+      for (const m of markers) {
+        if (m.i > upto) continue;
+        const mx = xAt(m.i);
+        const my = yAt(m.value);
+        ctx.fillStyle = COL_VARIABLE;
+        ctx.shadowColor = "rgba(0,0,0,0.6)";
+        ctx.shadowBlur = 4;
+        ctx.fillText(`${m.emoji} ${m.value.toFixed(2)}%`, mx, my - 12);
+        ctx.shadowBlur = 0;
+      }
+
       const v = varSeries[upto];
       const vy = yAt(v);
       dot(headX, fy, COL_FIXED);
       dot(headX, vy, COL_VARIABLE);
 
-      const sev = severity((v / fixedRate - 1) * 100);
       const flip = headX > width - PAD_R - 4;
 
       positionLabel(fixedLabelRef.current, headX, fy, flip);
       positionLabel(varLabelRef.current, headX, vy, flip);
-      if (fixedLabelRef.current) fixedLabelRef.current.textContent = `😎 ${fixedRate.toFixed(2)}%`;
-      if (varLabelRef.current) varLabelRef.current.textContent = `${EMOJI[sev]} ${v.toFixed(2)}%`;
+      if (fixedLabelRef.current) fixedLabelRef.current.textContent = `FiRM: ${fixedRate.toFixed(2)}%`;
+      if (varLabelRef.current) varLabelRef.current.textContent = `Aave: ${v.toFixed(2)}%`;
       if (dateLabelRef.current) {
         dateLabelRef.current.style.left = `${headX}px`;
         dateLabelRef.current.style.top = `${PAD_T - 16}px`;
@@ -178,6 +232,7 @@ export default function RateRaceScene({ data }: { data: RateSample[] }) {
     let raf = 0;
     let running = true;
     let start = 0;
+    let lastHead = N - 1; // last drawn reveal head, so resize can repaint it
     const tick = (now: number) => {
       if (!running) return;
       raf = requestAnimationFrame(tick);
@@ -189,18 +244,19 @@ export default function RateRaceScene({ data }: { data: RateSample[] }) {
       const cycle = REVEAL_SECS + PAUSE_SECS;
       const phase = t % cycle;
       const p = phase <= REVEAL_SECS ? easeInOut(phase / REVEAL_SECS) : 1;
-      drawUpTo(1 + p * (N - 1));
+      lastHead = 1 + p * (N - 1);
+      drawUpTo(lastHead);
     };
 
-    if (reduce) {
-      drawUpTo(N - 1); // static full chart
-    } else {
-      raf = requestAnimationFrame(tick);
-    }
+    // paint a static full chart immediately so there's always content, even if
+    // rAF is throttled (background tab) or the data arrives before first frame;
+    // a visible tab's reveal animation takes over on the next frame
+    if (width >= 2) drawUpTo(lastHead);
+    if (!reduce) raf = requestAnimationFrame(tick);
 
     const ro = new ResizeObserver(() => {
       resize();
-      if (reduce) drawUpTo(N - 1);
+      if (width >= 2) drawUpTo(lastHead); // repaint after a size change
     });
     ro.observe(wrap);
 
@@ -235,13 +291,13 @@ export default function RateRaceScene({ data }: { data: RateSample[] }) {
         ref={fixedLabelRef}
         className="pointer-events-none absolute z-10 whitespace-nowrap rounded-full border border-[#10b981]/40 bg-background/80 px-2.5 py-1 text-sm font-medium tabular-nums shadow-sm backdrop-blur"
       >
-        😎
+        FiRM
       </div>
       <div
         ref={varLabelRef}
         className="pointer-events-none absolute z-10 whitespace-nowrap rounded-full border border-[#f59e0b]/40 bg-background/80 px-2.5 py-1 text-sm font-medium tabular-nums shadow-sm backdrop-blur"
       >
-        😎
+        Aave
       </div>
     </div>
   );
