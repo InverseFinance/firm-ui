@@ -7,10 +7,11 @@ import {
   Coins,
   Gauge,
   Percent,
-  PiggyBank,
   ShieldCheck,
-  TrendingUp,
+  Sparkles,
+  Lock,
   Users,
+  HandCoins,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FirmLogo } from "@/components/brand/firm-logo";
@@ -41,14 +42,14 @@ const FEATURES = [
     body: "Hold DBR (DOLA Borrowing Right) to lock your rate for as long as you like, no variable-rate surprises and no interests that keeps increasing your debt.",
   },
   {
-    icon: Boxes,
-    title: "Isolated markets & positions",
-    body: "Every position lives in its own personal collateral escrow and collaterals are never lent out.",
-  },
-  {
-    icon: TrendingUp,
+    icon: Gauge,
     title: "One-click leverage",
     body: "Loop yield-bearing collateral up to ~10× in a single transaction to amplify your strategy.",
+  },
+  {
+    icon: Sparkles,
+    title: "Keep Rewards, Points and more",
+    body: "When using FiRM the borrower keeps any reward, yield, point and even governance rights if any of the collateral thanks to the Personal Escrow.",
   },
   {
     icon: ShieldCheck,
@@ -56,9 +57,9 @@ const FEATURES = [
     body: "Flash-loan attack protection, pessimistic price oracles, daily borrow limits and multiple independent audits keep the protocol resilient.",
   },
   {
-    icon: PiggyBank,
-    title: "Keep Rewards, Points and more",
-    body: "When using FiRM the borrower keeps any reward, yield, point and even governance rights if any of the collateral thanks to the Personal Escrow.",
+    icon: Boxes,
+    title: "Isolated markets & positions",
+    body: "Every position lives in its own personal collateral escrow and collaterals are never lent out.",
   },
   {
     icon: Users,
@@ -74,12 +75,12 @@ const STEPS = [
     body: "Supply ETH, LSTs, LP tokens and more into an isolated market, your collateral stays in your own escrow.",
   },
   {
-    icon: Gauge,
+    icon: Lock,
     title: "Hold DBR to fix your rate",
     body: "DBR is your fixed-rate fuel: one DBR lets you borrow one DOLA for one year. Top up to extend your loan.",
   },
   {
-    icon: ArrowRight,
+    icon: HandCoins,
     title: "Borrow DOLA",
     body: "Mint the DOLA stablecoin against your collateral and repay on your own terms, any time.",
   },
