@@ -17,9 +17,45 @@ const jetbrainsMono = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["
 const sora = Sora({ variable: "--font-sora", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "FiRM — Fixed-Rate Markets by Inverse Finance",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://firm.inverse.finance"),
+  title: {
+    default: "FiRM — Fixed-Rate DeFi Borrowing by Inverse Finance",
+    template: "%s | FiRM",
+  },
   description:
-    "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first lending on FiRM.",
+    "Borrow the DOLA stablecoin at a fixed rate against your favorite collateral. FiRM is an isolated, safety-first DeFi lending protocol by Inverse Finance — hold DBR to lock your rate, loop for leverage, and earn with sDOLA.",
+  applicationName: "FiRM",
+  keywords: [
+    "FiRM",
+    "Inverse Finance",
+    "fixed rate borrowing",
+    "DeFi lending",
+    "DOLA stablecoin",
+    "DBR",
+    "DOLA Borrowing Right",
+    "crypto loans",
+    "borrow against ETH",
+    "leverage looping",
+    "sDOLA",
+    "INV",
+    "isolated lending markets",
+  ],
+  authors: [{ name: "Inverse Finance" }],
+  category: "finance",
+  openGraph: {
+    type: "website",
+    siteName: "FiRM by Inverse Finance",
+    title: "FiRM — Fixed-Rate DeFi Borrowing",
+    description:
+      "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first lending by Inverse Finance.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@InverseFinance",
+    title: "FiRM — Fixed-Rate DeFi Borrowing",
+    description:
+      "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first lending by Inverse Finance.",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

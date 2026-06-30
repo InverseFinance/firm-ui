@@ -70,7 +70,7 @@ export function MarketView({ marketName }: { marketName: string }) {
           We couldn&apos;t find a market called &ldquo;{marketName}&rdquo;.
         </p>
         <Button asChild className="mt-6">
-          <Link href="/">Back to markets</Link>
+          <Link href="/markets">Back to markets</Link>
         </Button>
       </div>
     );
@@ -97,7 +97,7 @@ export function MarketView({ marketName }: { marketName: string }) {
       />
 
       <Link
-        href="/"
+        href="/markets"
         className="relative mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeft className="size-4" /> All markets
