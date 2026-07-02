@@ -63,7 +63,7 @@ function HeaderCell({ children, className }: { children: React.ReactNode; classN
   );
 }
 
-type MarketSortKey = "market" | "cf" | "tvl" | "debt" | "available" | "yield";
+type MarketSortKey = "market" | "cf" | "tvl" | "debt" | "available" | "underlyingApy" | "yield";
 
 function SortHeader({
   label,
@@ -138,6 +138,21 @@ function WalletBalancePill({ market, balance }: { market: FirmMarket; balance: n
   );
 }
 
+// Desktop column template. Leverage views drop the C.F column entirely; the
+// others place a narrow C.F column just left of the Underlying APY column.
+const marketGrid = (lev: boolean) =>
+  lev
+    ? "md:grid-cols-[2fr_1fr_1fr_1fr_1.1fr_1.2fr_auto]"
+    : "md:grid-cols-[2fr_1fr_1fr_1fr_0.7fr_1.2fr_auto]";
+
+/** Underlying APY as a single value or a low–high range (supplyApyLow–supplyApy). */
+function underlyingApyText(market: FirmMarket): string {
+  const apy = market.supplyApy + (market.extraApy || 0);
+  const apyLow = market.supplyApyLow > 0 ? market.supplyApyLow + (market.extraApy || 0) : 0;
+  if (apy <= 0) return "—";
+  return apyLow > 0 && apyLow < apy ? `${formatPercent(apyLow)} - ${formatPercent(apy)}` : formatPercent(apy);
+}
+
 function MarketRow({
   market,
   tvl,
@@ -152,13 +167,18 @@ function MarketRow({
   dbrPriceUsd: number;
 }) {
   const apy = market.supplyApy + (market.extraApy || 0);
+  const apyText = underlyingApyText(market);
+  const hasPoints = !!(market.points && market.points > 0);
   const maxLev = theoreticalMaxLeverage(market.collateralFactor);
   const netApy = calculateNetApy(apy, market.collateralFactor, dbrPriceUsd);
   const hasLiquidity = market.leftToBorrow >= 1;
   return (
     <Link
       href={`/markets/${market.name}`}
-      className="group relative grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_24px_-14px_var(--color-primary)] md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]"
+      className={cn(
+        "group relative grid grid-cols-2 items-center gap-2 rounded-xl border border-border/60 bg-card px-4 py-3.5 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_24px_-14px_var(--color-primary)]",
+        marketGrid(isLeverageView),
+      )}
     >
       <WalletBalancePill market={market} balance={walletBalance} />
       <div className="flex items-center gap-3">
@@ -184,20 +204,22 @@ function MarketRow({
         </div>
       </div>
 
-      <div className="text-right md:text-left">
-        <HeaderCell className="md:hidden">{isLeverageView ? "Net-Yield" : "CF"}</HeaderCell>
-        {isLeverageView ? (
-          <span
-            className={cn(
-              "tabular-nums font-medium md:hidden",
-              netApy > 0 ? "text-success" : "text-foreground",
-            )}
-          >
-            {!hasLiquidity ? "—" : netApy > 0 ? formatPercent(netApy) : `Long up to x${maxLev.toFixed(1)}`}
-          </span>
-        ) : null}
-        <span className={cn("tabular-nums font-medium", isLeverageView && "hidden md:inline")}>
-          {formatPercent(market.collateralFactor * 100, 0)}
+      {/* mobile-only summary cell (right column) */}
+      <div className="text-right md:hidden">
+        <HeaderCell>{isLeverageView ? "Net-Yield" : "Underlying APY"}</HeaderCell>
+        <span
+          className={cn(
+            "tabular-nums font-medium",
+            (isLeverageView ? netApy > 0 : apy > 0) ? "text-success" : "text-foreground",
+          )}
+        >
+          {isLeverageView
+            ? !hasLiquidity
+              ? "—"
+              : netApy > 0
+                ? formatPercent(netApy)
+                : `Long up to x${maxLev.toFixed(1)}`
+            : apyText}
         </span>
       </div>
 
@@ -213,9 +235,34 @@ function MarketRow({
         <span className="tabular-nums">{shortenNumber(market.leftToBorrow, 2)} DOLA</span>
       </div>
 
-      <div className="hidden flex-col items-start text-left md:flex">
-        {isLeverageView ? (
-          hasLiquidity ? (
+      {/* C.F — dropped in the leverage views */}
+      {!isLeverageView && (
+        <div className="hidden text-left md:block">
+          <span className="tabular-nums font-medium">{formatPercent(market.collateralFactor * 100, 0)}</span>
+        </div>
+      )}
+
+      {/* Underlying APY (both views) — value + points / reward-type second line */}
+      <div className="hidden flex-col items-start gap-0.5 text-left md:flex">
+        {apy > 0 ? (
+          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-success">
+            {apyText}
+          </span>
+        ) : (
+          <span className="tabular-nums text-muted-foreground">{apyText}</span>
+        )}
+        {/* Underlying APY shows the base (un-leveraged) points, or the reward-type label */}
+        {hasPoints ? (
+          <PointsBadge market={market} />
+        ) : market.rewardTypeLabel ? (
+          <span className="truncate text-xs text-muted-foreground">{market.rewardTypeLabel}</span>
+        ) : null}
+      </div>
+
+      {/* Net-Yield / Max Long — leverage views only, right of Underlying APY */}
+      {isLeverageView && (
+        <div className="hidden flex-col items-start gap-0.5 text-left md:flex">
+          {hasLiquidity ? (
             netApy > 0 ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-success">
                 {formatPercent(netApy)}
@@ -228,14 +275,11 @@ function MarketRow({
             )
           ) : (
             <span className="text-muted-foreground">—</span>
-          )
-        ) : (
-          <span className={cn("tabular-nums", apy > 0 ? "text-success" : "text-muted-foreground")}>
-            {apy > 0 ? formatPercent(apy) : "—"}
-          </span>
-        )}
-        <PointsBadge market={market} leverage={isLeverageView ? maxLev : undefined} />
-      </div>
+          )}
+          {/* leveraged points belong with the net yield */}
+          <PointsBadge market={market} leverage={maxLev} />
+        </div>
+      )}
 
       <ChevronRight className="hidden size-4 text-muted-foreground transition-all group-hover:translate-x-0.5 group-hover:text-primary md:block" />
     </Link>
@@ -440,6 +484,7 @@ export function MarketsExplorer() {
           case "tvl": return tvlOf(m);
           case "debt": return m.totalDebt;
           case "available": return m.leftToBorrow;
+          case "underlyingApy": return m.supplyApy + (m.extraApy || 0);
           case "yield": return isLeverageView ? netApyOf(m) : m.supplyApy + (m.extraApy || 0);
         }
       };
@@ -497,18 +542,16 @@ export function MarketsExplorer() {
           ))}
         </div>
 
-        <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 px-4 md:grid">
+        <div className={cn("hidden gap-2 px-4 md:grid", marketGrid(isLeverageView))}>
           <SortHeader label="Market" sortKey="market" sort={sort} onSort={onSort} className="-ml-4" />
-          <SortHeader label="Collateral Factor" sortKey="cf" sort={sort} onSort={onSort} />
           <SortHeader label="TVL" sortKey="tvl" sort={sort} onSort={onSort} />
           <SortHeader label="Total Borrowed" sortKey="debt" sort={sort} onSort={onSort} />
           <SortHeader label="Available" sortKey="available" sort={sort} onSort={onSort} />
-          <SortHeader
-            label={isLeverageView ? "Net-Yield / Max Long" : "Supply APY"}
-            sortKey="yield"
-            sort={sort}
-            onSort={onSort}
-          />
+          {!isLeverageView && <SortHeader label="C.F" sortKey="cf" sort={sort} onSort={onSort} />}
+          <SortHeader label="Underlying APY" sortKey="underlyingApy" sort={sort} onSort={onSort} />
+          {isLeverageView && (
+            <SortHeader label="Net-Yield / Max Long" sortKey="yield" sort={sort} onSort={onSort} />
+          )}
           <div />
         </div>
 
