@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpRight, ExternalLink, PiggyBank, ShieldCheck, Sparkles, Vote, Wallet } from "lucide-react";
+import { ArrowUpRight, ExternalLink, Layers, ShieldCheck, Sparkles, Vote, Wallet } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BuyInvModal } from "@/components/community/buy-inv-modal";
+import { JrDolaModal } from "@/components/community/jrdola-modal";
 import { useDolaStaking } from "@/hooks/use-dola-staking";
+import { useJdolaStaking } from "@/hooks/use-jdola";
 import { usePrices } from "@/hooks/use-rewards";
 import { formatDollar, formatPercent } from "@/lib/format";
 
@@ -15,6 +17,8 @@ const SDOLA_LOGO = "https://www.inverse.finance/assets/sDOLAx128.png";
 const MONOLITH_URL = "https://app.monolith.market/1/coin/0";
 const EARN_URL = "https://earn.inverse.finance";
 const STABLE_YIELDS_URL = "https://stableyields.info";
+const JRDOLA_DOCS_URL =
+  "https://docs.inverse.finance/inverse-finance/inverse-finance/products/tokens/dola/jrdola";
 
 function TokenLogo({ src, alt, size = 44 }: { src: string; alt: string; size?: number }) {
   return (
@@ -159,6 +163,67 @@ function SDolaCard() {
   );
 }
 
+function JrDolaCard() {
+  const [open, setOpen] = useState(false);
+  const { totalApy, tvlUsd, isLoading } = useJdolaStaking();
+
+  return (
+    <Card className="space-y-5 p-6">
+      <div className="flex items-start gap-4">
+        <TokenLogo src={SDOLA_LOGO} alt="jrDOLA" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-lg font-semibold">jrDOLA</h3>
+            <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-500">
+              Junior tranche
+            </span>
+          </div>
+          <p className="mt-0.5 text-sm text-muted-foreground">First-loss layer for DOLA</p>
+        </div>
+      </div>
+
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        jrDOLA is the junior tranche of the DOLA savings system. It earns a boosted yield, DBR auction revenue on
+        top of sDOLA&apos;s APY, in exchange for standing first in line to absorb any bad debt in governance-allowed markets.
+      </p>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-xl border border-border/70 bg-muted/30 p-4">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Sparkles className="size-3.5" /> APY
+          </div>
+          {isLoading ? (
+            <Skeleton className="mt-1 h-7 w-20" />
+          ) : (
+            <div className="mt-1 text-2xl font-semibold tabular-nums text-emerald-500">{formatPercent(totalApy)}</div>
+          )}
+        </div>
+        <div className="rounded-xl border border-border/70 bg-muted/30 p-4">
+          <div className="text-xs text-muted-foreground">TVL</div>
+          {isLoading ? (
+            <Skeleton className="mt-1 h-7 w-24" />
+          ) : (
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{formatDollar(tvlUsd, 2, true)}</div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button className="gap-1.5" onClick={() => setOpen(true)}>
+          <Layers className="size-4" /> Stake jrDOLA
+        </Button>
+        <Button variant="outline" className="gap-1.5" asChild>
+          <a href={JRDOLA_DOCS_URL} target="_blank" rel="noreferrer">
+            Learn more <ArrowUpRight className="size-4" />
+          </a>
+        </Button>
+      </div>
+
+      <JrDolaModal open={open} onOpenChange={setOpen} />
+    </Card>
+  );
+}
+
 export function TokensTab() {
   return (
     <div className="space-y-4">
@@ -168,6 +233,7 @@ export function TokensTab() {
       <div className="grid gap-4 md:grid-cols-2">
         <InvCard />
         <SDolaCard />
+        <JrDolaCard />
       </div>
     </div>
   );

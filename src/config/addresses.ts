@@ -16,6 +16,14 @@ export const ADDRESSES = {
   // DBR/DOLA Curve pool used for the DBR market price.
   dbrDolaCurvePool: "0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d",
   firmViewer: "0x545C963eB523199969cf0298395EeAdcE514b691",
+  // sDOLA (DOLA savings) — the asset held by jrDOLA.
+  sDola: "0xb45ad160634c528Cc3D2926d9807104FA3157305",
+  // Junior tranche (jrDOLA): the vault, its DOLA deposit helper, the withdrawal
+  // escrow, and the dynamic withdraw-delay model.
+  jdola: "0x6f80a22a57C7F0257094eA8D426AF3F747defbC7",
+  jdolaHelper: "0xcb1cf17F0e579e520458A3a3aa72ECA65eB8560C",
+  juniorEscrow: "0x8554d8a6Bcc5B6D6Eb7bEA2189e6a8F8d24c7e45",
+  juniorWithdrawModel: "0x75FdA12cB3341CcCD41b77C2515F0DA716119B07",
 } as const satisfies Record<string, Address>;
 
 export const WETH_ADDRESS = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address;

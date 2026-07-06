@@ -21,6 +21,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { JrDolaModal } from "@/components/community/jrdola-modal";
 
 const INVERSE = "https://www.inverse.finance";
 
@@ -205,6 +207,7 @@ const JUNIOR_FEATURES: Feature[] = [
 ];
 
 function JuniorTab() {
+  const [stakeOpen, setStakeOpen] = useState(false);
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-border/60 bg-card p-5 sm:p-6">
@@ -250,15 +253,20 @@ function JuniorTab() {
       </div>
 
       <div className="flex flex-wrap gap-3">
+        <Button className="gap-1.5" onClick={() => setStakeOpen(true)}>
+          <Layers className="size-4" /> Stake jrDOLA
+        </Button>
         <a
           href={JRDOLA_DOCS}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent"
         >
           Learn more about jrDOLA <ExternalLink className="size-4" />
         </a>
       </div>
+
+      <JrDolaModal open={stakeOpen} onOpenChange={setStakeOpen} />
     </div>
   );
 }
