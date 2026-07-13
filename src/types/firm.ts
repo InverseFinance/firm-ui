@@ -44,7 +44,10 @@ export type FirmMarketConfig = {
   isInv?: boolean;
   isGovTokenCollateral?: boolean;
   govLink?: string;
+  rewardVault?: string;
+  rewardAccountant?: string;
   hasClaimableRewards?: boolean;
+  isStakedaoStrategy?: boolean
   hasStakingLikeRewards?: boolean;
   rewardTypeLabel?: string;
   claimMethod?: string;

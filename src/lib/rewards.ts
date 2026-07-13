@@ -8,7 +8,7 @@
 //   convexRewardsAddress  → pool.earned(escrow) = CRV, CVX ≈ CRV/999.9, extra reward tokens,
 //                           claim via escrow.claim()
 import { getAccount, readContract, writeContract, waitForTransactionReceipt } from "@wagmi/core";
-import { formatUnits, type Address, type Hash } from "viem";
+import { formatUnits, parseAbi, type Address, type Hash } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
 import {
   CONVEX_REWARD_POOL_ABI,
@@ -43,6 +43,17 @@ export const REWARD_TOKENS: Record<
 const DBR_ADDRESS = "0xAD038Eb671c44b853887A7E32528FaB35dC5D710" as Address;
 const CVX_ADDRESS = "0x4e3FBD56CD56c3e72c1403e103b45Db9da5B9D2B" as Address;
 const CRV_ADDRESS = "0xD533a949740bb3306d119CC777fa900bA034cd52" as Address;
+
+// StakeDAO strategy markets (e.g. scrvUSD-sDOLA): the reward accountant exposes
+// per-vault/per-account integrals; claimable CRV is the pending amount plus the
+// not-yet-accounted delta. Ported from util/firm-extra.ts getStakedaoRewards.
+const STAKEDAO_REWARDS_ABI = parseAbi([
+  "function accounts(address vault, address account) view returns (uint128 balance, uint256 accountIntegral, uint256 pendingRewards)",
+  "function vaults(address vault) view returns (uint256 integral, uint128 a, uint128 b, uint128 c, uint128 d, uint128 e, uint128 f)",
+  "function SCALING_FACTOR() view returns (uint256)",
+]);
+// escrow's claim(address[]) overload used by StakeDAO strategy escrows
+const STAKEDAO_ESCROW_CLAIM_ABI = parseAbi(["function claim(address[] tokens)"]);
 
 export type ClaimableReward = {
   token: Address;
@@ -162,6 +173,37 @@ async function fetchMarketRewardsRaw(market: FirmMarket, escrow: Address): Promi
     return { rewards: [toReward(CVXCRV, earned)], extraRewardPools };
   }
 
+  if (market.isStakedaoStrategy && market.rewardAccountant && market.rewardVault) {
+    const rewardsAddr = market.rewardAccountant as Address;
+    const vault = market.rewardVault as Address;
+    const [accountData, vaultData, scaling] = await Promise.all([
+      readContract(wagmiConfig, {
+        address: rewardsAddr,
+        abi: STAKEDAO_REWARDS_ABI,
+        functionName: "accounts",
+        args: [vault, escrow],
+      }) as Promise<readonly [bigint, bigint, bigint]>,
+      readContract(wagmiConfig, {
+        address: rewardsAddr,
+        abi: STAKEDAO_REWARDS_ABI,
+        functionName: "vaults",
+        args: [vault],
+      }) as Promise<readonly [bigint, bigint, bigint, bigint, bigint, bigint, bigint]>,
+      readContract(wagmiConfig, {
+        address: rewardsAddr,
+        abi: STAKEDAO_REWARDS_ABI,
+        functionName: "SCALING_FACTOR",
+      }) as Promise<bigint>,
+    ]);
+    const [balance, accountIntegral, pendingRewards] = accountData;
+    const vaultIntegral = vaultData[0];
+    let claimable = pendingRewards;
+    if (vaultIntegral > accountIntegral) {
+      claimable += ((vaultIntegral - accountIntegral) * balance) / scaling;
+    }
+    return { ...none, rewards: [toReward(CRV_ADDRESS, claimable)] };
+  }
+
   if (market.convexRewardsAddress) {
     const pool = market.convexRewardsAddress as Address;
     const [earned, extraLen] = await Promise.all([
@@ -235,6 +277,14 @@ export async function txClaimRewards(
       address: escrow,
       abi: F2_ESCROW_ABI,
       functionName: "claimDBR",
+    });
+  } else if (market.isStakedaoStrategy) {
+    // StakeDAO escrows use claim(address[]) — mirrors legacy claimStakedao
+    hash = await writeContract(wagmiConfig, {
+      address: escrow,
+      abi: STAKEDAO_ESCROW_CLAIM_ABI,
+      functionName: "claim",
+      args: [[CVX_ADDRESS]],
     });
   } else if (extraRewardPools.length > 0) {
     hash = await writeContract(wagmiConfig, {
