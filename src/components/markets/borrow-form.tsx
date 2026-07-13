@@ -603,10 +603,10 @@ export function BorrowForm({
               leverageUpActive
                 ? `Initial deposit (optional)`
                 : leverageDownActive
-                  ? `Withdraw & sell ${market.name}`
+                  ? <span>Withdraw & sell <span className="font-bold text-foreground">{market.name}</span></span>
                   : isCollateralDeposit(mode)
-                    ? `Deposit ${nativeActive ? "ETH" : market.name}`
-                    : `Withdraw ${nativeActive ? "ETH" : market.name}`
+                    ? <span>Deposit <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span></span>
+                    : <span>Withdraw <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span></span>
             }
             symbol={depositIsDola ? "DOLA" : nativeActive ? "ETH" : market.name}
             value={col}
@@ -648,8 +648,8 @@ export function BorrowForm({
               leverageDownActive
                 ? "Extra DOLA to repay from wallet (optional)"
                 : isDebtBorrow(mode)
-                  ? "Borrow DOLA"
-                  : "Repay DOLA"
+                  ? <span>Borrow <span className="font-bold text-foreground">DOLA</span></span>
+                  : <span>Repay <span className="font-bold text-foreground">DOLA</span></span>
             }
             symbol="DOLA"
             value={debt}
