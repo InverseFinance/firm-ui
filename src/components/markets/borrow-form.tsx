@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { AlertTriangle, Info, Zap } from "lucide-react";
+import { AlertTriangle, Info, Loader2, Zap } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -829,6 +829,9 @@ export function BorrowForm({
         </ConnectButton.Custom>
       ) : (
         <Button className="w-full" size="lg" disabled={!canSubmit} onClick={submit}>
+          {(isPending || ((waitingForLeverage || waitingForEstimate) && hasInput)) && (
+            <Loader2 className="size-4 animate-spin" />
+          )}
           {submitLabel}
         </Button>
       )}

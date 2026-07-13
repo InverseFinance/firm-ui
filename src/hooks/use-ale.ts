@@ -60,7 +60,9 @@ export function useLeverageUpImpact(
     refetchInterval: 30_000,
     placeholderData: keepPreviousData,
   });
-  return { impact: query.data, isLoading: query.isFetching && !query.data };
+  // "loading" while first-fetching OR while showing stale data for changed inputs
+  // (keepPreviousData) — but NOT during a same-key background refetch (no flicker)
+  return { impact: query.data, isLoading: (query.isFetching && !query.data) || query.isPlaceholderData };
 }
 
 export function useLeverageDownImpact(
@@ -79,5 +81,7 @@ export function useLeverageDownImpact(
     refetchInterval: 30_000,
     placeholderData: keepPreviousData,
   });
-  return { impact: query.data, isLoading: query.isFetching && !query.data };
+  // "loading" while first-fetching OR while showing stale data for changed inputs
+  // (keepPreviousData) — but NOT during a same-key background refetch (no flicker)
+  return { impact: query.data, isLoading: (query.isFetching && !query.data) || query.isPlaceholderData };
 }
