@@ -25,7 +25,7 @@ import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
 import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
 import { useMultisig } from "@/hooks/use-multisig";
 import { calcMaxBorrow, calculateNetApy } from "@/lib/firm-math";
-import { shortenNumber } from "@/lib/format";
+import { formatNumber, shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   txDeposit,
@@ -284,6 +284,7 @@ export function BorrowForm({
   console.log('upImpact', upImpact)
   console.log('downImpact', downImpact)
   const expectedCollateralAdded = leverageUpActive ? (upImpact?.collateralAmount ?? 0) : 0;
+  const quote = (levDola+(depositIsDola ? colNum : 0))/expectedCollateralAdded;
   const levColAdded = expectedCollateralAdded;
   const minCollateralOut = expectedCollateralAdded * slipFactor;
   const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;
@@ -683,14 +684,19 @@ export function BorrowForm({
           <LeverageSlider level={leverageLevel} min={1.05} max={maxLev} onChange={setLeverageLevel} />
           <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
           <div className="space-y-1 border-t border-border/60 pt-2">
-            <ImpactRow
-              label="DOLA borrowed for the boost"
-              value={`≈ ${shortenNumber(levDola, 2)} DOLA`}
+           <ImpactRow
+              label={`Quote:`}
+              value={`${formatNumber(quote, 4)} DOLA per ${market.underlying.name}`}
               loading={upLoading}
             />
             <ImpactRow
-              label={`${market.name} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}`}
-              value={`≈ ${shortenNumber(expectedCollateralAdded, 4)} (min ${shortenNumber(minCollateralOut, 4)})`}
+              label="DOLA borrowed for the boost:"
+              value={`${formatNumber(levDola, 2)}`}
+              loading={upLoading}
+            />
+            <ImpactRow
+              label={`${market.underlying.name} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}:`}
+              value={`≈ ${formatNumber(expectedCollateralAdded, 2)} (min ${formatNumber(minCollateralOut, 2)})`}
               loading={upLoading}
             />
             <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">

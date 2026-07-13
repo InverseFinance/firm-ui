@@ -22,11 +22,11 @@ export function LeverageToggle({
   return (
     <label
       className={cn(
-        "flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/30 px-4 py-3",
+        "flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-accent/30 px-4 py-3",
         disabledReason ? "opacity-50" : "cursor-pointer",
       )}
     >
-      <span className="flex items-center gap-2 text-sm font-medium">
+      <span className="flex font-extrabold items-center gap-2 text-sm">
         <Icon className="size-4 text-primary" />
         {direction === "up" ? "Leverage (boost exposure)" : "Deleverage (sell collateral to repay)"}
       </span>
