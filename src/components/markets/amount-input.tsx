@@ -19,7 +19,7 @@ export function AmountInput({
   labelAction,
   disabled,
 }: {
-  label: string;
+  label: string | Element;
   symbol: string;
   value: string;
   onChange: (v: string) => void;
