@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { AlertTriangle, Info, Loader2, Settings2, Zap } from "lucide-react";
+import { AlertTriangle, Info, Loader2, Settings2, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,6 @@ import { AmountInput } from "@/components/markets/amount-input";
 import { ZapInModal } from "@/components/markets/zap-in-modal";
 import { PositionSummary } from "@/components/markets/position-summary";
 import {
-  LeverageToggle,
   LeverageSlider,
   SlippageInput,
   ImpactRow,
@@ -111,6 +110,13 @@ function DbrAutoBuySection({
   hasDbr: boolean;
 }) {
   const [modalOpen, setModalOpen] = useState(false);
+  const wasEnabled = useRef(enabled);
+
+  // open modal on first activation
+  useEffect(() => {
+    if (enabled && !wasEnabled.current) setModalOpen(true);
+    wasEnabled.current = enabled;
+  }, [enabled]);
 
   const durationLabel =
     DURATION_PRESETS.find((p) => p.days === durationDays)?.label ?? `${durationDays}d`;
@@ -226,6 +232,22 @@ function DbrAutoBuySection({
               You&apos;ll be asked to sign a permit, then confirm the transaction.
             </p>
           </div>
+
+          <div className="flex justify-end gap-2 border-t border-border/60 pt-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onToggle(false);
+                setModalOpen(false);
+              }}
+            >
+              Cancel auto-buy
+            </Button>
+            <Button size="sm" onClick={() => setModalOpen(false)}>
+              OK
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </>
@@ -258,6 +280,7 @@ export function BorrowForm({
     setDbrSellAmount("");
     setSellDbr(false);
     setUseLeverage(false);
+    levWasEnabled.current = false;
     setAutoBuyChoice(false);
     onDone();
   });
@@ -274,6 +297,13 @@ export function BorrowForm({
   const [dbrSellAmount, setDbrSellAmount] = useState("");
   // leverage
   const [useLeverage, setUseLeverage] = useState(false);
+  const [levModalOpen, setLevModalOpen] = useState(false);
+  const levWasEnabled = useRef(false);
+  const handleLeverageToggle = (v: boolean) => {
+    setUseLeverage(v);
+    if (v && !levWasEnabled.current) setLevModalOpen(true);
+    levWasEnabled.current = v;
+  };
   const maxLev = useMemo(() => maxLeverage(market), [market]);
   const [leverageLevel, setLeverageLevel] = useState(() => Math.min(2, maxLeverage(market)));
   const [aleSlippage, setAleSlippage] = useState(() => defaultAleSlippage(market));
@@ -590,14 +620,61 @@ export function BorrowForm({
         </TabsList>
       </Tabs>
 
-      {(mode === "d&b" || mode === "r&w") && leverageAvailable && !nativeActive && (
-        <LeverageToggle
-          direction={mode === "d&b" ? "up" : "down"}
-          enabled={useLeverage}
-          onToggle={setUseLeverage}
-          disabledReason={mode === "d&b" && !leverageUpAllowed ? "Borrowing disabled" : undefined}
-        />
-      )}
+      {(mode === "d&b" || mode === "r&w") && leverageAvailable && !nativeActive && (() => {
+        const isUp = mode === "d&b";
+        const Icon = isUp ? TrendingUp : TrendingDown;
+        const disabled = isUp && !leverageUpAllowed;
+        return (
+          <div className={cn("rounded-xl border border-border/70 bg-muted/30 px-4 py-3", disabled && "opacity-50")}>
+            <div className="flex items-center justify-between gap-2">
+              <label className={cn("flex items-center gap-2", !disabled && "cursor-pointer")}>
+                <input
+                  type="checkbox"
+                  checked={useLeverage}
+                  disabled={disabled}
+                  onChange={(e) => handleLeverageToggle(e.target.checked)}
+                  className="size-4 accent-[var(--color-primary)]"
+                />
+                <span className="flex items-center gap-1.5 text-sm font-extrabold">
+                  <Icon className="size-4 text-primary" />
+                  {isUp ? "Leverage" : "Deleverage (sell collateral to repay debt)"}
+                </span>
+              </label>
+
+              {useLeverage && !disabled && (
+                <button
+                  type="button"
+                  onClick={() => setLevModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                >
+                  <Settings2 className="size-3" />
+                  Adjust
+                </button>
+              )}
+            </div>
+
+            {useLeverage && isUp && leverageUpActive && (
+              <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
+                {upLoading
+                  ? "Fetching quote…"
+                  : `${leverageLevel.toFixed(2)}x · ${formatNumber(levDola, 2)} DOLA borrowed · Net APY ${leverageNetApy >= 0 ? "+" : ""}${leverageNetApy.toFixed(2)}%`}
+              </p>
+            )}
+
+            {useLeverage && !isUp && leverageDownActive && colNum > 0 && (
+              <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
+                {downLoading
+                  ? "Fetching quote…"
+                  : `≈ ${shortenNumber(downDolaOut, 2)} DOLA from sale · ${aleSlippage}% max slippage`}
+              </p>
+            )}
+
+            {disabled && (
+              <p className="mt-1.5 text-xs text-muted-foreground">Borrowing disabled</p>
+            )}
+          </div>
+        );
+      })()}
 
       {isWethMarket && !useLeverage && usesCollateral(mode) && (
         <div className="flex items-center gap-2 text-xs">
@@ -730,65 +807,111 @@ export function BorrowForm({
         </Msg>
       )}
 
-      {leverageUpActive && (
-        <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
-          <LeverageSlider level={leverageLevel} min={1.05} max={maxLev} onChange={setLeverageLevel} />
-          <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
-          <div className="space-y-1 border-t border-border/60 pt-2">
-           <ImpactRow
-              label={`Quote:`}
-              value={`${formatNumber(quote, 4)} DOLA per ${market.underlying.name}`}
-              loading={upLoading}
-            />
-            <ImpactRow
-              label="DOLA borrowed for the boost:"
-              value={`${formatNumber(levDola, 2)}`}
-              loading={upLoading}
-            />
-            <ImpactRow
-              label={`${market.underlying.name} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}:`}
-              value={`≈ ${formatNumber(expectedCollateralAdded, 2)} (min ${formatNumber(minCollateralOut, 2)})`}
-              loading={upLoading}
-            />
-            <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
-              <span className="font-medium">Net APY at {leverageLevel.toFixed(2)}x</span>
-              <span
-                className={cn(
-                  "font-semibold tabular-nums",
-                  leverageNetApy >= 0 ? "text-success" : "text-destructive",
-                )}
-              >
-                {leverageNetApy >= 0 ? "+" : ""}
-                {leverageNetApy.toFixed(2)}%
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog open={levModalOpen} onOpenChange={setLevModalOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {leverageUpActive
+                ? <><TrendingUp className="size-5 text-primary" /> Leverage settings</>
+                : <><TrendingDown className="size-5 text-primary" /> Deleverage details</>}
+            </DialogTitle>
+            <DialogDescription>
+              {leverageUpActive
+                ? "Adjust the leverage multiplier and slippage tolerance."
+                : "Review the deleverage quote and adjust slippage."}
+            </DialogDescription>
+          </DialogHeader>
 
-      {leverageDownActive && colNum > 0 && (
-        <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
-          <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
-          <div className="space-y-1 border-t border-border/60 pt-2">
-            <ImpactRow
-              label="DOLA from collateral sale"
-              value={`≈ ${shortenNumber(downDolaOut, 2)} (min ${shortenNumber(minDolaOut, 2)})`}
-              loading={downLoading}
+          {leverageUpActive && (
+            <div className="space-y-4">
+              <LeverageSlider level={leverageLevel} min={1.05} max={maxLev} onChange={setLeverageLevel} />
+              <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
+
+              <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-sm">
+                <ImpactRow
+                  label="Quote:"
+                  value={`${formatNumber(quote, 4)} DOLA per ${market.underlying.name}`}
+                  loading={upLoading}
+                />
+                <ImpactRow
+                  label="DOLA borrowed for the boost:"
+                  value={`${formatNumber(levDola, 2)}`}
+                  loading={upLoading}
+                />
+                <ImpactRow
+                  label={`${market.underlying.name} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}:`}
+                  value={`≈ ${formatNumber(expectedCollateralAdded, 2)} (min ${formatNumber(minCollateralOut, 2)})`}
+                  loading={upLoading}
+                />
+                <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
+                  <span className="font-medium">Net APY at {leverageLevel.toFixed(2)}x</span>
+                  <span
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      leverageNetApy >= 0 ? "text-success" : "text-destructive",
+                    )}
+                  >
+                    {leverageNetApy >= 0 ? "+" : ""}
+                    {leverageNetApy.toFixed(2)}%
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {leverageDownActive && (
+            <div className="space-y-4">
+              <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
+
+              <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-sm">
+                <ImpactRow
+                  label="DOLA from collateral sale"
+                  value={`≈ ${formatNumber(downDolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
+                  loading={downLoading}
+                />
+                <ImpactRow
+                  label="Debt repaid"
+                  value={`≈ ${formatNumber(debtReducedByDeleverage + debtNum, 2)} DOLA`}
+                  loading={downLoading}
+                />
+                {minDolaOut > position.debt && (
+                  <ImpactRow
+                    label="DOLA sent to your wallet"
+                    value={`≈ ${formatNumber(minDolaOut - position.debt, 2)} DOLA`}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="border-t border-border/60 pt-4">
+            <PositionSummary
+              market={market}
+              position={position}
+              depositsDelta={depositsDelta}
+              debtDelta={debtDelta}
+              accountDbr={accountDbr}
+              dbrBalanceDelta={dbrBought}
             />
-            <ImpactRow
-              label="Debt repaid"
-              value={`≈ ${shortenNumber(debtReducedByDeleverage + debtNum, 2)} DOLA`}
-              loading={downLoading}
-            />
-            {minDolaOut > position.debt && (
-              <ImpactRow
-                label="DOLA sent to your wallet"
-                value={`≈ ${shortenNumber(minDolaOut - position.debt, 2)} DOLA`}
-              />
-            )}
           </div>
-        </div>
-      )}
+
+          <div className="flex justify-end gap-2 border-t border-border/60 pt-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                handleLeverageToggle(false);
+                setLevModalOpen(false);
+              }}
+            >
+              Cancel {leverageUpActive ? "leverage" : "deleverage"}
+            </Button>
+            <Button size="sm" onClick={() => setLevModalOpen(false)}>
+              OK
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* {sellDbrAvailable && (
         <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">

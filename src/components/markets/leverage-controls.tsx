@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TrendingUp, TrendingDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -52,19 +52,33 @@ export function LeverageSlider({
   max: number;
   onChange: (v: number) => void;
 }) {
-  // local editable text so the user can type freely; committed (clamped) on
-  // blur / Enter, and kept in sync when the slider drives the value
+  // local editable text so the user can type freely; auto-committed after
+  // 500ms of inactivity, on blur, or on Enter
   const [text, setText] = useState(level.toFixed(2));
   useEffect(() => setText(level.toFixed(2)), [level]);
+  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const commit = () => {
-    const v = parseFloat(text);
+  const commit = (val?: string) => {
+    clearTimeout(timerRef.current);
+    const v = parseFloat(val ?? text);
     if (isNaN(v)) {
       setText(level.toFixed(2));
       return;
     }
     onChange(Math.min(max, Math.max(min, v)));
   };
+
+  const handleTextChange = (raw: string) => {
+    if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) return;
+    setText(raw);
+    clearTimeout(timerRef.current);
+    if (raw !== "") {
+      timerRef.current = setTimeout(() => commit(raw), 500);
+    }
+  };
+
+  // cleanup on unmount
+  useEffect(() => () => clearTimeout(timerRef.current), []);
 
   return (
     <div className="space-y-1.5">
@@ -74,10 +88,8 @@ export function LeverageSlider({
           <Input
             inputMode="decimal"
             value={text}
-            onChange={(e) => {
-              if (e.target.value === "" || /^\d*\.?\d*$/.test(e.target.value)) setText(e.target.value);
-            }}
-            onBlur={commit}
+            onChange={(e) => handleTextChange(e.target.value)}
+            onBlur={() => commit()}
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
@@ -107,7 +119,7 @@ export function LeverageSlider({
 export function SlippageInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <div className="flex items-center justify-between text-sm">
-      <span className="text-muted-foreground">Swap slippage</span>
+      <span className="text-muted-foreground">Max swap slippage</span>
       <div className="flex items-center gap-1">
         <Input
           inputMode="decimal"

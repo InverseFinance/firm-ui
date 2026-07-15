@@ -17,7 +17,7 @@ import { useLeverageDownImpact } from "@/hooks/use-ale";
 import { useDolaPrice } from "@/hooks/use-markets";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { txLeverageDown, defaultAleSlippage, type AleData } from "@/lib/firm-ale";
-import { shortenNumber } from "@/lib/format";
+import { formatNumber, shortenNumber } from "@/lib/format";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 
 /**
@@ -95,15 +95,20 @@ export function ExitPositionModal({
           <SlippageInput value={slippage} onChange={setSlippage} />
 
           <div className="space-y-1 rounded-xl border border-border/70 bg-muted/30 p-4">
-            <ImpactRow
-              label="DOLA from collateral sale"
-              value={`≈ ${shortenNumber(dolaOut, 2)} (min ${shortenNumber(minDolaOut, 2)})`}
+          <ImpactRow
+              label="Quote"
+              value={`≈ ${deposits?formatNumber(dolaOut/deposits, 4):'n/a'} DOLA per ${market.underlying.name}`}
               loading={quoting}
             />
-            <ImpactRow label="Debt repaid" value={`≈ ${shortenNumber(debtRepaid, 2)} DOLA`} loading={quoting} />
+            <ImpactRow
+              label="DOLA from collateral sale"
+              value={`≈ ${formatNumber(dolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
+              loading={quoting}
+            />
+            <ImpactRow label="Debt repaid" value={`≈ ${formatNumber(debtRepaid, 2)}`} loading={quoting} />
             <ImpactRow
               label="DOLA sent to your wallet"
-              value={`≈ ${shortenNumber(toWallet, 2)} DOLA`}
+              value={`≈ ${formatNumber(toWallet, 2)}`}
               loading={quoting}
             />
           </div>
