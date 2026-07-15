@@ -847,7 +847,7 @@ export function BorrowForm({
       )}
 
       <Dialog open={levModalOpen} onOpenChange={setLevModalOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <TrendingUp className="size-5 text-primary" /> Leverage settings
