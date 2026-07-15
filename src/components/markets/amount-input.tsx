@@ -4,6 +4,7 @@ import { formatUnits } from "viem";
 import { Input } from "@/components/ui/input";
 import { formatDollar } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ReactNode } from "react";
 
 export function AmountInput({
   label,
@@ -19,7 +20,7 @@ export function AmountInput({
   labelAction,
   disabled,
 }: {
-  label: string | Element;
+  label: string | Element | ReactNode;
   symbol: string;
   value: string;
   onChange: (v: string) => void;
