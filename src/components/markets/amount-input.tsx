@@ -20,7 +20,7 @@ export function AmountInput({
   labelAction,
   disabled,
 }: {
-  label: string | Element | ReactNode;
+  label: any;
   symbol: string;
   value: string;
   onChange: (v: string) => void;
