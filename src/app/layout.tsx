@@ -63,6 +63,22 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: SKIN_INIT }} />
+         <script
+            async
+            src={`https://www.googletagmanager.com/gtag/js?id=G-V1XZ2H8MQH`}
+          />
+          <script
+            dangerouslySetInnerHTML={{
+              __html: `
+            window.dataLayer = window.dataLayer || [];
+            function gtag(){dataLayer.push(arguments);}
+            gtag('js', new Date());
+            gtag('config', 'G-V1XZ2H8MQH', {
+              page_path: window.location.pathname,
+            });
+          `,
+            }}
+          />
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable} ${sora.variable} font-sans antialiased`}
