@@ -4,11 +4,18 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { AlertTriangle, Info, Loader2, Zap } from "lucide-react";
+import { AlertTriangle, Info, Loader2, Settings2, Zap } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { AmountInput } from "@/components/markets/amount-input";
 import { ZapInModal } from "@/components/markets/zap-in-modal";
 import { PositionSummary } from "@/components/markets/position-summary";
@@ -103,81 +110,125 @@ function DbrAutoBuySection({
   isEstimating: boolean;
   hasDbr: boolean;
 }) {
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const durationLabel =
+    DURATION_PRESETS.find((p) => p.days === durationDays)?.label ?? `${durationDays}d`;
+
   return (
-    <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
-      <label className="flex cursor-pointer items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-sm font-medium">
-          <Zap className="size-4 text-primary" />
-          Auto-buy DBR to cover the loan duration
-        </span>
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(e) => onToggle(e.target.checked)}
-          className="size-4 accent-[var(--color-primary)]"
-        />
-      </label>
+    <>
+      <div className="rounded-xl border border-border/70 bg-muted/30 px-4 py-3">
+        <div className="flex items-center justify-between gap-2">
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => onToggle(e.target.checked)}
+              className="size-4 accent-[var(--color-primary)]"
+            />
+            <span className="flex items-center gap-1.5 text-sm font-medium">
+              <Zap className="size-4 text-primary" />
+              Auto-buy DBR
+            </span>
+          </label>
 
-      {enabled && (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            {DURATION_PRESETS.map((p) => (
-              <button
-                key={p.days}
-                type="button"
-                onClick={() => onDuration(p.days)}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                  durationDays === p.days
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                )}
-              >
-                {p.label}
-              </button>
-            ))}
-            <div className="flex items-center gap-1.5">
-              <Input
-                inputMode="numeric"
-                value={String(durationDays)}
-                onChange={(e) => {
-                  const v = parseInt(e.target.value || "0", 10);
-                  if (!isNaN(v) && v >= 0 && v <= 3650) onDuration(v);
-                }}
-                className="h-7 w-20 px-2 text-xs tabular-nums"
-              />
-              <span className="text-xs text-muted-foreground">days</span>
-            </div>
-          </div>
+          {enabled && (
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            >
+              <Settings2 className="size-3" />
+              Adjust
+            </button>
+          )}
+        </div>
 
-          <div className="space-y-1 text-xs text-muted-foreground">
-            <div className="flex justify-between">
-              <span>DBR to buy</span>
-              <span className="tabular-nums">
-                {isEstimating ? "…" : `≈ ${shortenNumber(dbrNeeded, 2)} DBR`}
-              </span>
+        {enabled && (
+          <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
+            {isEstimating
+              ? "Estimating…"
+              : `Cost to cover ${durationLabel}: ≈${shortenNumber(dbrNeeded, 2)} DBR, paid by ≈${shortenNumber(dbrCost, 2)} DOLA added to debt`}
+          </p>
+        )}
+
+        {!enabled && !hasDbr && (
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            No DBR held — your loan would accrue a deficit that can be force-replenished at a premium.
+          </p>
+        )}
+      </div>
+
+      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Zap className="size-5 text-primary" />
+              Auto-buy DBR
+            </DialogTitle>
+            <DialogDescription>
+              Choose how long you want the borrowed DBR to cover your loan.
+              The cost is added to your debt in the same transaction.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div>
+              <p className="mb-2 text-sm font-medium">Duration</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {DURATION_PRESETS.map((p) => (
+                  <button
+                    key={p.days}
+                    type="button"
+                    onClick={() => onDuration(p.days)}
+                    className={cn(
+                      "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                      durationDays === p.days
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                    )}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    inputMode="numeric"
+                    value={String(durationDays)}
+                    onChange={(e) => {
+                      const v = parseInt(e.target.value || "0", 10);
+                      if (!isNaN(v) && v >= 0 && v <= 3650) onDuration(v);
+                    }}
+                    className="h-7 w-20 px-2 text-xs tabular-nums"
+                  />
+                  <span className="text-xs text-muted-foreground">days</span>
+                </div>
+              </div>
             </div>
-            <div className="flex justify-between">
-              <span>DBR cost (added to your debt)</span>
-              <span className="tabular-nums">
-                {isEstimating ? "…" : `≈ ${shortenNumber(dbrCost, 2)} DOLA`}
-              </span>
+
+            <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">DBR to buy</span>
+                <span className="font-medium tabular-nums">
+                  {isEstimating ? "…" : `≈ ${shortenNumber(dbrNeeded, 2)} DBR`}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Cost (added to debt)</span>
+                <span className="font-medium tabular-nums">
+                  {isEstimating ? "…" : `≈ ${shortenNumber(dbrCost, 2)} DOLA`}
+                </span>
+              </div>
             </div>
-            <p className="pt-1 italic">
-              The DBR purchase is borrowed alongside your loan in the same transaction. You&apos;ll
-              be asked to sign a permit, then confirm the transaction.
+
+            <p className="text-xs italic text-muted-foreground">
+              The DBR purchase is borrowed alongside your loan in the same transaction.
+              You&apos;ll be asked to sign a permit, then confirm the transaction.
             </p>
           </div>
-        </>
-      )}
-
-      {!enabled && !hasDbr && (
-        <p className="text-xs text-muted-foreground">
-          You currently hold no DBR, without it, your loan accrues a DBR deficit that can be
-          force-replenished at a premium.
-        </p>
-      )}
-    </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
