@@ -898,7 +898,6 @@ export function BorrowForm({
               unitPriceUsd={depositIsDola ? dolaPrice : market.price}
             />
 
-            <div className="border-t border-border/60" />
             <LeverageSlider level={leverageLevel} min={1.05} max={maxLev} onChange={setLeverageLevel} />
             <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
 

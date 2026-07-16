@@ -52,11 +52,11 @@ export function LeverageSlider({
   max: number;
   onChange: (v: number) => void;
 }) {
-  // local editable text so the user can type freely; auto-committed after
-  // 500ms of inactivity, on blur, or on Enter
   const [text, setText] = useState(level.toFixed(2));
   useEffect(() => setText(level.toFixed(2)), [level]);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const dragging = useRef(false);
 
   const commit = (val?: string) => {
     clearTimeout(timerRef.current);
@@ -77,14 +77,142 @@ export function LeverageSlider({
     }
   };
 
-  // cleanup on unmount
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
+  // --- curved horizontal gauge (quadratic bezier, slightly bowed upward) ---
+  const X0 = 20, X2 = 290, TY = 30, CPY = 10;
+  const CPX = (X0 + X2) / 2; // 155
+  const SPAN = X2 - X0; // 270
+  const RISE = TY - CPY; // 20 → peak rise = 10px at midpoint
+  const VW = 310, VH = 46, STROKE = 10;
+
+  // bezier point at t ∈ [0,1]: x is linear, y is parabolic
+  const bx = (t: number) => X0 + SPAN * t;
+  const by = (t: number) => TY - 2 * RISE * t * (1 - t);
+
+  const frac = Math.max(0, Math.min(1, (level - min) / (max - min)));
+  const thumbX = bx(frac);
+  const thumbY = by(frac);
+
+  // full background path
+  const bgPath = `M ${X0} ${TY} Q ${CPX} ${CPY} ${X2} ${TY}`;
+  // filled portion (de Casteljau split at t = frac)
+  const fillPath =
+    frac > 0.005
+      ? `M ${X0} ${TY} Q ${X0 + (CPX - X0) * frac} ${TY + (CPY - TY) * frac} ${thumbX} ${thumbY}`
+      : "";
+
+  // color at current level: green (120) → yellow (60) → red (0)
+  const hue = Math.round(120 * (1 - frac));
+  const color = `hsl(${hue} 72% 45%)`;
+
+  // ticks (vertical, below the track)
+  const NTICKS = 10;
+  const ticks = Array.from({ length: NTICKS + 1 }, (_, i) => {
+    const t = i / NTICKS;
+    const major = i === 0 || i === NTICKS || i === NTICKS / 2;
+    return { x: bx(t), y: by(t) + STROKE / 2 + 2, len: major ? 6 : 4, major };
+  });
+
+  // --- pointer interaction (x maps linearly to t) ---
+  const pointerToLevel = (clientX: number) => {
+    const svg = svgRef.current;
+    if (!svg) return level;
+    const rect = svg.getBoundingClientRect();
+    const mx = (clientX - rect.left) * (VW / rect.width);
+    const t = Math.max(0, Math.min(1, (mx - X0) / SPAN));
+    return Math.round((min + t * (max - min)) * 20) / 20;
+  };
+
+  const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    dragging.current = true;
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    onChange(pointerToLevel(e.clientX));
+  };
+  const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!dragging.current) return;
+    onChange(pointerToLevel(e.clientX));
+  };
+  const onUp = () => {
+    dragging.current = false;
+  };
+
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-sm">
-        <span className="text-muted-foreground">Leverage</span>
-        <div className="flex items-center gap-1">
+    <div className="select-none space-y-1">
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${VW} ${VH}`}
+        className="w-full cursor-pointer"
+        style={{ touchAction: "none" }}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+      >
+        <defs>
+          <linearGradient id="lev-grad" gradientUnits="userSpaceOnUse" x1={X0} y1="0" x2={X2} y2="0">
+            <stop offset="0%" stopColor="hsl(120 72% 45%)" />
+            <stop offset="50%" stopColor="hsl(52 85% 48%)" />
+            <stop offset="100%" stopColor="hsl(0 72% 45%)" />
+          </linearGradient>
+          <filter id="lev-shadow">
+            <feDropShadow dx="0" dy="1" stdDeviation="2" floodOpacity="0.18" />
+          </filter>
+        </defs>
+
+        {/* tick marks */}
+        {ticks.map((t, i) => (
+          <line
+            key={i}
+            x1={t.x}
+            y1={t.y}
+            x2={t.x}
+            y2={t.y + t.len}
+            stroke="currentColor"
+            strokeWidth={t.major ? 1.5 : 0.8}
+            className="text-muted-foreground/40"
+            strokeLinecap="round"
+          />
+        ))}
+
+        {/* background track */}
+        <path
+          d={bgPath}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={STROKE}
+          className="text-muted"
+          strokeLinecap="round"
+        />
+
+        {/* filled track (gradient) */}
+        {fillPath && (
+          <path
+            d={fillPath}
+            fill="none"
+            stroke="url(#lev-grad)"
+            strokeWidth={STROKE}
+            strokeLinecap="round"
+          />
+        )}
+
+        {/* thumb */}
+        <circle
+          cx={thumbX}
+          cy={thumbY}
+          r={8}
+          className="fill-card"
+          stroke={color}
+          strokeWidth={2.5}
+          filter="url(#lev-shadow)"
+        />
+        <circle cx={thumbX} cy={thumbY} r={3} fill={color} />
+      </svg>
+
+      {/* min / value / max row */}
+      <div className="flex items-center justify-between px-1.5">
+        <span className="text-[10px] tabular-nums text-muted-foreground">{min.toFixed(1)}x</span>
+        <div className="flex items-center gap-0.5">
           <Input
             inputMode="decimal"
             value={text}
@@ -93,24 +221,12 @@ export function LeverageSlider({
             onKeyDown={(e) => {
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
             }}
-            className="h-7 w-16 px-2 text-right text-sm font-semibold tabular-nums text-primary"
+            className="h-6 w-14 px-1 text-center text-sm font-bold tabular-nums text-primary"
             aria-label="Leverage level"
           />
-          <span className="text-sm font-semibold text-primary">x</span>
+          <span className="text-xs font-bold text-primary">x</span>
         </div>
-      </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={0.05}
-        value={level}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
-        className="w-full accent-[var(--color-primary)]"
-      />
-      <div className="flex justify-between text-xs text-muted-foreground">
-        <span>{min.toFixed(2)}x</span>
-        <span>{max.toFixed(2)}x</span>
+        <span className="text-[10px] tabular-nums text-muted-foreground">{max.toFixed(1)}x</span>
       </div>
     </div>
   );
