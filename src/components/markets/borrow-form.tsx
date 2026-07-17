@@ -159,8 +159,8 @@ function DbrAutoBuySection({
         )}
 
         {!enabled && !hasDbr && (
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            No DBR held — your loan would accrue a deficit that can be force-replenished at a premium.
+          <p className="mt-1.5 text-xs text-warning font-bold">
+            You need <Link href="/my-credits" target="_blank" className="underline">borrowing credits (DBR token)</Link>, get DBR manually or enable auto-buy DBR
           </p>
         )}
       </div>
