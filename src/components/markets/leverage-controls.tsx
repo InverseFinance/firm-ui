@@ -263,7 +263,7 @@ export function ImpactRow({
   return (
     <div className="flex items-center justify-between text-xs text-muted-foreground">
       <span>{label}</span>
-      {loading ? <Skeleton className="h-3.5 w-16" /> : <span className="tabular-nums">{value}</span>}
+      {loading ? <Skeleton className="h-3.5 w-16" /> : <span className="tabular-nums font-bold text-foreground">{value}</span>}
     </div>
   );
 }

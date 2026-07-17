@@ -17,6 +17,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { AmountInput } from "@/components/markets/amount-input";
+import { AssetIcon } from "@/components/markets/asset-icon";
 import { ZapInModal } from "@/components/markets/zap-in-modal";
 import { PositionSummary } from "@/components/markets/position-summary";
 import {
@@ -69,6 +70,11 @@ const DURATION_PRESETS = [
   { days: 180, label: "6 months" },
   { days: 365, label: "12 months" },
 ];
+
+// eslint-disable-next-line @next/next/no-img-element
+const DolaIcon = ({ size = 16 }: { size?: number }) => (
+  <img src="/tokens/dola.png" alt="DOLA" width={size} height={size} className="inline-block shrink-0 rounded-full" />
+);
 
 const usesCollateral = (m: Mode) => m === "d&b" || m === "deposit" || m === "r&w" || m === "withdraw";
 const usesDebt = (m: Mode) => m === "d&b" || m === "borrow" || m === "r&w" || m === "repay";
@@ -154,7 +160,7 @@ function DbrAutoBuySection({
           <p className="mt-1.5 text-xs tabular-nums text-muted-foreground">
             {isEstimating
               ? "Estimating…"
-              : `Cost to cover ${durationLabel}: ≈${shortenNumber(dbrNeeded, 2)} DBR, paid by ≈${shortenNumber(dbrCost, 2)} DOLA added to debt`}
+              : <>Cost to cover <b>{durationLabel}</b>: ≈{shortenNumber(dbrNeeded, 2)} DBR, <b>paid by ≈{shortenNumber(dbrCost, 2)} DOLA added to debt</b></>}
           </p>
         )}
 
@@ -290,8 +296,7 @@ export function BorrowForm({
   const [debt, setDebt] = useState("");
   const [durationDays, setDurationDays] = useState(90);
   const [zapOpen, setZapOpen] = useState(false);
-  // null = no explicit user choice → default ON when the user holds no DBR
-  const [autoBuyChoice, setAutoBuyChoice] = useState<boolean | null>(null);
+  const [autoBuyChoice, setAutoBuyChoice] = useState(false);
   // sell DBR alongside a repayment
   const [sellDbr, setSellDbr] = useState(false);
   const [dbrSellAmount, setDbrSellAmount] = useState("");
@@ -302,7 +307,13 @@ export function BorrowForm({
   const handleLeverageToggle = (v: boolean, isUp: boolean) => {
     setUseLeverage(v);
     // only open the modal on first enable for leverage-up
-    if (v && isUp && !levWasEnabled.current) setLevModalOpen(true);
+    if (v && isUp && !levWasEnabled.current) {
+      // default to DOLA if user has DOLA but no collateral
+      if (canDepositDola && dolaBalance > 0 && position.collateralBalance <= 0) {
+        setDepositAsset("dola");
+      }
+      setLevModalOpen(true);
+    }
     levWasEnabled.current = v;
   };
   const maxLev = useMemo(() => maxLeverage(market), [market]);
@@ -316,7 +327,7 @@ export function BorrowForm({
   const ethBalance = useNativeBalance();
 
   const hasDbr = accountDbr.balance > 0;
-  const autoBuyDbr = autoBuyChoice ?? !hasDbr;
+  const autoBuyDbr = autoBuyChoice;
 
   const colNum = parseFloat(col) || 0;
   const debtNum = parseFloat(debt) || 0;
@@ -727,12 +738,13 @@ export function BorrowForm({
                 setCol("");
               }}
               className={cn(
-                "rounded-full border px-3 py-1 font-medium transition-colors",
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors",
                 depositAsset === a
                   ? "border-primary bg-primary/15 text-primary"
                   : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
               )}
             >
+              {a === "col" ? <AssetIcon market={market} size={14} /> : <DolaIcon size={14} />}
               {a === "col" ? market.name : "DOLA"}
             </button>
           ))}
@@ -746,10 +758,19 @@ export function BorrowForm({
               leverageUpActive
                 ? <span className="font-bold text-foreground">Initial deposit (optional):</span>
                 : leverageDownActive
-                  ? <span>Withdraw & sell <span className="font-bold text-foreground">{market.name}</span></span>
+                  ? <span className="inline-flex items-center gap-1.5">
+                      <AssetIcon market={market} size={16} />
+                      Withdraw & sell <span className="font-bold text-foreground">{market.name}</span>
+                    </span>
                   : isCollateralDeposit(mode)
-                    ? <span>Deposit <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span></span>
-                    : <span>Withdraw <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span></span>
+                    ? <span className="inline-flex items-center gap-1.5">
+                        <AssetIcon market={market} size={16} />
+                        Deposit <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span>
+                      </span>
+                    : <span className="inline-flex items-center gap-1.5">
+                        <AssetIcon market={market} size={16} />
+                        Withdraw <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span>
+                      </span>
             }
             symbol={depositIsDola ? "DOLA" : nativeActive ? "ETH" : market.name}
             value={col}
@@ -791,8 +812,14 @@ export function BorrowForm({
               leverageDownActive
                 ? "Extra DOLA to repay from wallet (optional)"
                 : isDebtBorrow(mode)
-                  ? <span>Borrow <span className="font-bold text-foreground">DOLA</span></span>
-                  : <span>Repay <span className="font-bold text-foreground">DOLA</span></span>
+                  ? <span className="inline-flex items-center gap-1.5">
+                      <DolaIcon size={16} />
+                      Borrow <span className="font-bold text-foreground">DOLA</span>
+                    </span>
+                  : <span className="inline-flex items-center gap-1.5">
+                      <DolaIcon size={16} />
+                      Repay <span className="font-bold text-foreground">DOLA</span>
+                    </span>
             }
             symbol="DOLA"
             value={debt}
@@ -870,12 +897,13 @@ export function BorrowForm({
                       setCol("");
                     }}
                     className={cn(
-                      "rounded-full border px-3 py-1 font-medium transition-colors",
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors",
                       depositAsset === a
                         ? "border-primary bg-primary/15 text-primary"
                         : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
                     )}
                   >
+                    {a === "col" ? <AssetIcon market={market} size={14} /> : <DolaIcon size={14} />}
                     {a === "col" ? market.name : "DOLA"}
                   </button>
                 ))}
@@ -1027,16 +1055,16 @@ export function BorrowForm({
       {!error && borrowingNow && autoBuyDbr && estimateFailed && (
         <Msg tone="warn">Could not estimate the DBR cost.</Msg>
       )}
-      {!error && needsDbrWarning && (
+      {/* {!error && needsDbrWarning && (
         <Msg tone="warn">
           You need DBR to borrow at a fixed rate. Enable auto-buy above, or acquire DBR first.
         </Msg>
-      )}
-      {!error && borrowingNow && autoBuyDbr && dbrCostNum > 0 && (
+      )} */}
+      {/* {!error && borrowingNow && autoBuyDbr && dbrCostNum > 0 && (
         <Msg tone="info">
           The {shortenNumber(dbrCostNum, 2)} DOLA cost of the auto-bought DBR is added to your debt.
         </Msg>
-      )}
+      )} */}
 
       <PositionSummary
         market={market}
