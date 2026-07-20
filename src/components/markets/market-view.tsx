@@ -108,8 +108,7 @@ export function MarketView({ marketName }: { marketName: string }) {
           <AlertTriangle className="size-4" />
         </span>
         <p className="text-warning">
-          <span className="font-medium">This is a beta:</span> the UI is not fully tested yet,
-          please use with caution.
+          <span className="font-medium">This is a beta UI</span>
         </p>
       </div>
 
