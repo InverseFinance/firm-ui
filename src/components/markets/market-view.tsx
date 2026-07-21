@@ -103,14 +103,14 @@ export function MarketView({ marketName }: { marketName: string }) {
         <ArrowLeft className="size-4" /> All markets
       </Link>
 
-      <div className="relative mb-6 flex items-center gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm">
+      {/* <div className="relative mb-6 flex items-center gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning">
           <AlertTriangle className="size-4" />
         </span>
         <p className="text-warning">
           <span className="font-medium">This is a beta UI</span>
         </p>
-      </div>
+      </div> */}
 
       <div className="relative mb-6 flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-center gap-4">
