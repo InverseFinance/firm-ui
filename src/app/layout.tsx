@@ -46,6 +46,7 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "FiRM by Inverse Finance",
     title: "FiRM — Fixed-Rate DeFi Borrowing",
+    images: "/social-previews/landing.png",
     description:
       "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first lending by Inverse Finance.",
   },
