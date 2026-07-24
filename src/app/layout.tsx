@@ -62,6 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <link rel="icon" type="image/png" href="https://inverse.finance/assets/favicon.png"></link>
         <script dangerouslySetInnerHTML={{ __html: SKIN_INIT }} />
          <script
             async
