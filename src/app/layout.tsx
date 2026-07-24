@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     template: "%s | FiRM",
   },
   description:
-    "Borrow the DOLA stablecoin at a fixed rate against your favorite collateral. FiRM is an isolated, safety-first DeFi lending protocol by Inverse Finance — hold DBR to lock your rate, loop for leverage, and earn with sDOLA.",
+    "Borrow the DOLA stablecoin at a fixed rate against your favorite collateral. Isolated, safety-first by Inverse Finance.",
   applicationName: "FiRM",
   keywords: [
     "FiRM",
@@ -48,14 +48,14 @@ export const metadata: Metadata = {
     title: "FiRM — Fixed-Rate DeFi Borrowing",
     images: "/social-previews/landing.png",
     description:
-      "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first lending by Inverse Finance.",
+      "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first by Inverse Finance.",
   },
   twitter: {
     card: "summary_large_image",
     site: "@InverseFinance",
     title: "FiRM — Fixed-Rate DeFi Borrowing",
     description:
-      "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first lending by Inverse Finance.",
+      "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first by Inverse Finance.",
   },
 };
 
