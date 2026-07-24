@@ -1,0 +1,34 @@
+# FiRM by Inverse Finance
+
+> FiRM is a fixed-rate DeFi lending protocol built by Inverse Finance on Ethereum.
+
+## What is FiRM?
+
+FiRM lets users borrow the DOLA stablecoin at a fixed interest rate by depositing collateral into isolated markets. Unlike variable-rate protocols, FiRM's rate is locked via DBR (DOLA Borrowing Rights) — a token that grants the right to borrow DOLA over time.
+
+## Key Concepts
+
+- **DOLA**: A decentralized stablecoin pegged to USD, issued by Inverse Finance.
+- **DBR (DOLA Borrowing Right)**: An ERC-20 token consumed at 1 DBR per DOLA borrowed per year. Holding DBR locks your borrow rate.
+- **Isolated Markets**: Each collateral type has its own market with independent risk parameters (collateral factor, borrow limits, liquidation thresholds).
+- **Fixed-Rate Borrowing**: Your borrow rate is determined by your DBR acquisition cost, not by utilization-based curves.
+- **Leverage (ALE)**: Users can loop their collateral for leveraged exposure in a single transaction via the Accelerated Leverage Engine.
+- **sDOLA**: A yield-bearing DOLA savings vault that earns DBR revenue.
+
+## Available Markets
+
+FiRM supports multiple collateral types including WETH, stETH, wstETH, cbBTC, WBTC, cvxCRV, INV, gOHM, and various Curve/Convex LP tokens. Each market has its own collateral factor, debt ceiling, and liquidation parameters.
+
+## Links
+
+- Website: https://firm.inverse.finance
+- Markets: https://firm.inverse.finance/markets
+- Stats: https://firm.inverse.finance/stats
+- FAQ: https://firm.inverse.finance/faq
+- Security: https://firm.inverse.finance/security
+- Community: https://firm.inverse.finance/community
+- Documentation: https://docs.inverse.finance
+- Governance: https://www.inverse.finance/governance
+- GitHub: https://github.com/InverseFinance
+- Twitter/X: https://x.com/InverseFinance
+- Discord: https://discord.gg/YpYJC7R5nv
