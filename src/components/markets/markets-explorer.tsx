@@ -419,7 +419,7 @@ function MyPositions() {
               </div>
               <div className="hidden md:block">
                 <span className="tabular-nums" style={{ color: RISK_COLORS[risk] }}>
-                  {p.debt > 0 ? formatPercent(p.perc, 0) : "—"}
+                  {p.debt > 0 ? formatPercent(100-p.perc, 0) : "—"}
                 </span>
               </div>
               <div className="hidden md:block">
