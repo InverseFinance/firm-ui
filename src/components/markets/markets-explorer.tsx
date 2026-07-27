@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
-import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, AlertTriangle, Info, TrendingUp } from "lucide-react";
+import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, AlertTriangle, Info } from "lucide-react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
-import { usePortfolio } from "@/hooks/use-portfolio";
+import { usePortfolio, type PortfolioPosition } from "@/hooks/use-portfolio";
 import { useCollateralBalances } from "@/hooks/use-token-balance";
 import { useAccountDbr } from "@/hooks/use-account-position";
 import {
@@ -66,8 +66,9 @@ function HeaderCell({ children, className }: { children: React.ReactNode; classN
 }
 
 type MarketSortKey = "market" | "cf" | "tvl" | "debt" | "available" | "underlyingApy" | "yield";
+type PositionSortKey = "market" | "deposits" | "debt" | "borrowLimit" | "cf" | "underlyingApy";
 
-function SortHeader({
+function SortHeader<K extends string>({
   label,
   sortKey,
   sort,
@@ -75,9 +76,9 @@ function SortHeader({
   className,
 }: {
   label: string;
-  sortKey: MarketSortKey;
-  sort: { key: MarketSortKey; dir: "asc" | "desc" } | null;
-  onSort: (k: MarketSortKey) => void;
+  sortKey: K;
+  sort: { key: K; dir: "asc" | "desc" } | null;
+  onSort: (k: K) => void;
   className?: string;
 }) {
   const active = sort?.key === sortKey;
@@ -375,9 +376,34 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
   const { dbrRefPrice, saveDbrRefPrice } = useDbrRefPrice(address);
   const [yieldDialogOpen, setYieldDialogOpen] = useState(false);
   const [refPriceDialogOpen, setRefPriceDialogOpen] = useState(false);
+  const [posSort, setPosSort] = useState<{ key: PositionSortKey; dir: "asc" | "desc" } | null>(null);
+
+  const onPosSort = (k: PositionSortKey) =>
+    setPosSort((prev) => (prev?.key === k ? { key: k, dir: prev.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "desc" }));
 
   // hide dust positions in phasing-out markets (deposits below $1)
-  const positions = allPositions.filter((p) => !(p.market.isPhasingOut && p.depositsUsd < 1));
+  const positionsUnsorted = allPositions.filter((p) => !(p.market.isPhasingOut && p.depositsUsd < 1));
+
+  const positions = useMemo(() => {
+    if (!posSort) return positionsUnsorted;
+    const dir = posSort.dir === "asc" ? 1 : -1;
+    const val = (p: PortfolioPosition): number | string => {
+      switch (posSort.key) {
+        case "market": return p.market.name.toLowerCase();
+        case "deposits": return p.depositsUsd;
+        case "debt": return p.debt;
+        case "borrowLimit": return p.debt > 0 ? 100 - p.perc : -1;
+        case "cf": return p.market.collateralFactor;
+        case "underlyingApy": return p.market.supplyApy + (p.market.extraApy || 0);
+      }
+    };
+    return [...positionsUnsorted].sort((a, b) => {
+      const av = val(a);
+      const bv = val(b);
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
+      return String(av).localeCompare(String(bv)) * dir;
+    });
+  }, [positionsUnsorted, posSort]);
 
   if (!isConnected) return null;
   if (isLoading) return <Skeleton className="h-24 w-full rounded-xl" />;
@@ -483,108 +509,97 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
       )}
 
       {positions.length > 0 && (
-        <div className="flex pt-3 flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <h2 className="text-lg font-semibold tracking-wide text-foreground">
-            My Isolated Positions ({shortenNumber(totalDepositsUsd, 2, true)})
-          </h2>
+        <div className="overflow-hidden rounded-xl border border-primary/25">
+          {/* ── header row: title + yield stats ── */}
+          <div className="bg-primary/[0.04] px-4 py-3">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <h2 className="text-[18px] font-semibold tracking-wide text-foreground">
+                My Isolated Positions
+                <span className="ml-1.5 text-muted-foreground">{shortenNumber(totalDepositsUsd, 2, true)}</span>
+              </h2>
 
-          {/* Current Yield / Net-Yield */}
-          {hasYield && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <button
-                type="button"
-                onClick={() => setYieldDialogOpen(true)}
-                className="flex underline cursor-pointer items-center [text-decoration-skip-ink:none] text-md font-medium text-success"
-              >
-                Current Yield:&nbsp;
-                <span className="tabular-nums font-bold">{formatDollar(totalMonthlyYield, 2)}/mo</span>
-                &nbsp;
-                <TooltipProvider delayDuration={200}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => e.preventDefault()}
-                        className="rounded-full p-0.5 text-success/60 transition-colors hover:text-success"
-                      >
-                        <Info className="size-3.5" />
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom" className="max-w-xs">
-                      <p className="text-sm"><span className="font-bold">Estimated</span> monthly earnings from your deposits <span className="font-bold">at current yield and prices</span>. Does not account for borrowing cost.</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              </button>
-
-              {dbrRefPrice ? (
-                <button
-                  type="button"
-                  onClick={() => setYieldDialogOpen(true)}
-                  className={cn(
-                    "flex items-center text-md [text-decoration-skip-ink:none] underline cursor-pointer font-medium",
-                    totalMonthlyNetYield >= 0 ? "text-success" : "text-destructive",
-                  )}
-                >
-                  Net-Yield:&nbsp;
-                  <span className="tabular-nums font-bold">{formatDollar(totalMonthlyNetYield, 2)}/mo</span>
-                  &nbsp;
+              {hasYield && (
+                <div className="flex flex-wrap items-center gap-3">
                   <TooltipProvider delayDuration={200}>
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => e.preventDefault()}
-                          className={cn(
-                            "rounded-full p-0.5 transition-colors",
-                            totalMonthlyNetYield >= 0 ? "text-success/60 hover:text-success" : "text-destructive/60 hover:text-destructive",
-                          )}
+                        <button
+                          type="button"
+                          onClick={() => setYieldDialogOpen(true)}
+                          className="group flex cursor-pointer items-center gap-1.5 rounded-full border border-success/25 bg-success/[0.06] px-3 py-1 text-sm text-success transition-colors hover:border-success/40 hover:bg-success/10"
                         >
-                          <Info className="size-3.5" />
-                        </span>
+                          <span className="font-medium">Yield:</span>
+                          <span className="font-bold tabular-nums">{formatDollar(totalMonthlyYield, 2)}/mo</span>
+                          <Info className="size-3.5 text-success/40 transition-colors group-hover:text-success/70" />
+                        </button>
                       </TooltipTrigger>
                       <TooltipContent side="bottom" className="max-w-xs">
-                        <p className="text-sm"><span className="font-bold">Estimated</span> monthly earnings from your deposits <span className="font-bold">at current yield and prices</span> minus the monthly DBR burn at the <span className="font-bold">DBR reference price</span> you set.</p>
+                        <p className="text-sm"><span className="font-bold">Estimated</span> monthly earnings from your deposits <span className="font-bold">at current yield and prices</span>. Does not account for borrowing cost.</p>
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setRefPriceDialogOpen(true)}
-                  className="text-sm text-muted-foreground underline hover:text-foreground"
-                >
-                  Set DBR price ref for net-yield
-                </button>
+
+                  {dbrRefPrice ? (
+                    <TooltipProvider delayDuration={200}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => setYieldDialogOpen(true)}
+                            className={cn(
+                              "group flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors",
+                              totalMonthlyNetYield >= 0
+                                ? "border-success/25 bg-success/[0.06] text-success hover:border-success/40 hover:bg-success/10"
+                                : "border-destructive/25 bg-destructive/[0.06] text-destructive hover:border-destructive/40 hover:bg-destructive/10",
+                            )}
+                          >
+                            <span className="font-medium">Net:</span>
+                            <span className="font-bold tabular-nums">{formatDollar(totalMonthlyNetYield, 2)}/mo</span>
+                            <Info className={cn("size-3.5 transition-colors", totalMonthlyNetYield >= 0 ? "text-success/40 group-hover:text-success/70" : "text-destructive/40 group-hover:text-destructive/70")} />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom" className="max-w-xs">
+                          <p className="text-sm"><span className="font-bold">Estimated</span> monthly earnings from your deposits <span className="font-bold">at current yield and prices</span> minus the monthly DBR burn at the <span className="font-bold">DBR reference price</span> you set.</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setRefPriceDialogOpen(true)}
+                      className="cursor-pointer text-base text-muted-foreground underline decoration-muted-foreground/30 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground/50"
+                    >
+                      Set DBR ref for net-yield
+                    </button>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
-      )}
+          </div>
 
-      {positions.length > 0 && (
-        <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 px-4 md:grid">
-          <HeaderCell className="-ml-4">Market</HeaderCell>
-          <HeaderCell>Deposits</HeaderCell>
-          <HeaderCell>Debt</HeaderCell>
-          <HeaderCell>Borrow limit</HeaderCell>
-          <HeaderCell>C.F</HeaderCell>
-          <HeaderCell>Underlying APY</HeaderCell>
-          <div />
-        </div>
-      )}
+          {/* ── column labels ── */}
+          <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 border-t border-primary/15 bg-primary/[0.02] px-4 pt-4 pb-0 md:grid">
+            <SortHeader label="Market" sortKey="market" sort={posSort} onSort={onPosSort} className="pl-[48px]" />
+            <SortHeader label="Deposits" sortKey="deposits" sort={posSort} onSort={onPosSort} />
+            <SortHeader label="Debt" sortKey="debt" sort={posSort} onSort={onPosSort} />
+            <SortHeader label="Borrow limit" sortKey="borrowLimit" sort={posSort} onSort={onPosSort} />
+            <SortHeader label="C.F" sortKey="cf" sort={posSort} onSort={onPosSort} />
+            <SortHeader label="Underlying APY" sortKey="underlyingApy" sort={posSort} onSort={onPosSort} />
+            <div />
+          </div>
 
-      <div className="space-y-2">
-        {positions.map((p) => {
-          const risk = getRiskLevel(p.perc);
+          {/* ── position rows ── */}
+          {positions.map((p, idx) => {
+            const risk = getRiskLevel(p.perc);
+            const isLast = idx === positions.length - 1;
           return (
             <Link
               key={p.market.address}
               href={`/markets/${p.market.name}`}
-              className="relative grid grid-cols-2 items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-4 py-3.5 transition-colors hover:border-primary/50 md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]"
+              className={cn(
+                "relative grid grid-cols-2 items-center gap-2 bg-primary/[0.02] px-4 py-3.5 transition-colors hover:bg-primary/[0.06] md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]",
+                !isLast && "border-b border-primary/15",
+              )}
             >
               <WalletBalancePill market={p.market} balance={walletBalances[p.market.address.toLowerCase()] ?? 0} />
               <div className="flex items-center gap-3">
@@ -632,7 +647,8 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
             </Link>
           );
         })}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -744,7 +760,7 @@ export function MarketsExplorer() {
         </div>
 
         <div className={cn("hidden gap-2 px-4 md:grid", marketGrid(isLeverageView))}>
-          <SortHeader label="Market" sortKey="market" sort={sort} onSort={onSort} className="-ml-4" />
+          <SortHeader label="Market" sortKey="market" sort={sort} onSort={onSort} className="pl-[48px]" />
           <SortHeader label="TVL" sortKey="tvl" sort={sort} onSort={onSort} />
           <SortHeader label="Total Borrowed" sortKey="debt" sort={sort} onSort={onSort} />
           <SortHeader label="Available" sortKey="available" sort={sort} onSort={onSort} />
