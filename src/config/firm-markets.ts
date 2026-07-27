@@ -114,6 +114,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     startingBlock: 17313862,
     oracleStartingBlock: 18264581,
     claimMethod: "claimDBR",
+    rewardTypeLabel: 'DBR APR',
     hasStakingLikeRewards: true,
   },
   {

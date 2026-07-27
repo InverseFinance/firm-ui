@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
-import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, AlertTriangle, Info } from "lucide-react";
+import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, AlertTriangle, Info, TrendingUp } from "lucide-react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { usePortfolio } from "@/hooks/use-portfolio";
@@ -30,6 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
+import { YieldBreakdownDialog, DbrRefPriceDialog, buildYieldRows, useDbrRefPrice } from "@/components/markets/yield-breakdown-dialog";
 
 type CategoryKey =
   | "stableLev"
@@ -366,10 +367,14 @@ function MarketRow({
 }
 
 /** Connected user's positions, shown above the markets list. */
-function MyPositions() {
+function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
+  const { address } = useAccount();
   const { positions: allPositions, isConnected, isLoading } = usePortfolio();
   const accountDbr = useAccountDbr();
   const walletBalances = useCollateralBalances(allPositions.map((p) => p.market));
+  const { dbrRefPrice, saveDbrRefPrice } = useDbrRefPrice(address);
+  const [yieldDialogOpen, setYieldDialogOpen] = useState(false);
+  const [refPriceDialogOpen, setRefPriceDialogOpen] = useState(false);
 
   // hide dust positions in phasing-out markets (deposits below $1)
   const positions = allPositions.filter((p) => !(p.market.isPhasingOut && p.depositsUsd < 1));
@@ -383,8 +388,33 @@ function MyPositions() {
   const outOfDbr = showDbr && accountDbr.balance <= 0;
   const runwayDanger = outOfDbr || (isFinite(accountDbr.daysLeft) && accountDbr.daysLeft < 30);
 
+  // yield calculations
+  const yieldRows = buildYieldRows(positions, dbrRefPrice);
+  const totalMonthlyYield = yieldRows.reduce((s, r) => s + r.monthlyUsdYield, 0);
+  const totalMonthlyNetYield = yieldRows.reduce((s, r) => s + r.monthlyNetUsdYield, 0);
+  const hasYield = totalMonthlyYield > 0;
+
+  const totalDepositsUsd = positions.reduce((s, p) => s + p.depositsUsd, 0);
+
   return (
     <div className="space-y-3">
+      <YieldBreakdownDialog
+        open={yieldDialogOpen}
+        onOpenChange={setYieldDialogOpen}
+        positions={positions}
+        dbrRefPrice={dbrRefPrice}
+        liveDbrPrice={dbrPriceUsd}
+        onSaveDbrRefPrice={saveDbrRefPrice}
+      />
+
+      <DbrRefPriceDialog
+        open={refPriceDialogOpen}
+        onOpenChange={setRefPriceDialogOpen}
+        currentRefPrice={dbrRefPrice}
+        liveDbrPrice={dbrPriceUsd}
+        onSave={saveDbrRefPrice}
+      />
+
       {showDbr && (
         <Card
           className={cn(
@@ -404,7 +434,7 @@ function MyPositions() {
               >
                 <Flame className="size-4" />
               </span>
-              DBR runway
+              My DBR Runway
             </div>
             <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-4">
               <div>
@@ -453,18 +483,96 @@ function MyPositions() {
       )}
 
       {positions.length > 0 && (
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-          My Positions
-        </h2>
+        <div className="flex pt-3 flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <h2 className="text-lg font-semibold tracking-wide text-foreground">
+            My Isolated Positions ({shortenNumber(totalDepositsUsd, 2, true)})
+          </h2>
+
+          {/* Current Yield / Net-Yield */}
+          {hasYield && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <button
+                type="button"
+                onClick={() => setYieldDialogOpen(true)}
+                className="flex underline cursor-pointer items-center [text-decoration-skip-ink:none] text-md font-medium text-success"
+              >
+                Current Yield:&nbsp;
+                <span className="tabular-nums font-bold">{formatDollar(totalMonthlyYield, 2)}/mo</span>
+                &nbsp;
+                <TooltipProvider delayDuration={200}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => e.preventDefault()}
+                        className="rounded-full p-0.5 text-success/60 transition-colors hover:text-success"
+                      >
+                        <Info className="size-3.5" />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="max-w-xs">
+                      <p className="text-sm"><span className="font-bold">Estimated</span> monthly earnings from your deposits <span className="font-bold">at current yield and prices</span>. Does not account for borrowing cost.</p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </button>
+
+              {dbrRefPrice ? (
+                <button
+                  type="button"
+                  onClick={() => setYieldDialogOpen(true)}
+                  className={cn(
+                    "flex items-center text-md [text-decoration-skip-ink:none] underline cursor-pointer font-medium",
+                    totalMonthlyNetYield >= 0 ? "text-success" : "text-destructive",
+                  )}
+                >
+                  Net-Yield:&nbsp;
+                  <span className="tabular-nums font-bold">{formatDollar(totalMonthlyNetYield, 2)}/mo</span>
+                  &nbsp;
+                  <TooltipProvider delayDuration={200}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => e.preventDefault()}
+                          className={cn(
+                            "rounded-full p-0.5 transition-colors",
+                            totalMonthlyNetYield >= 0 ? "text-success/60 hover:text-success" : "text-destructive/60 hover:text-destructive",
+                          )}
+                        >
+                          <Info className="size-3.5" />
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" className="max-w-xs">
+                        <p className="text-sm"><span className="font-bold">Estimated</span> monthly earnings from your deposits <span className="font-bold">at current yield and prices</span> minus the monthly DBR burn at the <span className="font-bold">DBR reference price</span> you set.</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setRefPriceDialogOpen(true)}
+                  className="text-sm text-muted-foreground underline hover:text-foreground"
+                >
+                  Set DBR price ref for net-yield
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {positions.length > 0 && (
-        <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto] gap-2 px-4 md:grid">
+        <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 px-4 md:grid">
           <HeaderCell className="-ml-4">Market</HeaderCell>
           <HeaderCell>Deposits</HeaderCell>
           <HeaderCell>Debt</HeaderCell>
           <HeaderCell>Borrow limit</HeaderCell>
-          <HeaderCell>Liq. price</HeaderCell>
+          <HeaderCell>C.F</HeaderCell>
+          <HeaderCell>Underlying APY</HeaderCell>
           <div />
         </div>
       )}
@@ -476,7 +584,7 @@ function MyPositions() {
             <Link
               key={p.market.address}
               href={`/markets/${p.market.name}`}
-              className="relative grid grid-cols-2 items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-4 py-3.5 transition-colors hover:border-primary/50 md:grid-cols-[2fr_1fr_1fr_1fr_1.2fr_auto]"
+              className="relative grid grid-cols-2 items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-4 py-3.5 transition-colors hover:border-primary/50 md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]"
             >
               <WalletBalancePill market={p.market} balance={walletBalances[p.market.address.toLowerCase()] ?? 0} />
               <div className="flex items-center gap-3">
@@ -502,9 +610,23 @@ function MyPositions() {
                 </span>
               </div>
               <div className="hidden md:block">
-                <span className="tabular-nums">
-                  {p.liquidationPrice ? formatDollar(p.liquidationPrice, 2) : "—"}
+                <span className="tabular-nums font-medium">
+                  {formatPercent(p.market.collateralFactor * 100, 0)}
                 </span>
+              </div>
+              <div className="hidden flex-col items-start gap-0.5 text-left md:flex">
+                {(p.market.supplyApy + (p.market.extraApy || 0)) > 0 ? (
+                  <span className="inline-flex items-center whitespace-nowrap rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-success">
+                    {underlyingApyText(p.market)}
+                  </span>
+                ) : (
+                  <span className="tabular-nums text-muted-foreground">{underlyingApyText(p.market)}</span>
+                )}
+                {p.market.points && p.market.points > 0 ? (
+                  <PointsBadge market={p.market} />
+                ) : p.market.rewardTypeLabel ? (
+                  <span className="truncate text-xs text-muted-foreground">{p.market.rewardTypeLabel}</span>
+                ) : null}
               </div>
               <ChevronRight className="hidden size-4 text-muted-foreground md:block" />
             </Link>
@@ -581,11 +703,11 @@ export function MarketsExplorer() {
 
   return (
     <div className="space-y-6">
-      {isConnected && <MyPositions />}
+      {isConnected && <MyPositions dbrPriceUsd={dbrPriceUsd} />}
 
       <div className="space-y-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+          <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-foreground">
             Markets
             {/* {!isLoading && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">

@@ -28,7 +28,7 @@ export default function MarketsPage() {
             fixed rate
           </span>
         </h1>
-        <p className="max-w-2xl text-muted-foreground sm:text-lg">
+        <p className="max-w-3xl text-muted-foreground sm:text-lg">
           FiRM is an isolated, safety-first lending protocol. Deposit collateral, hold DBR to fix your
           borrow rate, and manage your loan on your terms, no variable-rate surprises.
         </p>

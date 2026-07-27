@@ -1,0 +1,376 @@
+"use client";
+
+import { useState, useCallback, useEffect } from "react";
+import { TrendingUp, Pencil } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { AssetIcon } from "@/components/markets/asset-icon";
+import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import type { FirmMarket } from "@/types/firm";
+import type { PortfolioPosition } from "@/hooks/use-portfolio";
+
+// ---------- helpers ----------
+
+function getMonthlyUsdYield(depositsUsd: number, totalApy: number): number {
+  return (depositsUsd * totalApy) / 100 / 12;
+}
+
+export type YieldRow = PortfolioPosition & {
+  totalApy: number;
+  monthlyUsdYield: number;
+  monthlyDbrBurn: number;
+  monthlyDbrBurnUsd: number;
+  monthlyNetUsdYield: number;
+};
+
+export function buildYieldRows(
+  positions: PortfolioPosition[],
+  dbrRefPrice: number | null,
+): YieldRow[] {
+  return positions
+    .filter((p) => p.depositsUsd > 1 || p.debt > 1)
+    .map((p) => {
+      const totalApy = (p.market.supplyApy || 0) + (p.market.extraApy || 0);
+      const monthlyUsdYield = getMonthlyUsdYield(p.depositsUsd, totalApy);
+      const monthlyDbrBurn = p.debt / 12;
+      const monthlyDbrBurnUsd = dbrRefPrice ? monthlyDbrBurn * dbrRefPrice : 0;
+      const monthlyNetUsdYield = dbrRefPrice
+        ? monthlyUsdYield - monthlyDbrBurnUsd
+        : 0;
+      return {
+        ...p,
+        totalApy,
+        monthlyUsdYield,
+        monthlyDbrBurn,
+        monthlyDbrBurnUsd,
+        monthlyNetUsdYield,
+      };
+    });
+}
+
+// ---------- local-storage for dbr ref price ----------
+
+const DBR_REF_KEY = (account: string) => `dbr-user-ref-price-${account.toLowerCase()}`;
+
+function readDbrRefPrice(account: string | undefined): number | null {
+  if (!account) return null;
+  try {
+    const raw = localStorage.getItem(DBR_REF_KEY(account));
+    if (!raw) return null;
+    const v = parseFloat(raw);
+    return isNaN(v) ? null : v;
+  } catch {
+    return null;
+  }
+}
+
+function saveDbrRefPrice(account: string, value: number) {
+  try {
+    localStorage.setItem(DBR_REF_KEY(account), String(value));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+// ---------- hooks ----------
+
+export function useDbrRefPrice(account: string | undefined) {
+  const [price, setPrice] = useState<number | null>(() => readDbrRefPrice(account));
+
+  // sync when account changes
+  useEffect(() => {
+    setPrice(readDbrRefPrice(account));
+  }, [account]);
+
+  const save = useCallback(
+    (v: number) => {
+      if (!account) return;
+      saveDbrRefPrice(account, v);
+      setPrice(v);
+    },
+    [account],
+  );
+
+  return { dbrRefPrice: price, saveDbrRefPrice: save };
+}
+
+// ---------- sub-dialog: set DBR ref price ----------
+
+export function DbrRefPriceDialog({
+  open,
+  onOpenChange,
+  currentRefPrice,
+  liveDbrPrice,
+  onSave,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  currentRefPrice: number | null;
+  liveDbrPrice: number;
+  onSave: (v: number) => void;
+}) {
+  const [input, setInput] = useState(currentRefPrice ? String(currentRefPrice) : "");
+
+  // reset input when dialog opens
+  useEffect(() => {
+    if (open) setInput(currentRefPrice ? String(currentRefPrice) : "");
+  }, [open, currentRefPrice]);
+
+  const parsed = parseFloat(input);
+  const valid = !isNaN(parsed) && parsed > 0;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>DBR price reference</DialogTitle>
+          <DialogDescription>
+            Set a <span className="font-semibold text-foreground">DBR reference price</span> that
+            will be used to calculate your net-yield. This is typically the price at which you
+            bought your DBR.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <Input
+            placeholder="Reference DBR price, example: 0.05"
+            value={input}
+            onChange={(e) =>
+              setInput(
+                e.target.value
+                  .replace(/[^0-9.]/g, "")
+                  .replace(/(\..*)\./g, "$1"),
+              )
+            }
+          />
+          <button
+            type="button"
+            className="text-sm text-muted-foreground underline hover:text-foreground"
+            onClick={() => setInput(parseFloat(liveDbrPrice.toFixed(4)).toString())}
+          >
+            Use current market price ({shortenNumber(liveDbrPrice, 4, true)})
+          </button>
+
+          {valid && (
+            <p className="text-sm text-muted-foreground">
+              Equivalent fixed borrow rate:{" "}
+              <span className="font-semibold text-foreground">
+                {shortenNumber(parsed * 100, 2)}%
+              </span>
+            </p>
+          )}
+
+          <Button
+            className="w-full"
+            disabled={!valid}
+            onClick={() => {
+              onSave(parsed);
+              onOpenChange(false);
+            }}
+          >
+            Save
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------- yield table ----------
+
+function YieldTable({ rows }: { rows: YieldRow[] }) {
+  const hasRefPrice = rows.length > 0 && rows[0].monthlyDbrBurnUsd > 0;
+  return (
+    <div className="w-full overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <th className="pb-2 pr-4 font-medium">Market</th>
+            <th className="pb-2 pr-4 font-medium">Deposits</th>
+            <th className="pb-2 pr-4 font-medium">Total APY</th>
+            <th className="pb-2 pr-4 font-medium">Monthly Yield</th>
+            {hasRefPrice && (
+              <>
+                <th className="pb-2 pr-4 font-medium">Monthly Cost</th>
+                <th className="pb-2 font-medium">Monthly Net-Yield</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows
+            .filter((r) => r.monthlyUsdYield > 0 || r.debt > 1)
+            .map((r) => (
+              <tr key={r.market.address} className="border-b border-border/40">
+                <td className="py-2.5 pr-4">
+                  <div className="flex items-center gap-2">
+                    <AssetIcon market={r.market} size={22} />
+                    <span className="font-medium">{r.market.name}</span>
+                  </div>
+                </td>
+                <td className="py-2.5 pr-4 tabular-nums">
+                  {formatDollar(r.depositsUsd, 2)}
+                </td>
+                <td className="py-2.5 pr-4 tabular-nums">
+                  {r.totalApy > 0 ? (
+                    <span className="text-success">{formatPercent(r.totalApy)}</span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="py-2.5 pr-4 tabular-nums">
+                  {r.monthlyUsdYield > 0 ? (
+                    <span className="text-success">{formatDollar(r.monthlyUsdYield, 2)}</span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                {hasRefPrice && (
+                  <>
+                    <td className="py-2.5 pr-4 tabular-nums text-destructive">
+                      {r.monthlyDbrBurnUsd > 0
+                        ? `-${formatDollar(r.monthlyDbrBurnUsd, 2)}`
+                        : "—"}
+                    </td>
+                    <td
+                      className={cn(
+                        "py-2.5 tabular-nums font-medium",
+                        r.monthlyNetUsdYield >= 0 ? "text-success" : "text-destructive",
+                      )}
+                    >
+                      {formatDollar(r.monthlyNetUsdYield, 2)}
+                    </td>
+                  </>
+                )}
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------- main dialog ----------
+
+export function YieldBreakdownDialog({
+  open,
+  onOpenChange,
+  positions,
+  dbrRefPrice,
+  liveDbrPrice,
+  onSaveDbrRefPrice,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  positions: PortfolioPosition[];
+  dbrRefPrice: number | null;
+  liveDbrPrice: number;
+  onSaveDbrRefPrice: (v: number) => void;
+}) {
+  const [refPriceOpen, setRefPriceOpen] = useState(false);
+  const rows = buildYieldRows(positions, dbrRefPrice);
+  const totalMonthlyYield = rows.reduce((s, r) => s + r.monthlyUsdYield, 0);
+  const totalMonthlyNetYield = rows.reduce((s, r) => s + r.monthlyNetUsdYield, 0);
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-success/10 text-success">
+                <TrendingUp className="size-4" />
+              </span>
+              Yield breakdown
+            </DialogTitle>
+            <DialogDescription>
+              Monthly yield estimated from your current deposits and APYs across all markets.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {/* totals summary */}
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-border/70 bg-muted/30 px-4 py-3">
+              <div>
+                <div className="text-xs text-muted-foreground">Total Monthly Yield</div>
+                <div className="text-lg font-semibold tabular-nums text-success">
+                  {formatDollar(totalMonthlyYield, 2)}
+                </div>
+              </div>
+
+              {dbrRefPrice ? (
+                <div>
+                  <div className="text-xs text-muted-foreground">Total Monthly Net-Yield</div>
+                  <div
+                    className={cn(
+                      "text-lg font-semibold tabular-nums",
+                      totalMonthlyNetYield >= 0 ? "text-success" : "text-destructive",
+                    )}
+                  >
+                    {formatDollar(totalMonthlyNetYield, 2)}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="ml-auto flex items-center gap-2 text-sm">
+                <span className="text-muted-foreground">
+                  DBR ref:{" "}
+                  {dbrRefPrice ? (
+                    <span className="font-medium text-foreground">
+                      {shortenNumber(dbrRefPrice, 4, true)}
+                    </span>
+                  ) : (
+                    <span className="italic">not set</span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRefPriceOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Pencil className="size-3" />
+                  {dbrRefPrice ? "Update" : "Set"}
+                </button>
+              </div>
+            </div>
+
+            {/* info message */}
+            {!dbrRefPrice && (
+              <div className="rounded-lg bg-primary/5 border border-primary/20 px-3 py-2 text-sm text-muted-foreground">
+                Set a <span className="font-semibold text-foreground">DBR reference price</span> to
+                see your <span className="font-semibold text-foreground">net-yield</span>{" "}
+                (yield minus borrowing costs). This is typically the price at which you bought
+                your DBR.
+              </div>
+            )}
+
+            {/* table */}
+            {rows.length > 0 ? (
+              <YieldTable rows={rows} />
+            ) : (
+              <div className="py-8 text-center text-sm text-muted-foreground">
+                No positions with yield found.
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <DbrRefPriceDialog
+        open={refPriceOpen}
+        onOpenChange={setRefPriceOpen}
+        currentRefPrice={dbrRefPrice}
+        liveDbrPrice={liveDbrPrice}
+        onSave={onSaveDbrRefPrice}
+      />
+    </>
+  );
+}

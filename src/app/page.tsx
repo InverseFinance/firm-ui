@@ -189,7 +189,7 @@ export default function LandingPage() {
 
             <p className="mx-auto mt-5 max-w-xl text-pretty text-muted-foreground sm:text-lg lg:mx-0">
               FiRM is an isolated, safety-first lending protocol. Deposit collateral, hold DBR to fix your
-              borrow rate, and manage your loan entirely on your terms.
+              borrow rate, and manage your loan on your terms.
             </p>
 
             <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row lg:justify-start">
