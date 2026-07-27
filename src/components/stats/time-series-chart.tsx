@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import {
   Area,
   CartesianGrid,
@@ -52,10 +52,28 @@ export function TimeSeriesChart({
   dualAxis?: boolean;
 }) {
   const [range, setRange] = useState<RangeKey>(defaultRange);
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
   // namespace gradient ids per instance — SVG ids are document-global, so plain
   // ids like "grad-burn" collide across charts and resolve to the wrong fill
   const uid = useId().replace(/:/g, "");
   const gradId = (key: string) => `grad-${uid}-${key}`;
+
+  const toggleSeries = useCallback((key: string) => {
+    setHidden((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        // keep at least one visible
+        const visibleCount = series.length - next.size;
+        if (visibleCount <= 1) return prev;
+        next.add(key);
+      }
+      return next;
+    });
+  }, [series.length]);
+
+  const visibleSeries = series.filter((s) => !hidden.has(s.key));
 
   const view = useMemo(() => {
     const days = RANGES.find((r) => r.key === range)!.days;
@@ -64,11 +82,11 @@ export function TimeSeriesChart({
     return data.filter((d) => d.time >= cutoff);
   }, [data, range]);
 
-  const leftFormat = series.find((s) => (s.axis ?? "left") === "left")?.format;
-  const rightFormat = series.find((s) => s.axis === "right")?.format;
+  const leftFormat = visibleSeries.find((s) => (s.axis ?? "left") === "left")?.format;
+  const rightFormat = visibleSeries.find((s) => s.axis === "right")?.format;
 
   // split-color gradient offset (zero crossing) for net-issuance style series
-  const splitSeries = series.find((s) => s.split);
+  const splitSeries = visibleSeries.find((s) => s.split);
   const splitOffset = useMemo(() => {
     if (!splitSeries) return 0;
     const vals = view
@@ -82,6 +100,13 @@ export function TimeSeriesChart({
     const off = max / (max - min);
     return isFinite(off) ? Math.min(1, Math.max(0, off)) : 0;
   }, [view, splitSeries]);
+
+  // color map for tooltip
+  const colorByName = useMemo(() => {
+    const map = new Map<string, string>();
+    series.forEach((s) => map.set(s.name, s.color));
+    return map;
+  }, [series]);
 
   return (
     <div className="space-y-2">
@@ -162,24 +187,43 @@ export function TimeSeriesChart({
                 />
               )}
               <Tooltip
-                contentStyle={{
-                  backgroundColor: "var(--color-popover)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
-                labelStyle={{ color: "var(--color-foreground)", marginBottom: 4 }}
-                itemStyle={{ color: "var(--color-foreground)" }}
-                labelFormatter={(t) => new Date(Number(t)).toLocaleDateString()}
-                formatter={(value, name) => {
-                  const s = series.find((x) => x.name === name);
-                  return [s ? s.format(Number(value)) : String(value), name];
+                content={({ active, payload, label }) => {
+                  if (!active || !payload?.length) return null;
+                  return (
+                    <div style={{ backgroundColor: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 8, fontSize: 12, padding: "8px 12px" }}>
+                      <div style={{ color: "var(--color-foreground)", marginBottom: 4 }}>{new Date(Number(label)).toLocaleDateString()}</div>
+                      {payload.map((entry) => {
+                        const s = series.find((x) => x.key === entry.dataKey);
+                        const color = s?.color ?? "var(--color-foreground)";
+                        return (
+                          <div key={String(entry.dataKey)} style={{ color, padding: "1px 0" }}>
+                            {s?.name ?? entry.name}: {s ? s.format(Number(entry.value)) : String(entry.value)}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
                 }}
               />
               {splitSeries && (
                 <ReferenceLine yAxisId="left" y={0} stroke="var(--color-border)" />
               )}
-              <Legend formatter={(v) => <span style={{ fontSize: 12 }}>{v}</span>} iconType="plainline" />
+              <Legend
+                onClick={(e) => {
+                  const s = series.find((x) => x.name === e.value);
+                  if (s) toggleSeries(s.key);
+                }}
+                formatter={(value) => {
+                  const s = series.find((x) => x.name === value);
+                  const isHidden = s ? hidden.has(s.key) : false;
+                  return (
+                    <span style={{ fontSize: 12, cursor: "pointer", opacity: isHidden ? 0.35 : 1 }}>
+                      {value}
+                    </span>
+                  );
+                }}
+                iconType="plainline"
+              />
               {series.map((s) =>
                 (s.type ?? "area") === "line" ? (
                   <Line
@@ -192,6 +236,7 @@ export function TimeSeriesChart({
                     strokeWidth={2}
                     dot={false}
                     isAnimationActive={false}
+                    hide={hidden.has(s.key)}
                   />
                 ) : (
                   <Area
@@ -206,6 +251,7 @@ export function TimeSeriesChart({
                     fillOpacity={1}
                     dot={false}
                     isAnimationActive={false}
+                    hide={hidden.has(s.key)}
                   />
                 ),
               )}

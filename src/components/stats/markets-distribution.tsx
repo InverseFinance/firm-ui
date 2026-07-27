@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { PieChart as PieIcon, Receipt, type LucideIcon } from "lucide-react";
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { useMarkets } from "@/hooks/use-markets";
@@ -51,7 +51,32 @@ function DistributionPie({
   isLoading: boolean;
   icon: LucideIcon;
 }) {
-  const total = slices.reduce((s, e) => s + e.value, 0);
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+
+  const toggleSlice = useCallback((name: string) => {
+    setHidden((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) {
+        next.delete(name);
+      } else {
+        const visibleCount = slices.length - next.size;
+        if (visibleCount <= 1) return prev;
+        next.add(name);
+      }
+      return next;
+    });
+  }, [slices.length]);
+
+  const visibleSlices = slices.filter((s) => !hidden.has(s.name));
+  const total = visibleSlices.reduce((s, e) => s + e.value, 0);
+
+  // build color map from original slices so colors stay stable
+  const colorByName = useMemo(() => {
+    const map = new Map<string, string>();
+    slices.forEach((s, i) => map.set(s.name, PALETTE[i % PALETTE.length]));
+    return map;
+  }, [slices]);
+
   return (
     <Card>
       <CardHeader>
@@ -72,28 +97,44 @@ function DistributionPie({
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={slices} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="75%" paddingAngle={2} stroke="none">
-                  {slices.map((_, i) => (
-                    <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
+                <Pie data={visibleSlices} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="75%" paddingAngle={2} stroke="none">
+                  {visibleSlices.map((s) => (
+                    <Cell key={s.name} fill={colorByName.get(s.name) ?? PALETTE[0]} />
                   ))}
                 </Pie>
                 <Tooltip
-                  contentStyle={{
-                    backgroundColor: "var(--color-popover)",
-                    border: "1px solid var(--color-border)",
-                    borderRadius: 8,
-                    fontSize: 12,
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const entry = payload[0];
+                    const name = String(entry.name);
+                    const val = Number(entry.value);
+                    const color = colorByName.get(name) ?? "var(--color-foreground)";
+                    return (
+                      <div style={{ backgroundColor: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 8, fontSize: 12, padding: "8px 12px" }}>
+                        <div style={{ color }}>
+                          {name}: {formatDollar(val, 0)} ({total > 0 ? ((val / total) * 100).toFixed(1) : 0}%)
+                        </div>
+                      </div>
+                    );
                   }}
-                  itemStyle={{ color: "var(--color-foreground)" }}
-                  formatter={(value, name) => [
-                    `${formatDollar(Number(value), 0)} (${total > 0 ? ((Number(value) / total) * 100).toFixed(1) : 0}%)`,
-                    String(name),
-                  ]}
                 />
                 <Legend
-                  formatter={(value) => <span style={{ fontSize: 12 }}>{value}</span>}
+                  onClick={(e) => toggleSlice(String(e.value))}
+                  formatter={(value) => {
+                    const isHidden = hidden.has(String(value));
+                    return (
+                      <span style={{ fontSize: 12, cursor: "pointer", opacity: isHidden ? 0.35 : 1 }}>
+                        {value}
+                      </span>
+                    );
+                  }}
                   iconType="circle"
                   iconSize={8}
+                  payload={slices.map((s, i) => ({
+                    value: s.name,
+                    type: "circle" as const,
+                    color: PALETTE[i % PALETTE.length],
+                  }))}
                 />
               </PieChart>
             </ResponsiveContainer>
