@@ -13,6 +13,7 @@ export type FirmToken = {
   isWrappedChainCoin?: boolean;
   isStable?: boolean;
   isLP?: boolean;
+  isYearnV2LP?: boolean;
   isCrvLP?: boolean;
   pairs?: string[];
   link?: string;

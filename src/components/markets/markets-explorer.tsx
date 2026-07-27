@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
-import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, AlertTriangle } from "lucide-react";
+import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, AlertTriangle, Info } from "lucide-react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { usePortfolio } from "@/hooks/use-portfolio";
@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
 
@@ -121,6 +122,83 @@ function PointsBadge({ market, leverage }: { market: FirmMarket; leverage?: numb
   );
 }
 
+const MARKET_INFOS: Record<string, { name: string; fullname: string; description: string; getLink: string }> = {
+  INV: { name: "INV", fullname: "Inverse DAO", description: "The Governance token of the Inverse Finance DAO, staking it prevents from being diluted if new tokens are minted and the stakers also get real-yield with DBR rewards.", getLink: "https://swap.defillama.com/?chain=ethereum&from=0x865377367054516e17014ccded1e7d814edc9ce4&to=0x41d5d79431a913c4ae7d69a668ecdfe5ff9dfb68" },
+  WETH: { name: "WETH", fullname: "Wrapped ETH", description: "In this market you can use ETH or Wrapped ETH", getLink: "https://swap.defillama.com/?chain=ethereum&from=0x865377367054516e17014ccded1e7d814edc9ce4&to=0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" },
+  sFRAX: { name: "sFRAX", fullname: "Staked FRAX", description: "sFRAX is an ERC4626 staking vault that distributes part of the Frax Protocol yield weekly to stakers denominated in FRAX stablecoins.", getLink: "https://app.frax.finance/sfrax/stake" },
+  DAI: { name: "DAI", fullname: "Dai Stablecoin", description: "When DAI is deposited on FiRM it is automatically staked in the DAI Savings Rate contract to benefit from the yield, the staked version of DAI is known as sDAI.", getLink: "https://app.spark.fi/" },
+  CVX: { name: "CVX", fullname: "Convex Token", description: "CVX is the native platform token for Convex Finance", getLink: "https://swap.defillama.com/?chain=ethereum&from=0x865377367054516e17014ccded1e7d814edc9ce4&to=0x4e3fbd56cd56c3e72c1403e103b45db9da5b9d2b" },
+  cvxCRV: { name: "cvxCRV", fullname: "Convex CRV", description: "Stake the CRV token to get cvxCRV, when deposited on FiRM you still get all the rewards of cvxCRV", getLink: "https://curve.convexfinance.com/stake" },
+  cvxFXS: { name: "cvxFXS", fullname: "Convex FXS", description: "Stake the FXS (Frax Share token) to get cvxFXS, when deposited on FiRM you still get all the rewards of cvxFXS", getLink: "https://frax.convexfinance.com/stake" },
+  CRV: { name: "CRV", fullname: "Curve Token", description: "CRV is the native platform token for Curve Finance", getLink: "https://swap.defillama.com/?chain=ethereum&from=0x865377367054516e17014ccded1e7d814edc9ce4&to=0xd533a949740bb3306d119cc777fa900ba034cd52" },
+  stETH: { name: "stETH", fullname: "Staked ETH", description: "Liquid staked ETH by Lido, rebasing token", getLink: "https://stake.lido.fi/" },
+  wstETH: { name: "wstETH", fullname: "Wrapped Staked ETH", description: "Wrapped version of stETH with no rebasing", getLink: "https://stake.lido.fi/wrap" },
+  "st-yETH": { name: "st-yETH", fullname: "Staked yETH", description: "Staked version of yETH, a user-governed liquidity pool token consisting of various Ethereum Liquid Staking Derivatives (LSTs), by Yearn", getLink: "https://yeth.yearn.fi/" },
+  "st-yCRV": { name: "st-yCRV", fullname: "Staked yCRV", description: "Staked version of yCRV, which is Yearn's veCRV yLocker product. It is designed to tokenize the different benefits of a veCRV position in a simple, user-friendly way", getLink: "https://ycrv.yearn.fi/app/deposit" },
+  WBTC: { name: "WBTC", fullname: "Wrapped Bitcoin", description: 'Wrapped "There is no second best"', getLink: "https://swap.defillama.com/?chain=ethereum&from=0x865377367054516e17014ccded1e7d814edc9ce4&to=0x2260fac5e5542a773aa44fbcfedf7c193bc2c599" },
+  gOHM: { name: "gOHM", fullname: "Governance OHM", description: "gOHM, or Governance OHM, is an ERC-20 token used for proposing upgrades to Olympus protocol. gOHM can be obtained by wrapping OHM.", getLink: "https://app.olympusdao.finance/#/my-balances" },
+  COMP: { name: "COMP", fullname: "Compound Finance", description: "COMP is the native platform token for Compound Finance, when depositing COMP on FiRM you keep your Governance Rights thanks to the Personal Collateral Escrow design.", getLink: "https://swap.defillama.com/?chain=ethereum&from=0x865377367054516e17014ccded1e7d814edc9ce4&tab=swap&to=0xc00e94cb662c3520282e6f5717214004a7f26888" },
+  sUSDe: { name: "sUSDe", fullname: "Staked sUSDe", description: "sUSDe is staked USDe which is a synthetic stablecoin by Ethena, backed with crypto assets and corresponding short futures positions.", getLink: "https://app.ethena.fi/stake" },
+  cbBTC: { name: "cbBTC", fullname: "Coinbase Wrapped Bitcoin", description: "Coinbase Wrapped BTC is a token backed 1:1 by native Bitcoin held by Coinbase, seamlessly compatible with DeFi applications.", getLink: "https://swap.defillama.com/?chain=ethereum&from=0x865377367054516e17014ccded1e7d814edc9ce4&to=0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf" },
+};
+
+function getMarketInfos(market: FirmMarket) {
+  const info = MARKET_INFOS[market.name];
+  if (info) return info;
+  const symbol = market.underlying?.symbol || market.name;
+  const isPT = symbol.startsWith("PT-");
+  const isLP = market.underlying?.isLP;
+  const prefix = isPT ? "Pendle - " : "";
+  const suffix = isLP ? "" : " LP";
+  return {
+    name: market.name,
+    fullname: `${prefix}${market.underlying.name}${suffix}`,
+    description: market.underlying.isLP ?
+            (market.underlying.isYearnV2LP ?
+                `The Yearn Vault for the Curve ${market.underlyingSymbol} LP, the yearn vault auto-compounds the rewards of the LP increasing the vault token price`
+                : `The LP token for the ${market.underlyingSymbol} pool on Curve, when deposited on FiRM the LP token will be then deposited into ${market.isStakedaoStrategy ? 'Stakedao' : 'Convex'} to earn claimable rewards`)
+            : isPT ? `The Principal Token for the Pendle ${market.name} that is a fixed yield asset thanks to Pendle's split of yield-bearing assets into Principal and Yield tokens` : "",
+    getLink: market.underlying?.link || "",
+  };
+}
+
+/** Info icon with a tooltip showing market description and a link to get the underlying. */
+function MarketInfoTip({ market }: { market: FirmMarket }) {
+  const info = getMarketInfos(market);
+  return (
+    <TooltipProvider delayDuration={200}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={(e) => e.preventDefault()}
+            className="rounded-full p-0.5 text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Info className="size-3.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right" className="max-w-xs p-0">
+          <div className="space-y-2 px-3.5 py-3">
+            <p className="text-xl font-semibold text-foreground">{info.fullname}</p>
+            {info.description && <p className="text-[14px] leading-relaxed text-muted-foreground">{info.description}</p>}
+            {info.getLink && (
+              <a
+                href={info.getLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="underline text-lg font-bold inline-block text-primary"
+              >
+                Get {info.name}
+              </a>
+            )}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 /** Theme-inverted floating pill showing the wallet balance of a market's collateral. */
 function WalletBalancePill({ market, balance }: { market: FirmMarket; balance: number }) {
   const symbol = market.underlying?.symbol || market.collateralSymbol || market.name;
@@ -186,6 +264,7 @@ function MarketRow({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="truncate font-medium">{market.name}</span>
+            <MarketInfoTip market={market} />
             {market.isPhasingOut && (
               <Badge variant="muted" className="hidden sm:inline-flex">
                 Phasing out
