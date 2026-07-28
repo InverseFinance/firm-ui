@@ -369,17 +369,10 @@ export function BorrowForm({
     setLeverageLevel((lv) => (lv > maxLev ? Math.max(MIN_LEVERAGE, maxLev) : lv));
   }, [maxLev]);
 
-  // the slider emits every 0.01 while dragging — only quote once it settles
-  const [quotedLevel, setQuotedLevel] = useState(leverageLevel);
-  useEffect(() => {
-    const t = setTimeout(() => setQuotedLevel(leverageLevel), 300);
-    return () => clearTimeout(t);
-  }, [leverageLevel]);
-
   const { impact: upImpact, isLoading: upLoading } = useLeverageUpImpact(
     market,
     aleData,
-    quotedLevel,
+    leverageLevel,
     position.deposits,
     // raw input: collateral units, or DOLA when depositIsDola — the impact fn
     // converts the DOLA deposit via the Curve pool calc, and the final LP-out
@@ -399,8 +392,8 @@ export function BorrowForm({
     leverageDownActive && colNum > 0,
   );
 
-  // the shown impact is stale until the debounced level is quoted
-  const upPending = (upLoading || quotedLevel !== leverageLevel) && canLeverageUp;
+  // the slider commits on release, so a pending quote is the only stale case
+  const upPending = upLoading && canLeverageUp;
 
   const isValidLeverageUp = canLeverageUp && leverageUpActive;
   const levDola = isValidLeverageUp ? (upImpact?.dolaAmount ?? 0) : 0;

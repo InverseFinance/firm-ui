@@ -57,6 +57,10 @@ export function LeverageSlider({
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const svgRef = useRef<SVGSVGElement>(null);
   const dragging = useRef(false);
+  // level being dragged: the gauge follows the pointer, the parent is only
+  // notified on release (a quote is fetched for every committed level)
+  const [dragLevel, setDragLevel] = useState<number | null>(null);
+  const shownLevel = dragLevel ?? level;
 
   // the level is handled with a 0.01 granularity (both typed and dragged)
   const snap = (v: number) => Math.min(max, Math.max(min, Math.round(v * 100) / 100));
@@ -93,7 +97,7 @@ export function LeverageSlider({
   const bx = (t: number) => X0 + SPAN * t;
   const by = (t: number) => TY - 2 * RISE * t * (1 - t);
 
-  const frac = Math.max(0, Math.min(1, (level - min) / (max - min)));
+  const frac = Math.max(0, Math.min(1, (shownLevel - min) / (max - min)));
   const thumbX = bx(frac);
   const thumbY = by(frac);
 
@@ -127,17 +131,36 @@ export function LeverageSlider({
     return snap(min + t * (max - min));
   };
 
+  const drag = (clientX: number) => {
+    const v = pointerToLevel(clientX);
+    setDragLevel(v);
+    setText(v.toFixed(2));
+  };
+
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
     dragging.current = true;
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    onChange(pointerToLevel(e.clientX));
+    drag(e.clientX);
   };
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!dragging.current) return;
-    onChange(pointerToLevel(e.clientX));
+    drag(e.clientX);
   };
   const onUp = () => {
+    if (!dragging.current) return;
     dragging.current = false;
+    // commit the dragged level, once
+    if (dragLevel !== null) {
+      clearTimeout(timerRef.current);
+      onChange(dragLevel);
+      setDragLevel(null);
+    }
+  };
+  // interrupted drag (e.g. the browser took over the gesture): keep the current level
+  const onCancel = () => {
+    dragging.current = false;
+    setDragLevel(null);
+    setText(level.toFixed(2));
   };
 
   return (
@@ -150,7 +173,7 @@ export function LeverageSlider({
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
-        onPointerCancel={onUp}
+        onPointerCancel={onCancel}
       >
         <defs>
           <linearGradient id="lev-grad" gradientUnits="userSpaceOnUse" x1={X0} y1="0" x2={X2} y2="0">
