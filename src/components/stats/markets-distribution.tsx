@@ -119,22 +119,20 @@ function DistributionPie({
                   }}
                 />
                 <Legend
-                  onClick={(e) => toggleSlice(String(e.value))}
-                  formatter={(value) => {
-                    const isHidden = hidden.has(String(value));
-                    return (
-                      <span style={{ fontSize: 12, cursor: "pointer", opacity: isHidden ? 0.35 : 1 }}>
-                        {value}
-                      </span>
-                    );
-                  }}
-                  iconType="circle"
-                  iconSize={8}
-                  payload={slices.map((s, i) => ({
-                    value: s.name,
-                    type: "circle" as const,
-                    color: PALETTE[i % PALETTE.length],
-                  }))}
+                  content={() => (
+                    <ul style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8, padding: 0, margin: "12px 0 0", listStyle: "none" }}>
+                      {slices.map((s, i) => {
+                        const color = PALETTE[i % PALETTE.length];
+                        const isHidden = hidden.has(s.name);
+                        return (
+                          <li key={s.name} onClick={() => toggleSlice(s.name)} style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", opacity: isHidden ? 0.35 : 1 }}>
+                            <svg width={8} height={8}><circle cx={4} cy={4} r={4} fill={color} /></svg>
+                            <span style={{ fontSize: 12 }}>{s.name}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 />
               </PieChart>
             </ResponsiveContainer>
