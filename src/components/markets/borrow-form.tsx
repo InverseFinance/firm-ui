@@ -64,6 +64,9 @@ const MODES: { key: Mode; label: string }[] = [
   { key: "withdraw", label: "Withdraw" },
 ];
 
+// lowest leverage the slider offers — below that there is nothing to boost
+const MIN_LEVERAGE = 1.05;
+
 const DURATION_PRESETS = [
   { days: 30, label: "1 month" },
   { days: 90, label: "3 months" },
@@ -316,8 +319,7 @@ export function BorrowForm({
     }
     levWasEnabled.current = v;
   };
-  const maxLev = useMemo(() => maxLeverage(market), [market]);
-  const [leverageLevel, setLeverageLevel] = useState(() => Math.min(2, maxLeverage(market)));
+  const [leverageLevel, setLeverageLevel] = useState(2);
   const [aleSlippage, setAleSlippage] = useState(() => defaultAleSlippage(market));
   // LP-leverage initial deposit asset (collateral LP token or DOLA)
   const [depositAsset, setDepositAsset] = useState<"col" | "dola">("col");
@@ -348,6 +350,25 @@ export function BorrowForm({
   const canDepositDola = !!market.isAleWithoutSwap && !!aleData?.isTransformToDola;
   const depositIsDola = leverageUpActive && canDepositDola && depositAsset === "dola";
 
+  // The max leverage depends on the position, not only on the collateral factor:
+  // leverage applies to the resulting collateral (deposits + initial deposit) while
+  // the debt already borrowed keeps eating the credit line — so an existing position
+  // lowers the reachable max. A DOLA initial deposit is valued at the oracle price
+  // here (the exact pool conversion is async and only needed for the impact).
+  const baseColForLeverage = useMemo(() => {
+    const initial = depositIsDola ? (colNum * dolaPrice) / (market.price || 1) : colNum;
+    return position.deposits > 0 ? position.deposits + initial : initial;
+  }, [position.deposits, colNum, depositIsDola, dolaPrice, market.price]);
+  const maxLev = useMemo(
+    () => maxLeverage(market, baseColForLeverage, position.debt, true, dolaPrice, parseFloat(aleSlippage) || 0),
+    [market, baseColForLeverage, position.debt, dolaPrice, aleSlippage],
+  );
+  const canLeverageUp = maxLev > MIN_LEVERAGE;
+  // the max moves with the inputs and the position: keep the chosen level within it
+  useEffect(() => {
+    setLeverageLevel((lv) => (lv > maxLev ? Math.max(MIN_LEVERAGE, maxLev) : lv));
+  }, [maxLev]);
+
   const { impact: upImpact, isLoading: upLoading } = useLeverageUpImpact(
     market,
     aleData,
@@ -374,8 +395,8 @@ export function BorrowForm({
   const levDola = leverageUpActive ? (upImpact?.dolaAmount ?? 0) : 0;
   // in the DOLA-deposit case the impact's collateral estimate already covers the
   // total conversion (borrowed DOLA + deposited DOLA), via the Curve pool calc
-  console.log('upImpact', upImpact)
-  console.log('downImpact', downImpact)
+  // console.log('upImpact', upImpact)
+  // console.log('downImpact', downImpact)
   const expectedCollateralAdded = leverageUpActive ? (upImpact?.collateralAmount ?? 0) : 0;
   const quote = (levDola+(depositIsDola ? colNum : 0))/expectedCollateralAdded;
   const levColAdded = expectedCollateralAdded;
@@ -478,6 +499,8 @@ export function BorrowForm({
       const impactErr = leverageUpActive ? upImpact?.errorMsg : downImpact?.errorMsg;
       if (impactErr) return impactErr;
     }
+    if (leverageUpActive && !canLeverageUp && colNum > 0)
+      return "Not enough free borrowing power to leverage: repay debt or deposit more collateral.";
     if ((isDebtBorrow(mode) && debtNum > 0) || (leverageUpActive && levDola > 0)) {
       if (market.borrowPaused) return "Borrowing is paused for this market.";
       if (market.isPhasingOut) return "This market is phasing out: borrowing is disabled.";
@@ -516,7 +539,7 @@ export function BorrowForm({
     return null;
   }, [
     mode, colNum, debtNum, dbrCostNum, depositsDelta, debtDelta, position, market, dolaBalance,
-    maxWithdraw, leverageUpActive, leverageDownActive, upImpact, downImpact, levDola,
+    maxWithdraw, leverageUpActive, leverageDownActive, canLeverageUp, upImpact, downImpact, levDola,
     effectiveBorrowNum, minCollateralOut, depositIsDola, sellDbrActive, dbrSellNum, minDolaFromDbr,
     accountDbr.balance, nativeActive, ethBalance,
   ]);
@@ -926,7 +949,15 @@ export function BorrowForm({
               unitPriceUsd={depositIsDola ? dolaPrice : market.price}
             />
 
-            <LeverageSlider level={leverageLevel} min={1.05} max={maxLev} onChange={setLeverageLevel} />
+            {canLeverageUp ? (
+              <LeverageSlider level={leverageLevel} min={MIN_LEVERAGE} max={maxLev} onChange={setLeverageLevel} />
+            ) : (
+              <Msg tone="warn">
+                {position.debt > 0
+                  ? "Your current debt leaves no room to leverage. Repay some debt or deposit more collateral first."
+                  : "Enter an initial deposit to leverage."}
+              </Msg>
+            )}
             <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
 
             <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-sm">

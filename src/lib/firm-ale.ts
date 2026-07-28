@@ -29,6 +29,7 @@ import { getFirmSignature } from "@/lib/firm-sign";
 import { approxDbrAndDolaNeeded, ensureAllowance, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx";
 import { emitTxHash } from "@/lib/tx-events";
 import { API_BASE } from "@/lib/api";
+import { calcNewHealth, theoreticalMaxLeverage } from "@/lib/firm-math";
 
 /** Surface a submitted tx hash (for the pending toast's Etherscan link), then await its receipt. */
 async function confirmTx(hash: Hash): Promise<void> {
@@ -112,10 +113,80 @@ export function defaultAleSlippage(market: FirmMarket): string {
   return market.underlying?.isStable ? "0.05" : "0.1";
 }
 
-export function maxLeverage(market: FirmMarket): number {
-  // 1/(1-CF), with a safety margin so the max stays usable
-  const theoretical = 1 / (1 - market.collateralFactor * 0.98);
-  return Math.min(Math.floor(theoretical * 10) / 10, 10);
+/**
+ * Reachable leverage levels for a position, stepping by 0.01.
+ * Ported from FirmBoostInfos' `getSteps` (inverse-web): every step is health-simulated
+ * against the CURRENT deposits AND the CURRENT debt, so an already-indebted position
+ * gets a lower max than a fresh one — 1/(1-CF) only holds when there is no debt yet.
+ * `deposits` must include the initial deposit made in the same tx, if any.
+ */
+export function leverageSteps(
+  market: FirmMarket,
+  deposits: number,
+  debt: number,
+  isLeverageUp = true,
+  dolaPrice = 1,
+  aleSlippage = 0,
+): number[] {
+  const theoreticalMaxLevel = theoreticalMaxLeverage(market.collateralFactor);
+  // health floor the legacy app keeps the position above
+  const safeMinHealth = (market.collateralFactor >= 0.9 || market.underlying.isStable) ? 0.15 : 1.5;
+  const baseWorth = market.price ? deposits * market.price : 0;
+  const steps: number[] = [];
+
+  let level = 1;
+  let previousPerc: number | undefined;
+  // deleveraging: allow one last step past full repayment, the extra DOLA goes to the wallet
+  let doLastOne = false;
+
+  while (true) {
+    level += 0.01;
+    const effective = isLeverageUp ? level : 1 / level;
+    const desiredWorth = baseWorth * effective;
+    const deltaBorrow = (desiredWorth - baseWorth) * (1 / (dolaPrice || 1));
+    const targetCollateral = market.price ? desiredWorth / market.price : 0;
+
+    const { newPerc, newDebtSigned } = calcNewHealth(
+      market,
+      deposits,
+      debt,
+      targetCollateral - deposits,
+      deltaBorrow,
+    );
+
+    // the step before this one already crossed the floor → drop it too
+    if (previousPerc !== undefined && previousPerc >= safeMinHealth && newPerc < safeMinHealth) {
+      return steps.slice(0, -1);
+    }
+    if (newPerc <= safeMinHealth || (level+0.1) >= theoreticalMaxLevel || doLastOne) {
+      return steps;
+    }
+
+    steps.push(level);
+    doLastOne = newDebtSigned <= 0 && Math.abs(newDebtSigned) >= debt * (aleSlippage / 100);
+    previousPerc = newPerc;
+  }
+}
+
+/**
+ * Highest leverage the position can reach while staying above the safe health floor.
+ * Returns 1 when there is nothing left to leverage (e.g. already borrowed to the limit).
+ */
+export function maxLeverage(
+  market: FirmMarket,
+  deposits = 0,
+  debt = 0,
+  isLeverageUp = true,
+  dolaPrice = 1,
+  aleSlippage = 0,
+): number {
+  const theoreticalMaxLevel = theoreticalMaxLeverage(market.collateralFactor);
+  const steps = leverageSteps(market, deposits, debt, isLeverageUp, dolaPrice, aleSlippage);
+  const last = steps[steps.length - 1];
+  if (!last) return 1;
+  // deleverage rounds up so the max sits slightly above what repays all the debt
+  const rounded = isLeverageUp ? Math.floor(last * 100) / 100 : Math.ceil(last * 100) / 100;
+  return Math.min(rounded, (theoreticalMaxLevel-0.1));
 }
 
 /** The token the ALE swaps DOLA against for this market (PT markets swap the PT itself). */

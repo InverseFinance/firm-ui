@@ -52,7 +52,7 @@ function HealthBar({ perc }: { perc: number }) {
       <div className="flex items-center justify-between text-sm">
         <span className="text-muted-foreground">Borrow limit used</span>
         <span className="font-medium tabular-nums" style={{ color: RISK_COLORS[level] }}>
-          {formatPercent(100 - clamped, 1)}
+          {formatPercent(100 - clamped, 2)}
         </span>
       </div>
       <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
