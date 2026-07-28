@@ -370,6 +370,10 @@ export function BorrowForm({
     setLeverageLevel((lv) => (lv > maxLev ? Math.max(MIN_LEVERAGE, maxLev) : lv));
   }, [maxLev]);
 
+  useEffect(() => {
+    handleLeverageToggle(false, false);
+  }, [mode])
+
   const { impact: upImpact, isLoading: upLoading } = useLeverageUpImpact(
     market,
     aleData,
@@ -394,7 +398,7 @@ export function BorrowForm({
   );
 
   // the slider commits on release, so a pending quote is the only stale case
-  const upPending = upLoading && canLeverageUp;
+  const upPending = useLeverage && upLoading && canLeverageUp;
 
   const isValidLeverageUp = canLeverageUp && leverageUpActive;
   const levDola = isValidLeverageUp ? (upImpact?.dolaAmount ?? 0) : 0;
@@ -403,7 +407,7 @@ export function BorrowForm({
   // console.log('upImpact', upImpact)
   // console.log('downImpact', downImpact)
   const expectedCollateralAdded = isValidLeverageUp ? (upImpact?.collateralAmount ?? 0) : 0;
-  const quote = isValidLeverageUp ? (levDola+(depositIsDola ? colNum : 0))/expectedCollateralAdded : 0;
+  const quote = isValidLeverageUp ? (levDola + (depositIsDola ? colNum : 0)) / expectedCollateralAdded : 0;
   const levColAdded = expectedCollateralAdded;
   const minCollateralOut = expectedCollateralAdded * slipFactor;
   const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;
@@ -510,9 +514,8 @@ export function BorrowForm({
       if (market.borrowPaused) return "Borrowing is paused for this market.";
       if (market.isPhasingOut) return "This market is phasing out: borrowing is disabled.";
       if (effectiveBorrowNum + dbrCostNum > market.leftToBorrow)
-        return `Only ${shortenNumber(market.leftToBorrow, 2)} DOLA available to borrow right now${
-          dbrCostNum > 0 ? " (incl. the auto-bought DBR cost)" : ""
-        }.`;
+        return `Only ${shortenNumber(market.leftToBorrow, 2)} DOLA available to borrow right now${dbrCostNum > 0 ? " (incl. the auto-bought DBR cost)" : ""
+          }.`;
       if (depositsDelta + position.deposits <= 0) return "Deposit collateral before borrowing.";
     }
     if (isCollateralDeposit(mode) && !depositIsDola) {
@@ -615,14 +618,14 @@ export function BorrowForm({
           if (debtNum <= 0) return run("Deposit ETH", () => txDepositNative(market, col));
           return withAutoBuy
             ? run("Deposit ETH, borrow & buy DBR", () =>
-                txDepositNativeAndBorrowWithDbr(market, col, debt, durationDays),
-              )
+              txDepositNativeAndBorrowWithDbr(market, col, debt, durationDays),
+            )
             : run("Deposit ETH & borrow", () => txDepositNativeAndBorrow(market, col, debt));
         }
         return withAutoBuy
           ? run("Deposit, borrow & buy DBR", () =>
-              txDepositAndBorrowWithDbr(market, col || "0", debt, durationDays),
-            )
+            txDepositAndBorrowWithDbr(market, col || "0", debt, durationDays),
+          )
           : run(label, () => txDepositAndBorrow(market, col || "0", debt || "0"));
       case "r&w":
         if (sellDbrActive) {
@@ -637,6 +640,9 @@ export function BorrowForm({
   }
 
   const isWaitingResults = waitingForLeverage || waitingForEstimate || upPending;
+  console.log('waitingForLeverage', waitingForLeverage)
+  console.log('waitingForEstimate', waitingForEstimate)
+  console.log('upPending', upPending)
 
   const submitLabel = isPending
     ? "Confirming…"
@@ -666,14 +672,21 @@ export function BorrowForm({
         const isUp = mode === "d&b";
         const Icon = isUp ? TrendingUp : TrendingDown;
         const disabled = isUp && !leverageUpAllowed;
+        const hasMarketAleAllowanceIssue = isUp && ['WETH', 'cvxCRV', 'st-yCRV', 'CVX', 'wstETH', 'WBTC', 'sUSDe', 'scrvUSD-sDOLA'].includes(market.name)
         return (
           <div className={cn("rounded-xl border border-border/70 bg-muted/30 px-4 py-3", disabled && "opacity-50")}>
             <div className="flex items-center justify-between gap-2">
-              <label className={cn("flex items-center gap-2", !disabled && "cursor-pointer")}>
+              <label className={cn("flex items-center gap-2", !disabled && "cursor-pointer")}
+                onClick={() => {
+                  if (hasMarketAleAllowanceIssue) {
+                    alert("Sorry, this market cannot use the leverage engine at the moment due to a temporary allowance issue, borrowing and manual looping is still possible as well as de-leveraging.")
+                  }
+                }}
+              >
                 <input
                   type="checkbox"
                   checked={useLeverage}
-                  disabled={disabled}
+                  disabled={disabled || hasMarketAleAllowanceIssue}
                   onChange={(e) => handleLeverageToggle(e.target.checked, isUp)}
                   className="size-4 accent-[var(--color-primary)]"
                 />
@@ -789,18 +802,18 @@ export function BorrowForm({
                 ? <span className="font-bold text-foreground">Initial deposit (optional):</span>
                 : leverageDownActive
                   ? <span className="inline-flex items-center gap-1.5">
-                      <AssetIcon market={market} size={16} />
-                      Withdraw & sell <span className="font-bold text-foreground">{market.name}</span>
-                    </span>
+                    <AssetIcon market={market} size={16} />
+                    Withdraw & sell <span className="font-bold text-foreground">{market.name}</span>
+                  </span>
                   : isCollateralDeposit(mode)
                     ? <span className="inline-flex items-center gap-1.5">
-                        <AssetIcon market={market} size={16} />
-                        Deposit <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span>
-                      </span>
+                      <AssetIcon market={market} size={16} />
+                      Deposit <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span>
+                    </span>
                     : <span className="inline-flex items-center gap-1.5">
-                        <AssetIcon market={market} size={16} />
-                        Withdraw <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span>
-                      </span>
+                      <AssetIcon market={market} size={16} />
+                      Withdraw <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span>
+                    </span>
             }
             symbol={depositIsDola ? "DOLA" : nativeActive ? "ETH" : market.name}
             value={col}
@@ -843,13 +856,13 @@ export function BorrowForm({
                 ? "Extra DOLA to repay from wallet (optional)"
                 : isDebtBorrow(mode)
                   ? <span className="inline-flex items-center gap-1.5">
-                      <DolaIcon size={16} />
-                      Borrow <span className="font-bold text-foreground">DOLA</span>
-                    </span>
+                    <DolaIcon size={16} />
+                    Borrow <span className="font-bold text-foreground">DOLA</span>
+                  </span>
                   : <span className="inline-flex items-center gap-1.5">
-                      <DolaIcon size={16} />
-                      Repay <span className="font-bold text-foreground">DOLA</span>
-                    </span>
+                    <DolaIcon size={16} />
+                    Repay <span className="font-bold text-foreground">DOLA</span>
+                  </span>
             }
             symbol="DOLA"
             value={debt}
