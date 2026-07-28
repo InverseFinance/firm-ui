@@ -157,7 +157,7 @@ export default function LandingPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
 
       {/* ───────────────────────── Hero ───────────────────────── */}
-      <section className="relative overflow-hidden">
+      <section className="relative overflow-x-clip">
         <div
           aria-hidden
           className="pointer-events-none absolute -top-40 left-1/2 h-[36rem] w-[60rem] max-w-full -translate-x-1/2 rounded-full bg-primary/15 blur-3xl"
@@ -212,7 +212,7 @@ export default function LandingPage() {
               aria-hidden
               className="pointer-events-none absolute left-1/2 top-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/20 blur-3xl"
             />
-            <HeroCoins className="pointer-events-none absolute inset-0" />
+            <HeroCoins className="pointer-events-none absolute -inset-16 lg:py-[100px]" />
           </div>
         </div>
 
