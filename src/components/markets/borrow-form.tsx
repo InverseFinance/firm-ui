@@ -138,7 +138,8 @@ function DbrAutoBuySection({
             <input
               type="checkbox"
               checked={enabled}
-              onChange={(e) => onToggle(e.target.checked)}
+              onClick={() => window.alert("This feature is temporarily disabled")}
+              // onChange={(e) => onToggle(e.target.checked)}
               className="size-4 accent-[var(--color-primary)]"
             />
             <span className="flex items-center gap-1.5 text-sm font-medium">
