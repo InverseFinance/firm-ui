@@ -387,7 +387,7 @@ export function BorrowForm({
     colNum,
     aleSlippage,
     dolaPrice,
-    leverageUpActive,
+    canLeverageUp && leverageUpActive,
     depositIsDola,
   );
   const { impact: downImpact, isLoading: downLoading } = useLeverageDownImpact(
@@ -400,15 +400,16 @@ export function BorrowForm({
   );
 
   // the shown impact is stale until the debounced level is quoted
-  const upPending = upLoading || quotedLevel !== leverageLevel;
+  const upPending = (upLoading || quotedLevel !== leverageLevel) && canLeverageUp;
 
-  const levDola = leverageUpActive ? (upImpact?.dolaAmount ?? 0) : 0;
+  const isValidLeverageUp = canLeverageUp && leverageUpActive;
+  const levDola = isValidLeverageUp ? (upImpact?.dolaAmount ?? 0) : 0;
   // in the DOLA-deposit case the impact's collateral estimate already covers the
   // total conversion (borrowed DOLA + deposited DOLA), via the Curve pool calc
   // console.log('upImpact', upImpact)
   // console.log('downImpact', downImpact)
-  const expectedCollateralAdded = leverageUpActive ? (upImpact?.collateralAmount ?? 0) : 0;
-  const quote = (levDola+(depositIsDola ? colNum : 0))/expectedCollateralAdded;
+  const expectedCollateralAdded = isValidLeverageUp ? (upImpact?.collateralAmount ?? 0) : 0;
+  const quote = isValidLeverageUp ? (levDola+(depositIsDola ? colNum : 0))/expectedCollateralAdded : 0;
   const levColAdded = expectedCollateralAdded;
   const minCollateralOut = expectedCollateralAdded * slipFactor;
   const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;
@@ -640,6 +641,8 @@ export function BorrowForm({
           : run(label, () => txRepayAndWithdraw(market, debt || "0", col || "0"));
     }
   }
+
+  const isWaitingResults = waitingForLeverage || waitingForEstimate || upPending;
 
   const submitLabel = isPending
     ? "Confirming…"
@@ -1003,6 +1006,7 @@ export function BorrowForm({
 
           <div className="border-t border-border/60 pt-4">
             <PositionSummary
+              isLoading={isWaitingResults}
               market={market}
               position={position}
               depositsDelta={depositsDelta}
@@ -1108,6 +1112,7 @@ export function BorrowForm({
       )} */}
 
       <PositionSummary
+        isLoading={isWaitingResults}
         market={market}
         position={position}
         depositsDelta={depositsDelta}

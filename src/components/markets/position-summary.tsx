@@ -5,6 +5,7 @@ import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { calcNewHealth, getRiskLevel, RISK_COLORS, type HealthResult } from "@/lib/firm-math";
 import { formatDollar, shortenNumber, formatPercent, formatRelativeDays } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Skeleton } from "../ui/skeleton";
 
 /** DBR runway (days) from a DBR balance and total DOLA debt. */
 function runwayLabel(balance: number, totalDebt: number): string {
@@ -20,52 +21,61 @@ function Stat({
   current,
   preview,
   changed,
+  isLoading = false
 }: {
   label: string;
   current: string;
   preview?: string;
   changed?: boolean;
+  isLoading?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between py-2 text-sm">
       <span className="text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-1.5 tabular-nums font-medium">
-        {changed && preview ? (
-          <>
-            <span className="text-muted-foreground">{current}</span>
-            <ArrowRight className="size-3 text-muted-foreground" />
-            <span>{preview}</span>
-          </>
-        ) : (
-          <span>{current}</span>
-        )}
-      </span>
+      {
+        isLoading ? <Skeleton className="h-3.5 w-16" /> : <span className="flex items-center gap-1.5 tabular-nums font-medium">
+          {changed && preview ? (
+            <>
+              <span className="text-muted-foreground">{current}</span>
+              <ArrowRight className="size-3 text-muted-foreground" />
+              <span>{preview}</span>
+            </>
+          ) : (
+            <span>{current}</span>
+          )}
+        </span>
+      }
     </div>
   );
 }
 
-function HealthBar({ perc }: { perc: number }) {
+function HealthBar({ perc, isLoading = false }: { perc: number, isLoading?: boolean }) {
   const clamped = Math.max(0, Math.min(100, perc));
   const level = getRiskLevel(clamped);
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-sm">
         <span className="text-muted-foreground">Borrow limit used</span>
-        <span className="font-medium tabular-nums" style={{ color: RISK_COLORS[level] }}>
-          {formatPercent(100 - clamped, 2)}
-        </span>
+        {
+          isLoading ? null : <span className="font-medium tabular-nums" style={{ color: RISK_COLORS[level] }}>
+            {formatPercent(100 - clamped, 2)}
+          </span>
+        }
       </div>
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full rounded-full transition-all"
-          style={{ width: `${100 - clamped}%`, backgroundColor: RISK_COLORS[level] }}
-        />
-      </div>
+      {
+        isLoading ? <Skeleton className="h-[10px] w-full" /> : <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-full rounded-full transition-all"
+            style={{ width: `${100 - clamped}%`, backgroundColor: RISK_COLORS[level] }}
+          />
+        </div>
+      }
     </div>
   );
 }
 
 export function PositionSummary({
+  isLoading = false,
   market,
   position,
   depositsDelta = 0,
@@ -73,6 +83,7 @@ export function PositionSummary({
   accountDbr,
   dbrBalanceDelta = 0,
 }: {
+  isLoading?: boolean;
   market: FirmMarket;
   position: FirmPosition;
   depositsDelta?: number;
@@ -93,16 +104,18 @@ export function PositionSummary({
 
   return (
     <div className="space-y-4">
-      <HealthBar perc={changed ? next.newPerc : current.newPerc} />
+      <HealthBar isLoading={isLoading} perc={changed ? next.newPerc : current.newPerc} />
 
       <div className="divide-y divide-border/60">
         <Stat
           label="Collateral"
+          isLoading={isLoading}
           current={`${shortenNumber(position.deposits, 4)} ${market.name}`}
           preview={`${shortenNumber(next.newDeposits, 4)} ${market.name}`}
           changed={changed && depositsDelta !== 0}
         />
         <Stat
+          isLoading={isLoading}
           label="Debt"
           current={`${shortenNumber(current.newDebt, 2)} DOLA`}
           preview={`${shortenNumber(next.newDebt, 2)} DOLA`}
@@ -115,6 +128,7 @@ export function PositionSummary({
           changed={changed}
         /> */}
         <Stat
+          isLoading={isLoading}
           label="Liquidation price"
           current={current.newLiquidationPrice ? formatDollar(current.newLiquidationPrice, 4) : "—"}
           preview={next.newLiquidationPrice ? formatDollar(next.newLiquidationPrice, 4) : "—"}
@@ -122,6 +136,7 @@ export function PositionSummary({
         />
         {showRunway && accountDbr && (
           <Stat
+            isLoading={isLoading}
             label="DBR runway"
             current={runwayLabel(accountDbr.balance, accountDbr.debt)}
             preview={runwayLabel(accountDbr.balance + dbrBalanceDelta, newTotalDebt)}
