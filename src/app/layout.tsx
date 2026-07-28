@@ -46,7 +46,6 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "FiRM by Inverse Finance",
     title: "FiRM — Fixed-Rate DeFi Borrowing",
-    images: "/social-previews/landing.png",
     description:
       "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first by Inverse Finance.",
   },
@@ -64,7 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="apple-touch-icon" href="https://inverse.finance/assets/apple-touch.png" />
-        <link rel="icon" type="image/png" href="https://inverse.finance/assets/favicon.png"></link>
+        <link rel="icon" type="image/png" href="https://www.inverse.finance/assets/v2/dola-small.png"></link>
         <script
           src={`/blockaid.js`}
         />

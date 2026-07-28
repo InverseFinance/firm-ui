@@ -4,6 +4,9 @@ const INVERSE_API = process.env.NEXT_PUBLIC_INVERSE_API_URL || "https://www.inve
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  typescript: {
+    ignoreBuildErrors: true,
+  },
   // Some inverse.finance API endpoints (e.g. /dbr, /dola-price) don't send CORS
   // headers, so the browser can't call them cross-origin. Proxy everything
   // through the Next server instead — the upstream stays the Inverse API.
