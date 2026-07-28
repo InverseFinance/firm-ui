@@ -58,6 +58,9 @@ export function LeverageSlider({
   const svgRef = useRef<SVGSVGElement>(null);
   const dragging = useRef(false);
 
+  // the level is handled with a 0.01 granularity (both typed and dragged)
+  const snap = (v: number) => Math.min(max, Math.max(min, Math.round(v * 100) / 100));
+
   const commit = (val?: string) => {
     clearTimeout(timerRef.current);
     const v = parseFloat(val ?? text);
@@ -65,7 +68,7 @@ export function LeverageSlider({
       setText(level.toFixed(2));
       return;
     }
-    onChange(Math.min(max, Math.max(min, v)));
+    onChange(snap(v));
   };
 
   const handleTextChange = (raw: string) => {
@@ -121,7 +124,7 @@ export function LeverageSlider({
     const rect = svg.getBoundingClientRect();
     const mx = (clientX - rect.left) * (VW / rect.width);
     const t = Math.max(0, Math.min(1, (mx - X0) / SPAN));
-    return Math.round((min + t * (max - min)) * 20) / 20;
+    return snap(min + t * (max - min));
   };
 
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -211,7 +214,7 @@ export function LeverageSlider({
 
       {/* min / value / max row */}
       <div className="flex items-center justify-between px-1.5">
-        <span className="text-[10px] tabular-nums text-muted-foreground">{min.toFixed(1)}x</span>
+        <span className="text-[10px] tabular-nums text-muted-foreground">{min.toFixed(2)}x</span>
         <div className="flex items-center gap-0.5">
           <Input
             inputMode="decimal"
@@ -226,7 +229,7 @@ export function LeverageSlider({
           />
           <span className="text-xs font-bold text-primary">x</span>
         </div>
-        <span className="text-[10px] tabular-nums text-muted-foreground">{max.toFixed(1)}x</span>
+        <span className="text-[10px] tabular-nums text-muted-foreground">{max.toFixed(2)}x</span>
       </div>
     </div>
   );

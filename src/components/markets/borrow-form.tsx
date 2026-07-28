@@ -369,10 +369,17 @@ export function BorrowForm({
     setLeverageLevel((lv) => (lv > maxLev ? Math.max(MIN_LEVERAGE, maxLev) : lv));
   }, [maxLev]);
 
+  // the slider emits every 0.01 while dragging — only quote once it settles
+  const [quotedLevel, setQuotedLevel] = useState(leverageLevel);
+  useEffect(() => {
+    const t = setTimeout(() => setQuotedLevel(leverageLevel), 300);
+    return () => clearTimeout(t);
+  }, [leverageLevel]);
+
   const { impact: upImpact, isLoading: upLoading } = useLeverageUpImpact(
     market,
     aleData,
-    leverageLevel,
+    quotedLevel,
     position.deposits,
     // raw input: collateral units, or DOLA when depositIsDola — the impact fn
     // converts the DOLA deposit via the Curve pool calc, and the final LP-out
@@ -391,6 +398,9 @@ export function BorrowForm({
     dolaPrice,
     leverageDownActive && colNum > 0,
   );
+
+  // the shown impact is stale until the debounced level is quoted
+  const upPending = upLoading || quotedLevel !== leverageLevel;
 
   const levDola = leverageUpActive ? (upImpact?.dolaAmount ?? 0) : 0;
   // in the DOLA-deposit case the impact's collateral estimate already covers the
@@ -547,7 +557,7 @@ export function BorrowForm({
   const needsDbrWarning = borrowingNow && !autoBuyDbr && accountDbr.balance <= 0;
   const waitingForEstimate = borrowingNow && autoBuyDbr && (isEstimating || !approx);
   const waitingForLeverage =
-    (leverageUpActive && (upLoading || !upImpact)) ||
+    (leverageUpActive && (upPending || !upImpact)) ||
     (leverageDownActive && colNum > 0 && (downLoading || !downImpact));
 
   const hasInput = leverageUpActive
@@ -690,7 +700,7 @@ export function BorrowForm({
 
             {useLeverage && isUp && leverageUpActive && (
               <div className="mt-1.5 space-y-0.5 text-xs tabular-nums text-muted-foreground">
-                {upLoading ? (
+                {upPending ? (
                   <p>Fetching quote…</p>
                 ) : (
                   <>
@@ -964,17 +974,17 @@ export function BorrowForm({
               <ImpactRow
                 label="Quote:"
                 value={`${formatNumber(quote, 4)} DOLA per ${market.underlying.name}`}
-                loading={upLoading}
+                loading={upPending}
               />
               <ImpactRow
                 label="DOLA borrowed for the boost:"
                 value={`${formatNumber(levDola, 2)}`}
-                loading={upLoading}
+                loading={upPending}
               />
               <ImpactRow
                 label={`${market.underlying.name} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}:`}
                 value={`≈ ${formatNumber(expectedCollateralAdded, 2)} (min ${formatNumber(minCollateralOut, 2)})`}
-                loading={upLoading}
+                loading={upPending}
               />
               <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
                 <span className="font-medium">Net APY at {leverageLevel.toFixed(2)}x</span>
