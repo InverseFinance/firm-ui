@@ -85,6 +85,8 @@ export function MarketView({ marketName }: { marketName: string }) {
   const maxLev = theoreticalMaxLeverage(market.collateralFactor);
   const netApy = calculateNetApy(apy, market.collateralFactor, dbrPriceUsd);
   const hasLiquidity = market.leftToBorrow >= 1;
+  const hasPoints = !!(market.points && market.points > 0);
+  const isStable = !!market.underlying?.isStable;
   // one-click exit: only for ALE markets where the user actually has a position
   const canExit =
     !!aleData?.hasAleFeat &&
@@ -135,9 +137,9 @@ export function MarketView({ marketName }: { marketName: string }) {
           </div>
         </div>
         <div className="text-right">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">Oracle price</div>
-          <div className="text-2xl font-semibold tabular-nums">
-            {formatDollar(market.price, market.price < 10 ? 4 : 2)}
+          <div className="text-xs uppercase tracking-wide text-muted-foreground">Fixed rate</div>
+          <div className="text-2xl font-semibold tabular-nums text-primary">
+            {(dbrPriceUsd * 100).toFixed(2)}%
           </div>
         </div>
       </div>
@@ -145,38 +147,88 @@ export function MarketView({ marketName }: { marketName: string }) {
       {/* glanceable stat chips */}
       <div className="relative mb-6 flex flex-wrap items-center gap-2">
         {apy > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs font-semibold tabular-nums text-success">
-            {market.rewardTypeLabel || "Supply APY"}: {formatPercent(apy)}
-          </span>
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs tabular-nums text-success">
+                  {market.rewardTypeLabel || "Supply APY"}: <span className="font-bold">{formatPercent(apy)}</span>
+                  {hasPoints && (
+                    <>
+                      {" + "}
+                      {market.pointsImage && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={market.pointsImage} alt="" width={14} height={14} className="size-3.5 rounded-full" />
+                      )}
+                      <span className="font-bold">{Math.round(market.points!)}x</span>
+                    </>
+                  )}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="max-w-xs">
+                <p className="text-sm">Yield, rewards and points if any of the underlying that benefits the user.</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         )}
         {hasLiquidity && !market.borrowPaused && (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums",
-              netApy > 0 ? "bg-success/10 text-success" : "border border-border text-foreground",
-            )}
-          >
-            {netApy > 0
-              ? `Net-yield ${formatPercent(netApy)} @ ${maxLev.toFixed(1)}x`
-              : `Long up to x${maxLev.toFixed(1)}`}
-          </span>
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums",
+                    netApy > 0 ? "bg-success/10 text-success" : "border border-border text-foreground",
+                  )}
+                >
+                  {netApy > 0 ? (
+                    <>
+                      Net-yield at {maxLev.toFixed(1)}x: <span className="font-bold">{formatPercent(netApy)}</span>
+                      {hasPoints && (
+                        <>
+                          {" + "}
+                          {market.pointsImage && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={market.pointsImage} alt="" width={14} height={14} className="size-3.5 rounded-full" />
+                          )}
+                          <span className="font-bold">{Math.round(market.points! * maxLev)}x</span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>Long up to <span className="font-bold">x{maxLev.toFixed(1)}</span></>
+                  )}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="max-w-xs">
+                <p className="text-sm">Estimated Net-Yield after subtracting the DBR borrowing cost, at the maximum theoretical leverage ({maxLev.toFixed(1)}x).</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         )}
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold tabular-nums text-primary">
-          Fixed rate: {(dbrPriceUsd * 100).toFixed(2)}%
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
-          CF {formatPercent(market.collateralFactor * 100, 0)}
-        </span>
+        {!isStable && (
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs tabular-nums text-muted-foreground">
+                  CF <span className="font-bold text-foreground">{formatPercent(market.collateralFactor * 100, 0)}</span>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="max-w-xs">
+                <p className="text-sm">Collateral Factor — the percentage of your collateral value that can be borrowed as DOLA. Higher CF means more borrowing power.</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
 
-        {/* right-aligned DOLA pills */}
-        <div className="flex flex-wrap items-center gap-2 md:ml-auto">
+        {/* DOLA pills — inline on lg+, wraps to second line on smaller screens, right-aligned on lg */}
+        <div className="flex w-full flex-wrap items-center gap-2 lg:ml-auto lg:w-auto">
           <TooltipProvider delayDuration={200}>
             <Tooltip>
               <TooltipTrigger asChild>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/tokens/dola.png" alt="DOLA" width={16} height={16} className="size-4 rounded-full" />
-                  <span className="text-foreground">{smartShortNumber(market.dolaLiquidity, 2)}</span> Liquidity
+                  <span className="font-bold text-foreground">{smartShortNumber(market.dolaLiquidity, 2)}</span> Liquidity
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs">
@@ -191,7 +243,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/tokens/dola.png" alt="DOLA" width={16} height={16} className="size-4 rounded-full" />
-                  <span className="text-foreground">{smartShortNumber(market.dailyLimit, 2)}</span> 24H Limit
+                  <span className="font-bold text-foreground">{smartShortNumber(market.dailyLimit, 2)}</span> 24H Limit
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs">
@@ -206,7 +258,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/tokens/dola.png" alt="DOLA" width={16} height={16} className="size-4 rounded-full" />
-                  <span className="text-foreground">{smartShortNumber(market.leftToBorrow, 2)}</span> Available now
+                  <span className="font-bold text-foreground">{smartShortNumber(market.leftToBorrow, 2)}</span> Available now
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs">
