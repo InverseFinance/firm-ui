@@ -200,7 +200,11 @@ export function MarketView({ marketName }: { marketName: string }) {
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs">
-                <p className="text-sm">Estimated Net-Yield after subtracting the DBR borrowing cost, at the maximum theoretical leverage ({maxLev.toFixed(1)}x).</p>
+                <p className="text-sm">
+                  {netApy > 0
+                    ? `Estimated Net-Yield after subtracting the DBR borrowing cost, at the maximum theoretical leverage (${maxLev.toFixed(1)}x).`
+                    : `You can go long on the collateral up to ${maxLev.toFixed(1)}x.`}
+                </p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
