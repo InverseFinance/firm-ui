@@ -6,8 +6,11 @@ import {
   AlertTriangle,
   ArrowLeft,
   BarChart3,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Flame,
+  Info,
   LogOut,
   Sparkles,
   Wallet,
@@ -30,7 +33,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { formatDollar, formatPercent, shortenNumber, formatRelativeDays } from "@/lib/format";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { formatDollar, formatPercent, shortenNumber, shortAddress, formatRelativeDays, smartShortNumber } from "@/lib/format";
 
 function KeyStat({ label, value }: { label: string; value: string }) {
   return (
@@ -49,6 +53,7 @@ export function MarketView({ marketName }: { marketName: string }) {
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
   const { aleData } = useAleData(market);
   const [exitOpen, setExitOpen] = useState(false);
+  const [showMore, setShowMore] = useState(false);
 
   if (isLoading) {
     return (
@@ -138,7 +143,7 @@ export function MarketView({ marketName }: { marketName: string }) {
       </div>
 
       {/* glanceable stat chips */}
-      <div className="relative mb-6 flex flex-wrap gap-2">
+      <div className="relative mb-6 flex flex-wrap items-center gap-2">
         {apy > 0 && (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs font-semibold tabular-nums text-success">
             {market.rewardTypeLabel || "Supply APY"}: {formatPercent(apy)}
@@ -162,9 +167,54 @@ export function MarketView({ marketName }: { marketName: string }) {
         <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
           CF {formatPercent(market.collateralFactor * 100, 0)}
         </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
-          {shortenNumber(market.leftToBorrow, 2)} DOLA available
-        </span>
+
+        {/* right-aligned DOLA pills */}
+        <div className="flex flex-wrap items-center gap-2 md:ml-auto">
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/tokens/dola.png" alt="DOLA" width={16} height={16} className="size-4 rounded-full" />
+                  <span className="text-foreground">{smartShortNumber(market.dolaLiquidity, 2)}</span> Liquidity
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="max-w-xs">
+                <p className="text-sm">Total DOLA liquidity available in this market at the moment.</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/tokens/dola.png" alt="DOLA" width={16} height={16} className="size-4 rounded-full" />
+                  <span className="text-foreground">{smartShortNumber(market.dailyLimit, 2)}</span> 24H Limit
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="max-w-xs">
+                <p className="text-sm">Maximum amount of DOLA that can be borrowed from this market in a 24-hour period. Resets linearly.</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/tokens/dola.png" alt="DOLA" width={16} height={16} className="size-4 rounded-full" />
+                  <span className="text-foreground">{smartShortNumber(market.leftToBorrow, 2)}</span> Available now
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="max-w-xs">
+                <p className="text-sm">DOLA currently available to borrow from this market, taking into account liquidity, daily limit, and ceiling.</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
       </div>
 
       {market.isPhasingOut && (
@@ -260,15 +310,71 @@ export function MarketView({ marketName }: { marketName: string }) {
                 Market overview
               </CardTitle>
             </CardHeader>
-            <CardContent className="grid grid-cols-2 gap-y-5">
-              <KeyStat label="Oracle price" value={formatDollar(market.price, market.price < 10 ? 4 : 2)} />
-              <KeyStat label="Collateral factor" value={formatPercent(market.collateralFactor * 100, 0)} />
-              <KeyStat label="Total borrowed" value={`${shortenNumber(market.totalDebt, 2)} DOLA`} />
-              <KeyStat label="Available to borrow" value={`${shortenNumber(market.leftToBorrow, 2)} DOLA`} />
-              <KeyStat label="DOLA liquidity" value={`${shortenNumber(market.dolaLiquidity, 2)} DOLA`} />
-              <KeyStat label="Min debt" value={`${shortenNumber(market.minDebt, 0)} DOLA`} />
-              <KeyStat label={market.rewardTypeLabel || "Supply APY"} value={apy > 0 ? formatPercent(apy) : "—"} />
-              <KeyStat label="Oracle type" value={market.oracleType} />
+            <CardContent className="space-y-5">
+              <div className="grid grid-cols-2 gap-y-5">
+                <KeyStat label="Oracle price" value={formatDollar(market.price, market.price < 10 ? 4 : 2)} />
+                <KeyStat label="Collateral factor" value={formatPercent(market.collateralFactor * 100, 0)} />
+                <KeyStat label="Total borrowed" value={`${shortenNumber(market.totalDebt, 2)} DOLA`} />
+                <KeyStat label="Available to borrow" value={`${shortenNumber(market.leftToBorrow, 2)} DOLA`} />
+                <KeyStat label="DOLA liquidity" value={`${shortenNumber(market.dolaLiquidity, 2)} DOLA`} />
+                <KeyStat label="Min debt" value={`${shortenNumber(market.minDebt, 0)} DOLA`} />
+                <KeyStat label={market.rewardTypeLabel || "Supply APY"} value={apy > 0 ? formatPercent(apy) : "—"} />
+                <KeyStat label="Oracle type" value={market.oracleType} />
+              </div>
+
+              {showMore && (
+                <div className="space-y-5 border-t border-border pt-5">
+                  <div className="grid grid-cols-2 gap-y-5">
+                    <KeyStat label="Liquidation factor" value={formatPercent(market.liquidationFactor * 100, 0)} />
+                    <KeyStat label="Liquidation incentive" value={formatPercent(market.liquidationIncentive * 100, 0)} />
+                    <KeyStat label="Liquidation fee" value={formatPercent(market.liquidationFee * 100, 0)} />
+                    <KeyStat label="Replenishment incentive" value={formatPercent(market.replenishmentIncentive * 100, 0)} />
+                    <KeyStat label="Market Ceiling" value={`${smartShortNumber(market.ceiling, 2)} DOLA`} />
+                    <KeyStat label="Daily limit" value={`${smartShortNumber(market.dailyLimit, 2)} DOLA`} />
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Contract Addresses</div>
+                    <div className="space-y-2">
+                      {[
+                        { label: "Market", addr: market.address },
+                        { label: "Oracle", addr: market.oracle },
+                        { label: "Borrow Controller", addr: market.borrowController },
+                        { label: "Collateral", addr: market.collateral },
+                        { label: "Escrow Implementation", addr: market.escrowImplementation },
+                      ]
+                        .filter((c) => !!c.addr)
+                        .map((c) => (
+                          <div key={c.label} className="flex items-center justify-between text-sm">
+                            <span className="text-muted-foreground">{c.label}</span>
+                            <a
+                              href={`https://etherscan.io/address/${c.addr}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {shortAddress(c.addr, 6)}
+                              <ExternalLink className="size-3" />
+                            </a>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowMore((v) => !v)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                {showMore ? (
+                  <>Show less <ChevronUp className="size-3.5" /></>
+                ) : (
+                  <>Show more <ChevronDown className="size-3.5" /></>
+                )}
+              </button>
             </CardContent>
           </Card>
 

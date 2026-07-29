@@ -21,6 +21,15 @@ export function shortenNumber(
   return `${sign}${dollar}${out}`;
 }
 
+export const removeTrailingZeros = (num: string) => {
+    return num.replace(/(\.\d*?[1-9])0+([a-zA-Z])?$/, '$1$2').replace(/\.0+([a-zA-Z])?$/, '$1')
+}
+
+export const smartShortNumber = (value: number, precision = 2, isDollar = false, showMinPrecision = false) => {
+    const num = shortenNumber(value, precision, isDollar, showMinPrecision);
+    return removeTrailingZeros(num);
+}
+
 export function formatNumber(value: number | null | undefined, maxFrac = 2): string {
   if (value === null || value === undefined || isNaN(value)) return "0";
   return value.toLocaleString("en-US", {
