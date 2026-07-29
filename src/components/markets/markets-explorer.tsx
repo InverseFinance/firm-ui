@@ -65,7 +65,7 @@ function HeaderCell({ children, className }: { children: React.ReactNode; classN
   );
 }
 
-type MarketSortKey = "market" | "cf" | "tvl" | "debt" | "available" | "underlyingApy" | "yield";
+type MarketSortKey = "market" | "cf" | "tvl" | "debt" | "available" | "underlyingApy" | "yield" | "dolaLiquidity";
 type PositionSortKey = "market" | "deposits" | "debt" | "borrowLimit" | "cf" | "underlyingApy";
 
 function SortHeader<K extends string>({
@@ -156,10 +156,10 @@ function getMarketInfos(market: FirmMarket) {
     name: market.name,
     fullname: `${prefix}${market.underlying.name}${suffix}`,
     description: market.underlying.isLP ?
-            (market.underlying.isYearnV2LP ?
-                `The Yearn Vault for the Curve ${market.underlyingSymbol} LP, the yearn vault auto-compounds the rewards of the LP increasing the vault token price`
-                : `The LP token for the ${market.underlyingSymbol} pool on Curve, when deposited on FiRM the LP token will be then deposited into ${market.isStakedaoStrategy ? 'Stakedao' : 'Convex'} to earn claimable rewards`)
-            : isPT ? `The Principal Token for the Pendle ${market.name} that is a fixed yield asset thanks to Pendle's split of yield-bearing assets into Principal and Yield tokens` : "",
+      (market.underlying.isYearnV2LP ?
+        `The Yearn Vault for the Curve ${market.underlyingSymbol} LP, the yearn vault auto-compounds the rewards of the LP increasing the vault token price`
+        : `The LP token for the ${market.underlyingSymbol} pool on Curve, when deposited on FiRM the LP token will be then deposited into ${market.isStakedaoStrategy ? 'Stakedao' : 'Convex'} to earn claimable rewards`)
+      : isPT ? `The Principal Token for the Pendle ${market.name} that is a fixed yield asset thanks to Pendle's split of yield-bearing assets into Principal and Yield tokens` : "",
     getLink: market.underlying?.link || "",
   };
 }
@@ -264,7 +264,7 @@ function MarketRow({
       <div className="flex items-center gap-3">
         <AssetIcon market={market} size={36} />
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 relative">
             <span className="truncate font-medium">{market.name}</span>
             <MarketInfoTip market={market} />
             {market.isPhasingOut && (
@@ -273,7 +273,7 @@ function MarketRow({
               </Badge>
             )}
             {market.borrowPaused && !market.isPhasingOut && (
-              <Badge variant="warning" className="hidden sm:inline-flex">
+              <Badge variant="warning" className="hidden sm:inline-flex absolute top-[-20px] left-[-30px]">
                 Paused
               </Badge>
             )}
@@ -309,12 +309,16 @@ function MarketRow({
       </div>
 
       <div className="hidden text-left md:block">
-        <span className="tabular-nums">{shortenNumber(market.totalDebt, 2)} DOLA</span>
+        <span className="tabular-nums">{shortenNumber(market.totalDebt, 2)}</span>
       </div>
 
       <div className="hidden text-left md:block">
-        <span className="tabular-nums">{shortenNumber(market.leftToBorrow, 2)} DOLA</span>
+        <span className="tabular-nums">{shortenNumber(market.dolaLiquidity, 2)}</span>
       </div>
+
+      {/* <div className="hidden text-left md:block">
+        <span className="tabular-nums">{shortenNumber(market.leftToBorrow, 2)}</span>
+      </div> */}
 
       {/* C.F — dropped in the leverage views */}
       {!isLeverageView && (
@@ -592,61 +596,63 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
           {positions.map((p, idx) => {
             const risk = getRiskLevel(p.perc);
             const isLast = idx === positions.length - 1;
-          return (
-            <Link
-              key={p.market.address}
-              href={`/markets/${p.market.name}`}
-              className={cn(
-                "relative grid grid-cols-2 items-center gap-2 bg-primary/[0.02] px-4 py-3.5 transition-colors hover:bg-primary/[0.06] md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]",
-                !isLast && "border-b border-primary/15",
-              )}
-            >
-              <WalletBalancePill market={p.market} balance={walletBalances[p.market.address.toLowerCase()] ?? 0} />
-              <div className="flex items-center gap-3">
-                <AssetIcon market={p.market} size={36} />
-                <div className="min-w-0">
-                  <span className="truncate font-medium">{p.market.name}</span>
-                  <div className="truncate text-xs text-muted-foreground">
-                    {p.market.isPhasingOut ? "Phasing out: consider exiting" : p.market.badgeInfo}
+            return (
+              <Link
+                key={p.market.address}
+                href={`/markets/${p.market.name}`}
+                className={cn(
+                  "relative grid grid-cols-2 items-center gap-2 bg-primary/[0.02] px-4 py-3.5 transition-colors hover:bg-primary/[0.06] md:grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto]",
+                  !isLast && "border-b border-primary/15",
+                )}
+              >
+                <WalletBalancePill market={p.market} balance={walletBalances[p.market.address.toLowerCase()] ?? 0} />
+                <div className="flex items-center gap-3">
+                  <AssetIcon market={p.market} size={36} />
+                  <div className="min-w-0">
+                    <span className="truncate font-medium">{p.market.name}</span>
+                    <div className="truncate text-xs text-muted-foreground">
+                      {p.market.isPhasingOut ? "Phasing out: consider exiting" : p.market.badgeInfo}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="text-right md:text-left">
-                <HeaderCell className="md:hidden">Deposits</HeaderCell>
-                <div className="tabular-nums font-medium">{shortenNumber(p.deposits, 4)}</div>
-                <div className="text-xs text-muted-foreground">{formatDollar(p.depositsUsd, 2)}</div>
-              </div>
-              <div className="hidden md:block">
-                <span className="tabular-nums">{shortenNumber(p.debt, 2)} DOLA</span>
-              </div>
-              <div className="hidden md:block">
-                <span className="tabular-nums" style={{ color: RISK_COLORS[risk] }}>
-                  {p.debt > 0 ? formatPercent(100-p.perc, 0) : "—"}
-                </span>
-              </div>
-              <div className="hidden md:block">
-                <span className="tabular-nums font-medium">
-                  {formatPercent(p.market.collateralFactor * 100, 0)}
-                </span>
-              </div>
-              <div className="hidden flex-col items-start gap-0.5 text-left md:flex">
-                {(p.market.supplyApy + (p.market.extraApy || 0)) > 0 ? (
-                  <span className="inline-flex items-center whitespace-nowrap rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-success">
-                    {underlyingApyText(p.market)}
+                <div className="text-right md:text-left">
+                  <HeaderCell className="md:hidden">Deposits</HeaderCell>
+                  <div className="tabular-nums font-medium">{shortenNumber(p.deposits, 2)}</div>
+                  <div className="text-xs text-muted-foreground">{formatDollar(p.depositsUsd, 0)}</div>
+                </div>
+                <div className="hidden md:block">
+                  <span className={`tabular-nums ${p.debt > 0 ? '' : 'text-muted-foreground'}`}>
+                    {p.debt > 0 ? shortenNumber(p.debt, 2) : '—'}
                   </span>
-                ) : (
-                  <span className="tabular-nums text-muted-foreground">{underlyingApyText(p.market)}</span>
-                )}
-                {p.market.points && p.market.points > 0 ? (
-                  <PointsBadge market={p.market} />
-                ) : p.market.rewardTypeLabel ? (
-                  <span className="truncate text-xs text-muted-foreground">{p.market.rewardTypeLabel}</span>
-                ) : null}
-              </div>
-              <ChevronRight className="hidden size-4 text-muted-foreground md:block" />
-            </Link>
-          );
-        })}
+                </div>
+                <div className="hidden md:block">
+                  <span className="tabular-nums" style={{ color: RISK_COLORS[risk] }}>
+                    {p.debt > 0 ? formatPercent(100 - p.perc, 0) : "—"}
+                  </span>
+                </div>
+                <div className="hidden md:block">
+                  <span className="tabular-nums font-medium">
+                    {formatPercent(p.market.collateralFactor * 100, 0)}
+                  </span>
+                </div>
+                <div className="hidden flex-col items-start gap-0.5 text-left md:flex">
+                  {(p.market.supplyApy + (p.market.extraApy || 0)) > 0 ? (
+                    <span className="inline-flex items-center whitespace-nowrap rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-success">
+                      {underlyingApyText(p.market)}
+                    </span>
+                  ) : (
+                    <span className="tabular-nums text-muted-foreground">{underlyingApyText(p.market)}</span>
+                  )}
+                  {p.market.points && p.market.points > 0 ? (
+                    <PointsBadge market={p.market} />
+                  ) : p.market.rewardTypeLabel ? (
+                    <span className="truncate text-xs text-muted-foreground">{p.market.rewardTypeLabel}</span>
+                  ) : null}
+                </div>
+                <ChevronRight className="hidden size-4 text-muted-foreground md:block" />
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>
@@ -701,6 +707,7 @@ export function MarketsExplorer() {
           case "tvl": return tvlOf(m);
           case "debt": return m.totalDebt;
           case "available": return m.leftToBorrow;
+          case "dolaLiquidity": return m.dolaLiquidity;
           case "underlyingApy": return m.supplyApy + (m.extraApy || 0);
           case "yield": return isLeverageView ? netApyOf(m) : m.supplyApy + (m.extraApy || 0);
         }
@@ -762,8 +769,9 @@ export function MarketsExplorer() {
         <div className={cn("hidden gap-2 px-4 md:grid", marketGrid(isLeverageView))}>
           <SortHeader label="Market" sortKey="market" sort={sort} onSort={onSort} className="pl-[48px]" />
           <SortHeader label="TVL" sortKey="tvl" sort={sort} onSort={onSort} />
-          <SortHeader label="Total Borrowed" sortKey="debt" sort={sort} onSort={onSort} />
-          <SortHeader label="Available" sortKey="available" sort={sort} onSort={onSort} />
+          <SortHeader label="DOLA Borrowed" sortKey="debt" sort={sort} onSort={onSort} />
+          <SortHeader label="DOLA Liquidity" sortKey="dolaLiquidity" sort={sort} onSort={onSort} />
+          {/* <SortHeader label="Available" sortKey="available" sort={sort} onSort={onSort} /> */}
           {!isLeverageView && <SortHeader label="C.F" sortKey="cf" sort={sort} onSort={onSort} />}
           <SortHeader label="Underlying APY" sortKey="underlyingApy" sort={sort} onSort={onSort} />
           {isLeverageView && (
@@ -776,15 +784,15 @@ export function MarketsExplorer() {
           {isLoading
             ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)
             : filtered.map((m) => (
-                <MarketRow
-                  key={market_key(m)}
-                  market={m}
-                  tvl={tvlOf(m)}
-                  walletBalance={collateralBalances[m.address.toLowerCase()] ?? 0}
-                  isLeverageView={isLeverageView}
-                  dbrPriceUsd={dbrPriceUsd}
-                />
-              ))}
+              <MarketRow
+                key={market_key(m)}
+                market={m}
+                tvl={tvlOf(m)}
+                walletBalance={collateralBalances[m.address.toLowerCase()] ?? 0}
+                isLeverageView={isLeverageView}
+                dbrPriceUsd={dbrPriceUsd}
+              />
+            ))}
           {!isLoading && filtered.length === 0 && (
             <div className="rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
               No markets match your filters.
