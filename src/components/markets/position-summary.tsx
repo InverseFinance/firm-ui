@@ -3,9 +3,10 @@
 import { ArrowRight } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { calcNewHealth, getRiskLevel, RISK_COLORS, type HealthResult } from "@/lib/firm-math";
-import { formatDollar, shortenNumber, formatPercent, formatRelativeDays } from "@/lib/format";
+import { formatDollar, shortenNumber, formatPercent, formatRelativeDays, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "../ui/skeleton";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 /** DBR runway (days) from a DBR balance and total DOLA debt. */
 function runwayLabel(balance: number, totalDebt: number): string {
@@ -21,30 +22,47 @@ function Stat({
   current,
   preview,
   changed,
-  isLoading = false
+  isLoading = false,
+  tooltip,
 }: {
   label: string;
   current: string;
   preview?: string;
   changed?: boolean;
   isLoading?: boolean;
+  tooltip?: string;
 }) {
+  const value = (
+    <span className="flex items-center gap-1.5 tabular-nums font-medium">
+      {changed && preview ? (
+        <>
+          <span className="text-muted-foreground">{current}</span>
+          <ArrowRight className="size-3 text-muted-foreground" />
+          <span>{preview}</span>
+        </>
+      ) : (
+        <span>{current}</span>
+      )}
+    </span>
+  );
+
   return (
     <div className="flex items-center justify-between py-2 text-sm">
       <span className="text-muted-foreground">{label}</span>
-      {
-        isLoading ? <Skeleton className="h-3.5 w-16" /> : <span className="flex items-center gap-1.5 tabular-nums font-medium">
-          {changed && preview ? (
-            <>
-              <span className="text-muted-foreground">{current}</span>
-              <ArrowRight className="size-3 text-muted-foreground" />
-              <span>{preview}</span>
-            </>
-          ) : (
-            <span>{current}</span>
-          )}
-        </span>
-      }
+      {isLoading ? (
+        <Skeleton className="h-3.5 w-16" />
+      ) : tooltip ? (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span>{value}</span>
+            </TooltipTrigger>
+            <TooltipContent><p>{tooltip}</p></TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      ) : (
+        value
+      )}
     </div>
   );
 }
@@ -113,6 +131,11 @@ export function PositionSummary({
           current={`${shortenNumber(position.deposits, 4)} ${market.name}`}
           preview={`${shortenNumber(next.newDeposits, 4)} ${market.name}`}
           changed={changed && depositsDelta !== 0}
+          tooltip={
+            changed && depositsDelta !== 0
+              ? `${formatNumber(position.deposits, 18)} → ${formatNumber(next.newDeposits, 18)} ${market.name}`
+              : `${formatNumber(position.deposits, 18)} ${market.name}`
+          }
         />
         <Stat
           isLoading={isLoading}
@@ -120,6 +143,11 @@ export function PositionSummary({
           current={`${shortenNumber(current.newDebt, 2)} DOLA`}
           preview={`${shortenNumber(next.newDebt, 2)} DOLA`}
           changed={changed && debtDelta !== 0}
+          tooltip={
+            changed && debtDelta !== 0
+              ? `${formatNumber(current.newDebt, 18)} → ${formatNumber(next.newDebt, 18)} DOLA`
+              : `${formatNumber(current.newDebt, 18)} DOLA`
+          }
         />
         {/* <Stat
           label="Borrowing power"
