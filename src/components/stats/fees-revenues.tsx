@@ -156,7 +156,7 @@ export function FeesRevenues() {
           isLoading={comboLoading}
           dualAxis
           series={[
-            { key: "burn", name: "FiRM Borrows (DOLA)", color: "var(--color-primary)", type: "area", axis: "left", format: dbrFmt },
+            { key: "burn", name: "FiRM Borrows (DOLA)", color: "var(--color-success)", type: "area", axis: "left", format: dbrFmt },
             { key: "circSupply", name: "Total user DBR holdings", color: "#3b82f6", type: "line", axis: "left", format: dbrFmt },
             { key: "inventory", name: "DBR Inventory (days)", color: "#fbbf24", type: "line", axis: "right", format: daysFmt },
           ]}
