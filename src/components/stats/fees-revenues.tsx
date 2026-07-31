@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TimeSeriesChart } from "@/components/stats/time-series-chart";
 import { cn } from "@/lib/utils";
 import { formatDollar, shortenNumber } from "@/lib/format";
+import { useDbrPrice } from "@/hooks/use-markets";
 
 function Metric({
   label,
@@ -79,7 +80,8 @@ const priceFmt = (v: number) => formatDollar(v, 4, true);
 
 export function FeesRevenues() {
   const { resolvedTheme } = useTheme();
-  const { priceUsd } = useDbrEmissions();
+  const dbrPrice = useDbrPrice();
+  const priceUsd = dbrPrice?.priceUsd ?? 0;
   const { issuance, isLoading: issLoading } = useDbrIssuance();
   const { totals, isLoading: posLoading } = useFirmPositions();
   const { inventoryDays, isLoading: holdersLoading } = useDbrHolders();
@@ -102,14 +104,14 @@ export function FeesRevenues() {
           label="Annualized Fees"
           value={formatDollar(annualFeesUsd, 2, true)}
           sub={`${shortenNumber(annualFeesDbr, 2)} DBR burned / year`}
-          loading={loading}
+          loading={posLoading}
           tone="success"
         />
         <Metric
           label="Annualized Revenue"
           value={formatDollar(annualRevenueUsd, 2, true)}
           sub={`${shortenNumber(annualRevenueDbr, 2)} DBR issued / year`}
-          loading={loading}
+          loading={issLoading}
         />
         <Metric
           label="DBR annualized net-issuance"
