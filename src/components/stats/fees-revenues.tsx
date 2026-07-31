@@ -112,7 +112,7 @@ export function FeesRevenues() {
           loading={loading}
         />
         <Metric
-          label="Net annualized"
+          label="DBR annualized net-issuance"
           value={formatDollar(netUsd, 2, true)}
           sub={netUsd >= 0 ? "Current policy: deflationary" : "Current policy: inflationary"}
           loading={loading}
