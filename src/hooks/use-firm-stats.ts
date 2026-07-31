@@ -11,6 +11,38 @@ import type { FirmMarket } from "@/types/firm";
 
 const STALE = 60_000;
 
+// Append cacheFirst=true to any API path
+function withCacheFirst(path: string): string {
+  return path.includes("?") ? `${path}&cacheFirst=true` : `${path}?cacheFirst=true`;
+}
+
+/**
+ * Dual-query pattern: fire a fast cached query (cacheFirst=true) alongside
+ * the fresh query.  The backend returns cached data quickly so the UI has
+ * something to show while the slower fresh query is still loading.
+ */
+function useFreshAndCached<T>(
+  key: string[],
+  path: string,
+  opts?: { staleTime?: number; refetchInterval?: number },
+) {
+  const cached = useQuery({
+    queryKey: [...key, "cached"],
+    queryFn: () => apiGet<T>(withCacheFirst(path)),
+    staleTime: Infinity,
+  });
+  const fresh = useQuery({
+    queryKey: key,
+    queryFn: () => apiGet<T>(path),
+    staleTime: opts?.staleTime ?? STALE,
+    refetchInterval: opts?.refetchInterval,
+  });
+  return {
+    data: fresh.data ?? cached.data,
+    isLoading: fresh.isLoading && cached.isLoading,
+  };
+}
+
 export type RawFirmPosition = {
   marketIndex: number;
   user: string;
@@ -28,15 +60,11 @@ export type JoinedFirmPosition = RawFirmPosition & {
 
 export function useFirmPositions() {
   const { markets } = useMarkets();
-  const query = useQuery({
-    queryKey: ["firm", "all-positions"],
-    queryFn: () =>
-      apiGet<{ nbUniqueUsers: number; positions: RawFirmPosition[]; timestamp: number }>(
-        "/f2/firm-positions",
-      ),
-    staleTime: STALE,
-    refetchInterval: 120_000,
-  });
+  const query = useFreshAndCached<{ nbUniqueUsers: number; positions: RawFirmPosition[]; timestamp: number }>(
+    ["firm", "all-positions"],
+    "/f2/firm-positions",
+    { staleTime: STALE, refetchInterval: 120_000 },
+  );
 
   const positions = useMemo<JoinedFirmPosition[]>(() => {
     if (!query.data || markets.length === 0) return [];
@@ -80,19 +108,17 @@ export type DbrHolder = {
 };
 
 export function useDbrHolders() {
-  const query = useQuery({
-    queryKey: ["firm", "dbr-holders"],
-    queryFn: () =>
-      apiGet<{
-        timestamp: number;
-        totalDebt: number;
-        dbrHeldByAllUsers: number;
-        inventory: number; // DBR inventory in days (held / daily burn)
-        activeDbrHolders: DbrHolder[];
-      }>("/f2/dbr-deficits?v2"),
-    staleTime: STALE,
-    refetchInterval: 120_000,
-  });
+  const query = useFreshAndCached<{
+    timestamp: number;
+    totalDebt: number;
+    dbrHeldByAllUsers: number;
+    inventory: number;
+    activeDbrHolders: DbrHolder[];
+  }>(
+    ["firm", "dbr-holders"],
+    "/f2/dbr-deficits?v2",
+    { staleTime: STALE, refetchInterval: 120_000 },
+  );
 
   const holders = query.data?.activeDbrHolders ?? [];
   const spenders = useMemo(
@@ -124,25 +150,22 @@ export function useDbrHolders() {
 
 /** DOLA circulating supply (the endpoint returns a bare number). */
 export function useDolaCirculatingSupply() {
-  const query = useQuery({
-    queryKey: ["firm", "dola-circulating-supply"],
-    queryFn: () => apiGet<number>("/dola/circulating-supply"),
-    staleTime: STALE,
-    refetchInterval: 120_000,
-  });
+  const query = useFreshAndCached<number>(
+    ["firm", "dola-circulating-supply"],
+    "/dola/circulating-supply",
+    { staleTime: STALE, refetchInterval: 120_000 },
+  );
   return { circulatingSupply: query.data ?? 0, isLoading: query.isLoading };
 }
 
 export type MarketTvl = { tvl: number; market: { name: string; address: string } };
 
 export function useFirmTvl() {
-  const query = useQuery({
-    queryKey: ["firm", "tvl"],
-    queryFn: () =>
-      apiGet<{ firmTotalTvl: number; firmTvls: MarketTvl[] }>("/f2/tvl?cacheFirst=true"),
-    staleTime: STALE,
-    refetchInterval: 120_000,
-  });
+  const query = useFreshAndCached<{ firmTotalTvl: number; firmTvls: MarketTvl[] }>(
+    ["firm", "tvl"],
+    "/f2/tvl",
+    { staleTime: STALE, refetchInterval: 120_000 },
+  );
   return {
     totalTvl: query.data?.firmTotalTvl ?? 0,
     tvls: query.data?.firmTvls ?? [],
@@ -162,11 +185,11 @@ export type Replenishment = {
 };
 
 export function useReplenishments() {
-  const query = useQuery({
-    queryKey: ["firm", "replenishments"],
-    queryFn: () => apiGet<{ events: Replenishment[] }>("/f2/last-dbr-replenishments"),
-    staleTime: STALE,
-  });
+  const query = useFreshAndCached<{ events: Replenishment[] }>(
+    ["firm", "replenishments"],
+    "/f2/last-dbr-replenishments",
+    { staleTime: STALE },
+  );
   return { events: query.data?.events ?? [], isLoading: query.isLoading };
 }
 
@@ -181,11 +204,11 @@ export type Liquidation = {
 };
 
 export function useLiquidations() {
-  const query = useQuery({
-    queryKey: ["firm", "liquidations"],
-    queryFn: () => apiGet<{ liquidations: Liquidation[] }>("/transparency/firm-liquidations"),
-    staleTime: STALE,
-  });
+  const query = useFreshAndCached<{ liquidations: Liquidation[] }>(
+    ["firm", "liquidations"],
+    "/transparency/firm-liquidations",
+    { staleTime: STALE },
+  );
   return { liquidations: query.data?.liquidations ?? [], isLoading: query.isLoading };
 }
 
@@ -197,20 +220,18 @@ const ONE_YEAR_SECS = 365 * 24 * 3600;
  * `yearlyRewardRate` DBR/year is streamed (issued) to INV stakers.
  */
 export function useDbrEmissions() {
-  const query = useQuery({
-    queryKey: ["firm", "dbr-emissions"],
-    queryFn: () =>
-      apiGet<{
-        totalSupply: number;
-        totalDueTokensAccrued: number;
-        rewardRate: number;
-        priceUsd: number;
-        priceDola: number;
-        historicalData?: { prices: [number, number][] };
-      }>("/dbr?v=3&withExtra=true"),
-    staleTime: STALE,
-    refetchInterval: 120_000,
-  });
+  const query = useFreshAndCached<{
+    totalSupply: number;
+    totalDueTokensAccrued: number;
+    rewardRate: number;
+    priceUsd: number;
+    priceDola: number;
+    historicalData?: { prices: [number, number][] };
+  }>(
+    ["firm", "dbr-emissions"],
+    "/dbr?v=3&withExtra=true",
+    { staleTime: STALE, refetchInterval: 120_000 },
+  );
   const d = query.data;
   const rewardRate = d?.rewardRate ?? 0;
   return {
@@ -233,13 +254,11 @@ export type ReplenishmentEvolutionEvent = {
 
 /** Daily replenishment-income history (for charting + total DAO income). */
 export function useReplenishmentsEvolution() {
-  const query = useQuery({
-    queryKey: ["firm", "replenishments-evolution"],
-    queryFn: () =>
-      apiGet<{ events: ReplenishmentEvolutionEvent[] }>("/f2/dbr-replenishments-evolution"),
-    staleTime: STALE,
-    refetchInterval: 300_000,
-  });
+  const query = useFreshAndCached<{ events: ReplenishmentEvolutionEvent[] }>(
+    ["firm", "replenishments-evolution"],
+    "/f2/dbr-replenishments-evolution",
+    { staleTime: STALE, refetchInterval: 300_000 },
+  );
   const events = query.data?.events ?? [];
   const totalDaoIncome = events.length ? events[events.length - 1].daoFeeAcc : 0;
   return { events, totalDaoIncome, isLoading: query.isLoading };
@@ -262,25 +281,21 @@ export type DbrIssuance = {
 
 export function useDbrIssuance(): { issuance: DbrIssuance; isLoading: boolean } {
   const emissions = useDbrEmissions();
-  const auction = useQuery({
-    queryKey: ["firm", "dbr-auction"],
-    queryFn: () =>
-      apiGet<{ yearlyRewardBudget: number; jrDolaYearlyRewardBudget: number }>("/auctions/dbr"),
-    staleTime: STALE,
-    refetchInterval: 300_000,
-  });
-  const buybacks = useQuery({
-    queryKey: ["firm", "inv-buybacks"],
-    queryFn: () => apiGet<{ dbrRatePerYear: number }>("/auctions/inv-buy-backs"),
-    staleTime: STALE,
-    refetchInterval: 300_000,
-  });
-  const dsa = useQuery({
-    queryKey: ["firm", "dola-staking"],
-    queryFn: () => apiGet<{ dsaYearlyDbrEarnings: number }>("/dola-staking"),
-    staleTime: STALE,
-    refetchInterval: 300_000,
-  });
+  const auction = useFreshAndCached<{ yearlyRewardBudget: number; jrDolaYearlyRewardBudget: number }>(
+    ["firm", "dbr-auction"],
+    "/auctions/dbr",
+    { staleTime: STALE, refetchInterval: 300_000 },
+  );
+  const buybacks = useFreshAndCached<{ dbrRatePerYear: number }>(
+    ["firm", "inv-buybacks"],
+    "/auctions/inv-buy-backs",
+    { staleTime: STALE, refetchInterval: 300_000 },
+  );
+  const dsa = useFreshAndCached<{ dsaYearlyDbrEarnings: number }>(
+    ["firm", "dola-staking"],
+    "/dola-staking",
+    { staleTime: STALE, refetchInterval: 300_000 },
+  );
 
   const stakers = emissions.yearlyIssuance;
   const classicAuction = auction.data?.yearlyRewardBudget ?? 0;
@@ -326,46 +341,37 @@ export type DbrComboPoint = {
  * via step functions) and DBR inventory days. Mirrors the legacy combodata.
  */
 export function useDbrComboHisto(): { data: DbrComboPoint[]; isLoading: boolean } {
-  const debtHisto = useQuery({
-    queryKey: ["firm", "debt-histo"],
-    queryFn: () => apiGet<{ debts: number[][]; timestamps: number[] }>("/f2/debt-histo?v=1"),
-    staleTime: 300_000,
-  });
-  const circSupply = useQuery({
-    queryKey: ["firm", "dbr-circ-evolution"],
-    queryFn: () =>
-      apiGet<{ evolution: { utcDate: string; inventory: number; circSupply: number }[] }>(
-        "/dbr/circulating-supply-evolution?v=2",
-      ),
-    staleTime: 300_000,
-  });
+  const debtHisto = useFreshAndCached<{ debts: number[][]; timestamps: number[] }>(
+    ["firm", "debt-histo"],
+    "/f2/debt-histo?v=1",
+    { staleTime: 300_000 },
+  );
+  const circSupply = useFreshAndCached<{ evolution: { utcDate: string; inventory: number; circSupply: number }[] }>(
+    ["firm", "dbr-circ-evolution"],
+    "/dbr/circulating-supply-evolution?v=2",
+    { staleTime: 300_000 },
+  );
   const emissionsData = useDbrEmissions(); // reuses the /api/dbr query (price history)
-  const emissions = useQuery({
-    queryKey: ["firm", "dbr-emissions-evolution"],
-    queryFn: () =>
-      apiGet<{ rewardRatesHistory: { rates: { timestamp: number; yearlyRewardRate: number }[] } }>(
-        "/transparency/dbr-emissions-evolution?v=2",
-      ),
-    staleTime: 300_000,
-  });
-  const auction = useQuery({
-    queryKey: ["firm", "dbr-auction-histo"],
-    queryFn: () => apiGet<{ historicalRates: { timestamp: number; rate: number }[] }>("/auctions/dbr"),
-    staleTime: 300_000,
-  });
-  const buybacks = useQuery({
-    queryKey: ["firm", "inv-buybacks-histo"],
-    queryFn: () => apiGet<{ rateUpdates: { timestamp: number; rate: number }[] }>("/auctions/inv-buy-backs"),
-    staleTime: 300_000,
-  });
-  const dsaHisto = useQuery({
-    queryKey: ["firm", "dola-staking-histo"],
-    queryFn: () =>
-      apiGet<{ totalEntries: { timestamp: number; dsaYearlyDbrEarnings: number }[] }>(
-        "/dola-staking/history?v=1.0.2",
-      ),
-    staleTime: 300_000,
-  });
+  const emissions = useFreshAndCached<{ rewardRatesHistory: { rates: { timestamp: number; yearlyRewardRate: number }[] } }>(
+    ["firm", "dbr-emissions-evolution"],
+    "/transparency/dbr-emissions-evolution?v=2",
+    { staleTime: 300_000 },
+  );
+  const auction = useFreshAndCached<{ historicalRates: { timestamp: number; rate: number }[] }>(
+    ["firm", "dbr-auction-histo"],
+    "/auctions/dbr",
+    { staleTime: 300_000 },
+  );
+  const buybacks = useFreshAndCached<{ rateUpdates: { timestamp: number; rate: number }[] }>(
+    ["firm", "inv-buybacks-histo"],
+    "/auctions/inv-buy-backs",
+    { staleTime: 300_000 },
+  );
+  const dsaHisto = useFreshAndCached<{ totalEntries: { timestamp: number; dsaYearlyDbrEarnings: number }[] }>(
+    ["firm", "dola-staking-histo"],
+    "/dola-staking/history?v=1.0.2",
+    { staleTime: 300_000 },
+  );
 
   const data = useMemo<DbrComboPoint[]>(() => {
     const debts = debtHisto.data?.debts ?? [];
