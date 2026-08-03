@@ -61,7 +61,7 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/40 bg-background/55 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 2xl:gap-4 px-4 sm:px-6">
         <Link href="/" className="flex shrink-0 items-center gap-2">
           <FirmLogo height={30} />
           {/* <span className="hidden text-xs text-muted-foreground sm:inline">by Inverse Finance</span> */}
@@ -107,7 +107,7 @@ export function SiteHeader() {
           })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        <div className="ml-auto flex items-center gap-0 2xl:gap-2">
           <SkinSwitcher />
           <ThemeToggle />
           {/* RainbowKit's connect label is a plain string, so swap it by breakpoint:
@@ -120,7 +120,15 @@ export function SiteHeader() {
               chainStatus="icon"
             />
           </div>
-          <div className="hidden sm:block">
+          <div className="hidden sm:block xl:hidden">
+            <ConnectButton
+              label="Connect"
+              showBalance={false}
+              accountStatus={{ smallScreen: "avatar" }}
+              chainStatus="icon"
+            />
+          </div>
+          <div className="hidden xl:block">
             <ConnectButton
               label="Connect Wallet"
               showBalance={false}
