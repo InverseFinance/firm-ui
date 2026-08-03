@@ -20,14 +20,6 @@ export function SkinProvider({ children }: { children: ReactNode }) {
     document.body.style.fontFamily = SKIN_FONT[s] ?? "";
   };
 
-  // hydrate from whatever the no-flash inline script already applied
-  useEffect(() => {
-    const cur = document.documentElement.dataset.skin as SkinId | undefined;
-    const next = cur && SKIN_IDS.includes(cur) ? cur : DEFAULT_SKIN;
-    setSkinState(next);
-    applyFont(next);
-  }, []);
-
   const setSkin = (s: SkinId) => {
     setSkinState(s);
     document.documentElement.dataset.skin = s;
@@ -38,6 +30,18 @@ export function SkinProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
   };
+
+  // hydrate from whatever the no-flash inline script already applied
+  useEffect(() => {
+    const cur = document.documentElement.dataset.skin as SkinId | undefined;
+    if (cur && SKIN_IDS.includes(cur)) {
+      setSkinState(cur);
+      applyFont(cur);
+    } else {
+      // unknown/retired skin left in localStorage — fall back and overwrite it
+      setSkin(DEFAULT_SKIN);
+    }
+  }, []);
 
   return <Ctx.Provider value={{ skin, setSkin }}>{children}</Ctx.Provider>;
 }

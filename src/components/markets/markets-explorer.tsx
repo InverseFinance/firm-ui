@@ -512,8 +512,10 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
         </Card>
       )}
 
+      {/* bg-background: the rows are primary tints, so on skins with a patterned
+          body (grids, gradients) it would otherwise show through them */}
       {positions.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-primary/25">
+        <div className="overflow-hidden rounded-xl border border-primary/25 bg-background">
           {/* ── header row: title + yield stats ── */}
           <div className="bg-primary/[0.04] px-4 py-3">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

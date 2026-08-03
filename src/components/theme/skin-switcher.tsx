@@ -74,7 +74,8 @@ export function SkinSwitcher() {
             <div className="px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Design
             </div>
-            {SKINS.map((s) => (
+            {/* hidden skins stay listed while active so the panel never looks empty-checked */}
+            {SKINS.filter((s) => !s.hidden || s.id === skin).map((s) => (
               <button
                 key={s.id}
                 type="button"

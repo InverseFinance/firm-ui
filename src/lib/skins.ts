@@ -3,9 +3,8 @@
 // :root[data-skin="<id>"]. "emerald" is the default (no override block).
 export type SkinId =
   | "emerald"
-  | "tradfi"
   | "gold"
-  | "neo"
+  | "golden-terminal"
   | "terminal"
   | "aurora"
   | "liquid-glass"
@@ -17,13 +16,14 @@ export type Skin = {
   description: string;
   /** [background, primary, accent] preview swatch */
   swatch: [string, string, string];
+  /** kept working (CSS + stored value) but left out of the picker */
+  hidden?: boolean;
 };
 
 export const SKINS: Skin[] = [
   { id: "emerald", label: "Emerald", description: "Simple, clean and green.", swatch: ["#13231c", "#34d399", "#10b981"] },
-  { id: "tradfi", label: "Elegant TradFi", description: "Clean, light, institutional navy.", swatch: ["#f6f7f9", "#1e3a8a", "#15803d"] },
   { id: "gold", label: "Gold", description: "Deep navy with gold accents (sDOLA Earn).", swatch: ["#050810", "#FFC042", "#10D07A"] },
-  { id: "neo", label: "Amethyst", description: "Indigo, violet & amber — bold.", swatch: ["#171e53", "#7448DC", "#FFC042"] },
+  { id: "golden-terminal", label: "Golden Terminal", description: "Gold palette on a gridded trading desk.", swatch: ["#050810", "#FFC042", "#10D07A"], hidden: true },
   { id: "terminal", label: "Terminal", description: "Monospace, sharp, hacker-quant.", swatch: ["#080b0a", "#00e08a", "#f5d90a"] },
   { id: "aurora", label: "Aurora", description: "Glassy, soft, premium gradients.", swatch: ["#0a0e1d", "#8b8cf7", "#56e1c8"] },
   { id: "liquid-glass", label: "Liquid Glass", description: "Apple-style frosted glass.", swatch: ["#0a0e16", "#0a84ff", "#5e5ce6"] },
