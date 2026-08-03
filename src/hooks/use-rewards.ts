@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { apiGet } from "@/lib/api";
 import { fetchMarketRewards, type ClaimableReward } from "@/lib/rewards";
@@ -41,5 +42,47 @@ export function useMarketRewards(market: FirmMarket | undefined, escrow: Address
     totalUsd: rewards.reduce((s, r) => s + r.balanceUsd, 0),
     isLoading: query.isLoading,
     refetch: query.refetch,
+  };
+}
+
+export type RewardingPosition = { market: FirmMarket; escrow: Address };
+
+/**
+ * Claimable rewards across several positions at once. Shares query keys with
+ * `useMarketRewards`, so a `RewardsCard` mounted for the same market reads the
+ * cache instead of re-fetching.
+ */
+export function useRewardsPortfolio(positions: RewardingPosition[]) {
+  const prices = usePrices();
+  const eligible = useMemo(
+    () => positions.filter((p) => p.market.hasClaimableRewards),
+    [positions],
+  );
+
+  const queries = useQueries({
+    queries: eligible.map((p) => ({
+      queryKey: ["firm", "rewards", p.market.address, p.escrow],
+      queryFn: () => fetchMarketRewards(p.market, p.escrow),
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+      // one market's reads failing shouldn't hold the whole section on a skeleton
+      retry: 1,
+    })),
+  });
+
+  const entries = eligible.map((p, i) => {
+    const totalUsd = (queries[i]?.data?.rewards ?? []).reduce((sum, r) => {
+      const price = prices[r.priceKey] ?? prices[r.symbol] ?? 0;
+      return sum + r.balance * price;
+    }, 0);
+    return { ...p, totalUsd };
+  });
+
+  return {
+    // markets the user can actually claim from right now
+    claimable: entries.filter((e) => e.totalUsd > 0.001).sort((a, b) => b.totalUsd - a.totalUsd),
+    totalUsd: entries.reduce((s, e) => s + e.totalUsd, 0),
+    // skeleton only until the first market answers, then fill in as the rest land
+    isLoading: queries.length > 0 && queries.every((q) => q.isPending),
   };
 }

@@ -34,7 +34,16 @@ function TokenIcon({ image, symbol }: { image?: string; symbol: string }) {
   );
 }
 
-export function RewardsCard({ market, escrow }: { market: FirmMarket; escrow: Address | null }) {
+export function RewardsCard({
+  market,
+  escrow,
+  title,
+}: {
+  market: FirmMarket;
+  escrow: Address | null;
+  /** overrides the default heading — the dashboard labels each card by market */
+  title?: string;
+}) {
   const { rewards, extraRewardPools, totalUsd, isLoading, refetch } = useMarketRewards(market, escrow);
   const { run, isPending } = useFirmAction(refetch);
 
@@ -48,7 +57,7 @@ export function RewardsCard({ market, escrow }: { market: FirmMarket; escrow: Ad
       <CardHeader className="flex-row items-center justify-between space-y-0">
         <CardTitle className="flex items-center gap-2 text-base">
           <Gift className="size-4 text-primary" />
-          {market.isInv ? "DBR Rewards" : "Claimable Rewards"}
+          {title ?? (market.isInv ? "DBR Rewards" : "Claimable Rewards")}
         </CardTitle>
         {hasClaimable && (
           <span className="text-sm font-semibold tabular-nums text-success">

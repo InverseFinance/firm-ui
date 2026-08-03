@@ -9,6 +9,7 @@ import { Moon, Sun, ExternalLink, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FirmLogo } from "@/components/brand/firm-logo";
 import {
+  DashboardIcon,
   MarketsIcon,
   CreditsIcon,
   StatsIcon,
@@ -24,6 +25,7 @@ const DOCS_URL =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
 
 const NAV = [
+  { href: "/dashboard", label: "Dashboard", icon: DashboardIcon },
   { href: "/markets", label: "Markets", icon: MarketsIcon },
   { href: "/my-credits", label: "Borrowing Credits", icon: CreditsIcon },
   { href: "/stats", label: "Stats", icon: StatsIcon },

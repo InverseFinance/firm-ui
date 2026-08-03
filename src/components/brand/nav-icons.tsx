@@ -49,6 +49,25 @@ export function MarketsIcon({ className }: NavIconProps) {
   );
 }
 
+/** Dashboard — a donut chart whose slice detaches and rotates out on hover. */
+export function DashboardIcon({ className }: NavIconProps) {
+  return (
+    <svg {...SVG} className={cn(base, className)}>
+      {/* the ring, opened up where the slice sits */}
+      <path d="M20.4 10.3a8.7 8.7 0 1 1-6.7-6.7" />
+      {/* the slice: pivots around the donut centre and eases outward on hover */}
+      <g
+        className="transition-transform duration-500 ease-out group-hover:[transform:rotate(14deg)_translate(1.6px,-1.2px)] motion-reduce:transition-none motion-reduce:group-hover:[transform:none]"
+        style={{ transformBox: "view-box", transformOrigin: "12px 12px" }}
+      >
+        <path d="M15.2 3.5A8.7 8.7 0 0 1 20.5 8.8L12 12Z" />
+      </g>
+      {/* hub */}
+      <circle cx="12" cy="12" r="2.1" />
+    </svg>
+  );
+}
+
 /** Borrowing Credits — a coin that flips on its axis. */
 export function CreditsIcon({ className }: NavIconProps) {
   return (

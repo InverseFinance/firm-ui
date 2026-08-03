@@ -172,35 +172,9 @@
    defines BOTH a light variant ( :root[data-skin] ) and a dark
    variant ( .dark[data-skin] ); dark blocks come second so they
    win when <html> has both `dark` and `data-skin`.
-   Display fonts (terminal/aurora) are applied by SkinProvider.
+   Body display fonts (terminal/aurora) are applied by SkinProvider;
+   partial font swaps (golden-terminal) are scoped here in CSS.
    ============================================================ */
-
-/* ---------- Elegant TradFi — institutional navy ---------- */
-:root[data-skin="tradfi"] {
-  --radius: 0.5rem;
-  --background: #f6f7f9; --foreground: #0f1729;
-  --card: #ffffff; --card-foreground: #0f1729;
-  --popover: #ffffff; --popover-foreground: #0f1729;
-  --primary: #1e3a8a; --primary-foreground: #ffffff;
-  --secondary: #eef1f6; --secondary-foreground: #1f2a44;
-  --muted: #eef1f6; --muted-foreground: #5a6479;
-  --accent: #e7edf8; --accent-foreground: #1e3a8a;
-  --destructive: #b91c1c; --destructive-foreground: #ffffff;
-  --success: #15803d; --warning: #b45309;
-  --border: #e1e5ee; --input: #e1e5ee; --ring: #1e3a8a;
-}
-.dark[data-skin="tradfi"] {
-  --background: #0b1120; --foreground: #e6ecf5;
-  --card: #111a2e; --card-foreground: #e6ecf5;
-  --popover: #111a2e; --popover-foreground: #e6ecf5;
-  --primary: #5b8def; --primary-foreground: #07101f;
-  --secondary: #1a2740; --secondary-foreground: #e6ecf5;
-  --muted: #16213a; --muted-foreground: #93a4c4;
-  --accent: #1d2b48; --accent-foreground: #cfe0ff;
-  --destructive: #f87171; --destructive-foreground: #0b1120;
-  --success: #34d399; --warning: #fbbf24;
-  --border: #25324f; --input: #25324f; --ring: #5b8def;
-}
 
 /* ---------- Gold — navy + gold (sDOLA Earn) ---------- */
 :root[data-skin="gold"] {
@@ -228,31 +202,58 @@
   --border: #1b2236; --input: #1b2236; --ring: #ffc042;
 }
 
-/* ---------- Neo — indigo / violet / amber ---------- */
-:root[data-skin="neo"] {
-  --radius: 0.35rem;
-  --background: #f2f3fd; --foreground: #16183f;
-  --card: #ffffff; --card-foreground: #16183f;
-  --popover: #ffffff; --popover-foreground: #16183f;
-  --primary: #6b3fd4; --primary-foreground: #ffffff;
-  --secondary: #e9eaff; --secondary-foreground: #16183f;
-  --muted: #e9eaff; --muted-foreground: #5a5f8a;
-  --accent: #ffb300; --accent-foreground: #2a1d00;
-  --destructive: #e5484d; --destructive-foreground: #ffffff;
-  --success: #0f9d58; --warning: #d99e00;
-  --border: #e0e1f5; --input: #e0e1f5; --ring: #ffb300;
+/* ---------- Golden Terminal — Gold palette, gridded desk, Cyber geometry ----------
+   Palette: Gold. Radii: Cyber (0.25rem). Grid: Terminal, tinted gold and faint.
+   Cards: Cyber brushed-metal sheen in dark, plain Gold in light.
+   Sora is applied to h1–h6 and the top-nav links (not the FiRM wordmark). */
+:root[data-skin="golden-terminal"] {
+  --radius: 0.25rem;
+  --background: #fbf7ec; --foreground: #2a2410;
+  --card: #fffdf6; --card-foreground: #2a2410;
+  --popover: #fffdf6; --popover-foreground: #2a2410;
+  --primary: #c79100; --primary-foreground: #1a1400;
+  --secondary: #f2e8cc; --secondary-foreground: #2a2410;
+  --muted: #f2e8cc; --muted-foreground: #80714a;
+  --accent: #f7eece; --accent-foreground: #8a6d00;
+  --destructive: #c0392b; --destructive-foreground: #ffffff;
+  --success: #0f9d58; --warning: #c79100;
+  --border: #e8dcb8; --input: #e8dcb8; --ring: #c79100;
 }
-.dark[data-skin="neo"] {
-  --background: #10153b; --foreground: #ffffff;
-  --card: #171e53; --card-foreground: #ffffff;
-  --popover: #171e53; --popover-foreground: #ffffff;
-  --primary: #7448dc; --primary-foreground: #ffffff;
-  --secondary: #212a6b; --secondary-foreground: #ffffff;
-  --muted: #1b2360; --muted-foreground: #a6aee0;
-  --accent: #ffc042; --accent-foreground: #171e53;
-  --destructive: #ff5d5d; --destructive-foreground: #ffffff;
+.dark[data-skin="golden-terminal"] {
+  --background: #050810; --foreground: #edf1ff;
+  --card: #0c1020; --card-foreground: #edf1ff;
+  --popover: #0c1020; --popover-foreground: #edf1ff;
+  --primary: #ffc042; --primary-foreground: #1a1400;
+  --secondary: #141a2e; --secondary-foreground: #edf1ff;
+  --muted: #11172a; --muted-foreground: #7e8cb4;
+  --accent: #1b2238; --accent-foreground: #ffc042;
+  --destructive: #ef4444; --destructive-foreground: #ffffff;
   --success: #10d07a; --warning: #ffc042;
-  --border: #2b3577; --input: #2b3577; --ring: #ffc042;
+  --border: #1b2236; --input: #1b2236; --ring: #ffc042;
+}
+/* Sora for headings + top-nav links. The FiRM wordmark sits outside <nav>, so it
+   keeps Geist. Unlayered, so it outranks Tailwind's layered `font-sans`. */
+:root[data-skin="golden-terminal"] :is(h1, h2, h3, h4, h5, h6),
+:root[data-skin="golden-terminal"] header nav :is(a, button) {
+  font-family: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
+}
+/* Terminal-style graph-paper grid, tinted with the gold palette and kept faint */
+:root[data-skin="golden-terminal"]:not(.dark) body {
+  background-image:
+    linear-gradient(rgba(199, 145, 0, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(199, 145, 0, 0.035) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.dark[data-skin="golden-terminal"] body {
+  background-image:
+    linear-gradient(rgba(255, 192, 66, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 192, 66, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+/* Light: flat cards/popovers straight from the Gold skin — no override needed. */
+/* Dark: Cyber brushed-metal sheen over the flat hairline border */
+.dark[data-skin="golden-terminal"] .bg-card {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 42%, rgba(0, 0, 0, 0.08));
 }
 
 /* ---------- Terminal — monospace, sharp, phosphor ---------- */
