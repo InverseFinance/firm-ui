@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ProtocolStats } from "@/components/markets/protocol-stats";
+import { JrDolaBanner } from "@/components/markets/jrdola-banner";
 import { MarketsExplorer } from "@/components/markets/markets-explorer";
 
 export const metadata: Metadata = {
@@ -32,6 +33,10 @@ export default function MarketsPage() {
           FiRM is an isolated, safety-first lending protocol. Deposit collateral, hold DBR to fix your
           borrow rate, and manage your loan on your terms, no variable-rate surprises.
         </p>
+      </section>
+
+      <section className="relative mb-4">
+        <JrDolaBanner />
       </section>
 
       <section className="mb-8">

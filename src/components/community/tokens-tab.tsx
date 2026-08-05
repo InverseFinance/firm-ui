@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ArrowUpRight, ExternalLink, Layers, ShieldCheck, Sparkles, Vote, Wallet } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BuyInvModal } from "@/components/community/buy-inv-modal";
-import { JrDolaModal } from "@/components/community/jrdola-modal";
 import { useDolaStaking } from "@/hooks/use-dola-staking";
 import { useJdolaStaking } from "@/hooks/use-jdola";
 import { usePrices } from "@/hooks/use-rewards";
@@ -164,7 +164,6 @@ function SDolaCard() {
 }
 
 function JrDolaCard() {
-  const [open, setOpen] = useState(false);
   const { totalApy, tvlUsd, isLoading } = useJdolaStaking();
 
   return (
@@ -209,8 +208,10 @@ function JrDolaCard() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button className="gap-1.5" onClick={() => setOpen(true)}>
-          <Layers className="size-4" /> Stake jrDOLA
+        <Button className="gap-1.5" asChild>
+          <Link href="/jrdola">
+            <Layers className="size-4" /> Stake jrDOLA
+          </Link>
         </Button>
         <Button variant="outline" className="gap-1.5" asChild>
           <a href={JRDOLA_DOCS_URL} target="_blank" rel="noreferrer">
@@ -218,8 +219,6 @@ function JrDolaCard() {
           </a>
         </Button>
       </div>
-
-      <JrDolaModal open={open} onOpenChange={setOpen} />
     </Card>
   );
 }

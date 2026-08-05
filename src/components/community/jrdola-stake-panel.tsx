@@ -1,18 +1,14 @@
 "use client";
 
+// jrDOLA (Junior Tranche) stake / unstake UI, rendered on the /jrdola page.
+// `active` exists so a consumer that hides the panel (e.g. behind a dialog) can
+// pause the wallet reads and the ticking timeline clock.
 import { useEffect, useMemo, useState } from "react";
 import { useAccount } from "wagmi";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { formatUnits, parseUnits, type Address } from "viem";
 import { Loader2, ShieldAlert, ArrowUpRight } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useFirmAction } from "@/hooks/use-firm-actions";
@@ -31,13 +27,11 @@ import { cn } from "@/lib/utils";
 import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
 
 const SDOLA = ADDRESSES.sDola as Address;
-const JRDOLA_LOGO = "https://www.inverse.finance/assets/sDOLAx128.png";
-const JRDOLA_DOCS =
+export const JRDOLA_DOCS =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/tokens/dola/jrdola";
 // instant alternative to queued withdrawal: swap jrDOLA → DOLA
 const SWAP_URL =
   "https://swap.defillama.com/?chain=ethereum&from=0x6f80a22a57C7F0257094eA8D426AF3F747defbC7&tab=swap&to=0x865377367054516e17014ccded1e7d814edc9ce4";
-
 function fmtDuration(secs: number): string {
   if (!secs || secs <= 0 || isNaN(secs)) return "—";
   const d = Math.floor(secs / 86400);
@@ -128,15 +122,23 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-/** Reusable jrDOLA stake / unstake modal (Junior Tranche). */
-export function JrDolaModal({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+/** Stats + stake/unstake tabs. Consumers supply their own surface (dialog or card). */
+export function JrDolaStakePanel({
+  active = true,
+  onStaked,
+}: {
+  /** false while a containing modal is closed: pauses wallet reads and the clock */
+  active?: boolean;
+  /** fired after a successful stake — the modal uses it to close itself */
+  onStaked?: () => void;
+}) {
   const { address, isConnected } = useAccount();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<"stake" | "unstake">("stake");
 
   const stats = useJdolaStaking();
-  const { balanceRaw, balance: jrBalance, supplyRaw } = useJrDolaPosition(open);
-  const wd = useJuniorWithdrawState(open);
+  const { balanceRaw, balance: jrBalance, supplyRaw } = useJrDolaPosition(active);
+  const wd = useJuniorWithdrawState(active);
 
   const sDolaExRate = stats.sDolaExRate || 1;
   const jrDolaExRate = stats.jrDolaExRate || 0;
@@ -144,111 +146,90 @@ export function JrDolaModal({ open, onOpenChange }: { open: boolean; onOpenChang
   // staked value: jrDOLA → sDOLA → DOLA
   const sDolaStaked = jrDolaExRate * jrBalance;
   const dolaStaked = sDolaStaked * sDolaExRate;
-  console.log('jrBalance', jrBalance)
-  console.log('jrDolaExRate', jrDolaExRate)
-  console.log('sDolaStaked', sDolaStaked)
-  console.log('sDolaExRate', sDolaExRate)
-  console.log('dolaStaked', dolaStaked)
-  console.log('===')
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["firm", "jdola-staking"] });
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88dvh] max-w-md overflow-y-auto overscroll-contain">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={JRDOLA_LOGO} alt="jrDOLA" width={26} height={26} className="rounded-full ring-1 ring-border/60" />
-            jrDOLA — Junior Tranche
-          </DialogTitle>
-          <DialogDescription>
-            Stake DOLA or sDOLA into jrDOLA to earn a boosted yield. Staking is instant; unstaking is a
-            queued withdrawal that returns sDOLA.
-          </DialogDescription>
-        </DialogHeader>
+    <div className="space-y-4">
+      {/* APY / TVL */}
+      <div className="flex gap-2">
+        <Stat label="APY" value={formatPercent(stats.totalApy)} loading={stats.isLoading} />
+        <Stat label="Projected APY" value={formatPercent(stats.totalProjectedApy)} loading={stats.isLoading} />
+        <Stat label="TVL" value={formatDollar(stats.tvlUsd, 2, true)} loading={stats.isLoading} />
+      </div>
 
-        {/* APY / TVL */}
-        <div className="flex gap-2">
-          <Stat label="APY" value={formatPercent(stats.totalApy)} loading={stats.isLoading} />
-          <Stat label="Projected APY" value={formatPercent(stats.totalProjectedApy)} loading={stats.isLoading} />
-          <Stat label="TVL" value={formatDollar(stats.tvlUsd, 2, true)} loading={stats.isLoading} />
-        </div>
-
-        {/* tabs */}
-        <div className="grid grid-cols-2 rounded-full border border-border/60 bg-muted/40 p-0.5 text-sm">
-          {(["stake", "unstake"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={cn(
-                "rounded-full py-1.5 font-medium capitalize transition-colors",
-                tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        {!isConnected ? (
-          <ConnectButton.Custom>
-            {({ openConnectModal }) => (
-              <Button className="w-full" size="lg" onClick={openConnectModal}>
-                Connect wallet
-              </Button>
+      {/* tabs */}
+      <div className="grid grid-cols-2 rounded-full border border-border/60 bg-muted/40 p-0.5 text-sm">
+        {(["stake", "unstake"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            className={cn(
+              "rounded-full py-1.5 font-medium capitalize transition-colors",
+              tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
-          </ConnectButton.Custom>
-        ) : tab === "stake" ? (
-          <StakeTab
-            sDolaExRate={sDolaExRate}
-            jrDolaExRate={jrDolaExRate}
-            onDone={invalidate}
-            onOpenChange={onOpenChange}
-          />
-        ) : (
-          <UnstakeTab
-            address={address as Address}
-            supplyRaw={supplyRaw}
-            balanceRaw={balanceRaw}
-            jrBalance={jrBalance}
-            dolaStaked={dolaStaked}
-            sDolaExRate={sDolaExRate}
-            jrDolaExRate={jrDolaExRate}
-            exitWindow={stats.exitWindow}
-            withdrawFeePerc={stats.withdrawFeePerc}
-            wd={wd}
-            open={open}
-            onDone={invalidate}
-          />
-        )}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
 
-        <a
-          href={JRDOLA_DOCS}
-          target="_blank"
-          rel="noreferrer"
-          className="text-center text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        >
-          Learn more about jrDOLA and its risks
-        </a>
-      </DialogContent>
-    </Dialog>
+      {!isConnected ? (
+        <ConnectButton.Custom>
+          {({ openConnectModal }) => (
+            <Button className="w-full" size="lg" onClick={openConnectModal}>
+              Connect wallet
+            </Button>
+          )}
+        </ConnectButton.Custom>
+      ) : tab === "stake" ? (
+        <StakeTab
+          sDolaExRate={sDolaExRate}
+          jrDolaExRate={jrDolaExRate}
+          onDone={invalidate}
+          onStaked={onStaked}
+        />
+      ) : (
+        <UnstakeTab
+          address={address as Address}
+          supplyRaw={supplyRaw}
+          balanceRaw={balanceRaw}
+          jrBalance={jrBalance}
+          dolaStaked={dolaStaked}
+          sDolaExRate={sDolaExRate}
+          jrDolaExRate={jrDolaExRate}
+          exitWindow={stats.exitWindow}
+          withdrawFeePerc={stats.withdrawFeePerc}
+          wd={wd}
+          active={active}
+          onDone={invalidate}
+        />
+      )}
+
+      <a
+        href={JRDOLA_DOCS}
+        target="_blank"
+        rel="noreferrer"
+        className="block text-center text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+      >
+        Learn more about jrDOLA and its risks
+      </a>
+    </div>
   );
 }
-
 function StakeTab({
   sDolaExRate,
   jrDolaExRate,
   onDone,
-  onOpenChange,
+  onStaked,
 }: {
   sDolaExRate: number;
   jrDolaExRate: number;
   onDone: () => void;
-  onOpenChange: (v: boolean) => void;
+  onStaked?: () => void;
 }) {
   const [from, setFrom] = useState<"DOLA" | "sDOLA">("DOLA");
   const [amount, setAmount] = useState("");
@@ -269,7 +250,7 @@ function StakeTab({
   const { run, isPending } = useFirmAction(() => {
     setAmount("");
     onDone();
-    onOpenChange(false);
+    onStaked?.();
   });
 
   const setMax = () => setAmount(formatUnits(fromDola ? dolaRaw : sdolaRaw, 18));
@@ -340,7 +321,10 @@ function StakeTab({
         )}
       </Button>
       <p className="text-xs text-muted-foreground">
-        You can stake from DOLA or sDOLA, but unstaking always returns sDOLA. Staking is instant; unstaking is not.
+        You can stake from DOLA or sDOLA, but unstaking always returns sDOLA.
+      </p>
+      <p className="text-xs font-bold text-foreground">
+        Important note: staking is instant but unstaking is not.
       </p>
     </div>
   );
@@ -357,7 +341,7 @@ function UnstakeTab({
   exitWindow,
   withdrawFeePerc,
   wd,
-  open,
+  active,
   onDone,
 }: {
   address: Address;
@@ -370,7 +354,7 @@ function UnstakeTab({
   exitWindow: number;
   withdrawFeePerc: number;
   wd: ReturnType<typeof useJuniorWithdrawState>;
-  open: boolean;
+  active: boolean;
   onDone: () => void;
 }) {
   const [amount, setAmount] = useState(""); // in DOLA terms
@@ -388,7 +372,7 @@ function UnstakeTab({
   // estimated dynamic withdrawal delay for this amount
   const { data: delaySecs, isFetching: delayLoading } = useQuery({
     queryKey: ["firm", "jdola-delay", supplyRaw.toString(), jrSharesRaw.toString(), address],
-    enabled: open && !!address && jrSharesRaw > 0n,
+    enabled: active && !!address && jrSharesRaw > 0n,
     queryFn: () => estimateWithdrawDelay(supplyRaw, jrSharesRaw, address),
     staleTime: 30_000,
   });
@@ -410,13 +394,13 @@ function UnstakeTab({
   const pendingDola = pendingSDola * sDolaExRate;
   const canQueue = jrSharesRaw > 0n && !isPending;
 
-  // ticking clock so the timelines stay live while the modal is open
+  // ticking clock so the timelines stay live while the panel is on screen
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [open]);
+  }, [active]);
 
   // preview timeline for the withdrawal being queued: now → queue ends (exit opens) → exit ends
   const queueMarkers: TimelineMarker[] | null =
