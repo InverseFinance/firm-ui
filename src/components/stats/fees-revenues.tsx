@@ -92,7 +92,8 @@ export function FeesRevenues() {
   const annualRevenueDbr = issuance.total;
   const annualFeesUsd = annualFeesDbr * priceUsd;
   const annualRevenueUsd = annualRevenueDbr * priceUsd;
-  const netUsd = annualFeesUsd - annualRevenueUsd;
+  const netIssuance = annualRevenueDbr - annualFeesDbr;
+  const netUsd = annualRevenueUsd - annualFeesUsd;
 
   const loading = issLoading || posLoading;
   const theme = resolvedTheme === "light" ? "light" : "dark";
@@ -115,10 +116,9 @@ export function FeesRevenues() {
         />
         <Metric
           label="DBR annualized net-issuance"
-          value={formatDollar(netUsd, 2, true)}
-          sub={netUsd >= 0 ? "Current policy: deflationary" : "Current policy: inflationary"}
+          value={`${shortenNumber(netIssuance, 2)} (${formatDollar(Math.abs(netUsd), 2, true)})`}
+          sub={netIssuance >= 0 ? "Current policy: inflationary" : "Current policy: deflationary"}
           loading={loading}
-          tone={netUsd >= 0 ? "success" : "destructive"}
         />
         <Metric
           label="DBR Inventory"
