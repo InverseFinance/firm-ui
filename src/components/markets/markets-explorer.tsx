@@ -385,8 +385,8 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
   const onPosSort = (k: PositionSortKey) =>
     setPosSort((prev) => (prev?.key === k ? { key: k, dir: prev.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "desc" }));
 
-  // hide dust positions in phasing-out markets (deposits below $1)
-  const positionsUnsorted = allPositions.filter((p) => !(p.market.isPhasingOut && p.depositsUsd < 1));
+  // hide dust positions: anything under $1 of deposit value
+  const positionsUnsorted = allPositions.filter((p) => p.depositsUsd >= 1);
 
   const positions = useMemo(() => {
     if (!posSort) return positionsUnsorted;
