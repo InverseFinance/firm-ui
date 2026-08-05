@@ -23,7 +23,7 @@ const JUNIOR_FEATURES: Feature[] = [
   {
     icon: BadgeCheck,
     title: "Audited before launch",
-    body: "The Junior Tranche contracts were audited and contest-reviewed by Sherlock in 2025, see the reports in the Audits tab.",
+    body: "The Junior Tranche contracts were audited and contest-reviewed by Sherlock in 2025, see the reports in the Security page.",
   },
 ];
 
