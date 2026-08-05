@@ -178,3 +178,64 @@ export function DocsIcon({ className }: NavIconProps) {
     </svg>
   );
 }
+
+/** Earn — sparkles; the big one twinkles and the two small ones pop in on hover. */
+export function EarnIcon({ className }: NavIconProps) {
+  const twinkle =
+    "transition-all duration-500 ease-out motion-reduce:transition-none motion-reduce:group-hover:[transform:none] motion-reduce:group-hover:opacity-100";
+  return (
+    <svg {...SVG} className={cn(base, className)}>
+      {/* main sparkle */}
+      <path
+        d="M10 3.2c.55 3.2 1.6 4.25 4.8 4.8-3.2.55-4.25 1.6-4.8 4.8-.55-3.2-1.6-4.25-4.8-4.8 3.2-.55 4.25-1.6 4.8-4.8Z"
+        className={cn(twinkle, "group-hover:[transform:rotate(18deg)_scale(1.1)]")}
+        style={fillBox}
+      />
+      {/* small sparkles, staggered */}
+      <path
+        d="M17.4 12.4c.33 1.9.95 2.52 2.85 2.85-1.9.33-2.52.95-2.85 2.85-.33-1.9-.95-2.52-2.85-2.85 1.9-.33 2.52-.95 2.85-2.85Z"
+        className={cn(twinkle, "opacity-55 group-hover:opacity-100 group-hover:[transform:scale(1.18)]")}
+        style={{ ...fillBox, transitionDelay: "70ms" }}
+      />
+      <path
+        d="M6.6 16.1c.22 1.28.64 1.7 1.92 1.92-1.28.22-1.7.64-1.92 1.92-.22-1.28-.64-1.7-1.92-1.92 1.28-.22 1.7-.64 1.92-1.92Z"
+        className={cn(twinkle, "opacity-40 group-hover:opacity-100 group-hover:[transform:scale(1.22)]")}
+        style={{ ...fillBox, transitionDelay: "140ms" }}
+      />
+    </svg>
+  );
+}
+
+/** Inverse DAO — a ballot slip that drops into the box on hover. */
+export function DaoIcon({ className }: NavIconProps) {
+  return (
+    <svg {...SVG} className={cn(base, className)}>
+      {/* ballot box */}
+      <path d="M3.6 12.6h16.8v7.8H3.6z" />
+      <path d="M8.6 12.6v1.9h6.8v-1.9" />
+      {/* slip drops into the slot on hover */}
+      <g
+        className="transition-transform duration-500 ease-out group-hover:[transform:translateY(4.6px)] motion-reduce:transition-none motion-reduce:group-hover:[transform:none]"
+        style={fillBox}
+      >
+        <path d="M7.9 3.6h8.2v6.4H7.9z" />
+        <path d="m9.9 6.9 1.5 1.5 3-3.1" />
+      </g>
+    </svg>
+  );
+}
+
+/** More — an ellipsis whose dots ripple outward on hover. */
+export function MoreIcon({ className }: NavIconProps) {
+  const dot = "transition-transform duration-300 ease-out motion-reduce:transition-none motion-reduce:group-hover:[transform:none]";
+  return (
+    <svg {...SVG} className={cn(base, className)}>
+      <circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"
+        className={cn(dot, "group-hover:[transform:translateX(-1.3px)]")} style={fillBox} />
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"
+        className={cn(dot, "group-hover:[transform:scale(1.3)]")} style={fillBox} />
+      <circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"
+        className={cn(dot, "group-hover:[transform:translateX(1.3px)]")} style={fillBox} />
+    </svg>
+  );
+}
