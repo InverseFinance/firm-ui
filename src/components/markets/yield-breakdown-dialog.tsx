@@ -29,6 +29,8 @@ export type YieldRow = PortfolioPosition & {
   monthlyDbrBurn: number;
   monthlyDbrBurnUsd: number;
   monthlyNetUsdYield: number;
+  /** yield APY minus the annualised DBR cost; null when there's no ref price */
+  netApy: number | null;
 };
 
 export function buildYieldRows(
@@ -45,6 +47,12 @@ export function buildYieldRows(
       const monthlyNetUsdYield = dbrRefPrice
         ? monthlyUsdYield - monthlyDbrBurnUsd
         : 0;
+      // net-APY is the net monthly figure annualised over the deposits; without
+      // deposits there's nothing to express it against
+      const netApy =
+        dbrRefPrice && p.depositsUsd > 0
+          ? ((monthlyNetUsdYield * 12) / p.depositsUsd) * 100
+          : null;
       return {
         ...p,
         totalApy,
@@ -52,6 +60,7 @@ export function buildYieldRows(
         monthlyDbrBurn,
         monthlyDbrBurnUsd,
         monthlyNetUsdYield,
+        netApy,
       };
     });
 }
@@ -186,8 +195,13 @@ export function DbrRefPriceDialog({
 
 // ---------- yield table ----------
 
-function YieldTable({ rows }: { rows: YieldRow[] }) {
-  const hasRefPrice = rows.length > 0 && rows[0].monthlyDbrBurnUsd > 0;
+/** Placeholder shown in the cost / net columns until a DBR ref price exists. */
+function NoRefPrice() {
+  return <span className="whitespace-nowrap text-xs italic text-muted-foreground">ref price not set</span>;
+}
+
+function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: number | null }) {
+  const hasRefPrice = !!dbrRefPrice;
   return (
     <div className="w-full overflow-x-auto">
       <table className="w-full text-sm">
@@ -195,14 +209,11 @@ function YieldTable({ rows }: { rows: YieldRow[] }) {
           <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
             <th className="pb-2 pr-4 font-medium">Market</th>
             <th className="pb-2 pr-4 font-medium">Deposits</th>
-            <th className="pb-2 pr-4 font-medium">Total APY</th>
+            <th className="pb-2 pr-4 font-medium">APY</th>
             <th className="pb-2 pr-4 font-medium">Monthly Yield</th>
-            {hasRefPrice && (
-              <>
-                <th className="pb-2 pr-4 font-medium">Monthly Cost</th>
-                <th className="pb-2 font-medium">Monthly Net-Yield</th>
-              </>
-            )}
+            <th className="pb-2 pr-4 font-medium">Monthly Cost</th>
+            <th className="pb-2 pr-4 font-medium">Monthly Net-Yield</th>
+            <th className="pb-2 font-medium">Net-APY</th>
           </tr>
         </thead>
         <tbody>
@@ -233,23 +244,31 @@ function YieldTable({ rows }: { rows: YieldRow[] }) {
                     "—"
                   )}
                 </td>
-                {hasRefPrice && (
-                  <>
-                    <td className="py-2.5 pr-4 tabular-nums text-destructive">
-                      {r.monthlyDbrBurnUsd > 0
-                        ? `-${formatDollar(r.monthlyDbrBurnUsd, 2)}`
-                        : "—"}
-                    </td>
-                    <td
-                      className={cn(
-                        "py-2.5 tabular-nums font-medium",
-                        r.monthlyNetUsdYield >= 0 ? "text-success" : "text-destructive",
-                      )}
-                    >
-                      {formatDollar(r.monthlyNetUsdYield, 2)}
-                    </td>
-                  </>
-                )}
+                <td className="py-2.5 pr-4 tabular-nums text-destructive">
+                  {!hasRefPrice ? (
+                    <NoRefPrice />
+                  ) : r.monthlyDbrBurnUsd > 0 ? (
+                    `-${formatDollar(r.monthlyDbrBurnUsd, 2)}`
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td
+                  className={cn(
+                    "py-2.5 pr-4 tabular-nums font-medium",
+                    hasRefPrice && (r.monthlyNetUsdYield >= 0 ? "text-success" : "text-destructive"),
+                  )}
+                >
+                  {hasRefPrice ? formatDollar(r.monthlyNetUsdYield, 2) : <NoRefPrice />}
+                </td>
+                <td
+                  className={cn(
+                    "py-2.5 tabular-nums font-medium",
+                    r.netApy != null && (r.netApy >= 0 ? "text-success" : "text-destructive"),
+                  )}
+                >
+                  {!hasRefPrice ? <NoRefPrice /> : r.netApy == null ? "—" : formatPercent(r.netApy)}
+                </td>
               </tr>
             ))}
         </tbody>
@@ -354,7 +373,7 @@ export function YieldBreakdownDialog({
 
             {/* table */}
             {rows.length > 0 ? (
-              <YieldTable rows={rows} />
+              <YieldTable rows={rows} dbrRefPrice={dbrRefPrice} />
             ) : (
               <div className="py-8 text-center text-sm text-muted-foreground">
                 No positions with yield found.
