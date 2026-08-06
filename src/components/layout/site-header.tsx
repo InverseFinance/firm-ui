@@ -29,6 +29,9 @@ import {
   type NavIconProps,
 } from "@/components/brand/nav-icons";
 import { SkinSwitcher } from "@/components/theme/skin-switcher";
+import { useDolaStaking } from "@/hooks/use-dola-staking";
+import { useJdolaStaking } from "@/hooks/use-jdola";
+import { formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const DOCS_URL =
@@ -47,6 +50,8 @@ type NavLink = {
   logo?: string;
   /** muted one-liner, submenus only */
   description?: string;
+  /** shows the token's live APY alongside the label */
+  apy?: "sdola" | "jrdola";
   external?: boolean;
 };
 type NavGroup = { label: string; icon: NavIcon; items: NavLink[] };
@@ -67,6 +72,7 @@ const NAV: NavEntry[] = [
         label: "sDOLA",
         logo: SDOLA_LOGO,
         description: "Yield-bearing stablecoin",
+        apy: "sdola",
         external: true,
       },
       {
@@ -74,6 +80,7 @@ const NAV: NavEntry[] = [
         label: "jrDOLA",
         logo: JRDOLA_LOGO,
         description: "High-yield junior tranche",
+        apy: "jrdola",
       },
     ],
   },
@@ -93,6 +100,34 @@ const NAV: NavEntry[] = [
 
 const isActive = (pathname: string, item: NavLink) =>
   !item.external && (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
+
+function ApyPill({ value }: { value: number }) {
+  if (!(value > 0)) return null;
+  return (
+    <span className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-success">
+      {formatPercent(value)}
+    </span>
+  );
+}
+
+// One component per source so the hooks stay unconditional. These only mount
+// once a menu is open, so no page pays for the fetch until it's needed.
+function SDolaApy() {
+  const { apy, projectedApy } = useDolaStaking();
+  return <ApyPill value={apy > 0 ? apy : projectedApy} />;
+}
+
+function JrDolaApy() {
+  const { totalApy } = useJdolaStaking();
+  return <ApyPill value={totalApy} />;
+}
+
+/** Live APY for the token entries in the Earn menu. */
+function NavApy({ item }: { item: NavLink }) {
+  if (item.apy === "sdola") return <SDolaApy />;
+  if (item.apy === "jrdola") return <JrDolaApy />;
+  return null;
+}
 
 /** Leading glyph for a nav entry: a token logo when it has one, else its animated icon. */
 function NavGlyph({ item }: { item: NavLink }) {
@@ -245,6 +280,7 @@ function NavDropdown({ group, pathname }: { group: NavGroup; pathname: string })
                   <span className="text-xs font-normal text-muted-foreground">{item.description}</span>
                 )}
               </span>
+              <NavApy item={item} />
             </>
           );
           return (
@@ -298,6 +334,7 @@ function MobileNavLink({
           <span className="text-xs font-normal text-muted-foreground">{item.description}</span>
         )}
       </span>
+      <NavApy item={item} />
     </>
   );
 

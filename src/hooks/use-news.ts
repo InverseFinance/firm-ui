@@ -1,8 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { apiGet } from "@/lib/api";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
+import { useDolaStaking } from "@/hooks/use-dola-staking";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { calculateNetApy } from "@/lib/firm-math";
 import { isStableMarket, isLpMarket } from "@/lib/markets";
@@ -10,15 +10,13 @@ import type { FirmMarket } from "@/types/firm";
 
 export type SDolaStats = { apy?: number; tvl?: number };
 
-/** sDOLA staking APY + TVL (from the DOLA-staking endpoint). */
+/**
+ * sDOLA staking APY + TVL. Delegates to useDolaStaking so the ticker, the Earn
+ * menu and the stats page all read one ["firm", "dola-staking"] request.
+ */
 export function useSDolaStats(): SDolaStats {
-  const query = useQuery({
-    queryKey: ["news", "sdola-stats"],
-    queryFn: () => apiGet<{ apy: number; tvlUsd: number }>("/dola-staking"),
-    staleTime: 5 * 60_000,
-    refetchInterval: 5 * 60_000,
-  });
-  return { apy: query.data?.apy, tvl: query.data?.tvlUsd };
+  const { apy, tvlUsd } = useDolaStaking();
+  return { apy, tvl: tvlUsd };
 }
 
 export type InvData = { price?: number; change24h?: number };
