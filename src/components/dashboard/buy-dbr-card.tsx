@@ -10,20 +10,19 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useDbrQuote, useBuyTokenBalances } from "@/hooks/use-enso";
-import { useDbrPrice } from "@/hooks/use-markets";
+import { useDbrPrice, useDolaPrice } from "@/hooks/use-markets";
+import { usePrices } from "@/hooks/use-rewards";
 import { useTokenBalance, useTokenBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
-import {
-  BUY_TOKENS,
-  DBR_LOGO,
-  DEFAULT_DBR_SLIPPAGE_BPS,
-  executeDbrPurchase,
-  type BuyToken,
-} from "@/lib/enso";
+import { BUY_TOKENS, DBR_LOGO, executeDbrPurchase, type BuyToken } from "@/lib/enso";
 import { cn } from "@/lib/utils";
 import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
 
-const SLIPPAGE_PRESETS = [50, 100, 200]; // bps
+// DBR-specific: the DBR/DOLA pool is deep enough for a tight default. The shared
+// DEFAULT_DBR_SLIPPAGE_BPS still covers the collateral zaps, which need more room.
+const DEFAULT_SLIPPAGE_BPS = 25;
+const SLIPPAGE_PRESETS = [25, 50, 100]; // bps
+const MAX_SLIPPAGE_BPS = 5000; // 50%
 
 function TokenLogo({ src, alt, size = 20 }: { src: string; alt: string; size?: number }) {
   return (
@@ -107,16 +106,20 @@ export function BuyDbrCard() {
   const queryClient = useQueryClient();
   const dbrPrice = useDbrPrice();
   const priceUsd = dbrPrice?.priceUsd ?? 0;
+  const prices = usePrices();
+  const dolaPrice = useDolaPrice();
 
   const [token, setToken] = useState<BuyToken>(BUY_TOKENS[0]);
   const [amount, setAmount] = useState("");
-  const [slippageBps, setSlippageBps] = useState(DEFAULT_DBR_SLIPPAGE_BPS);
+  const [slippageBps, setSlippageBps] = useState(DEFAULT_SLIPPAGE_BPS);
+  const [customSlippage, setCustomSlippage] = useState("");
 
   // balances for the selected token (native vs ERC20)
   const nativeBal = useNativeBalance();
   const erc20Bal = useTokenBalance(token.isNative ? undefined : token.address, token.decimals);
   const erc20Raw = useTokenBalanceRaw(token.isNative ? undefined : token.address);
   const balance = token.isNative ? nativeBal : erc20Bal;
+  const tokenPriceUsd = (token.priceKey ? prices[token.priceKey] : undefined) ?? prices[token.symbol] ?? 0;
 
   // debounce the amount fed to the quote
   const [debounced, setDebounced] = useState("");
@@ -143,21 +146,42 @@ export function BuyDbrCard() {
   const insufficient = amountNum > balance;
   const canBuy = isConnected && amountNum > 0 && !insufficient && !!quote && !quoting;
 
+  // The rate this purchase locks in. A DBR is the right to borrow 1 DOLA for a
+  // year, so the DOLA paid per DBR *is* the annual rate — the same identity the
+  // protocol banner uses when it reports priceDola × 100 as the fixed rate.
+  // Bigger orders get a worse fill, which shows up here as a higher rate.
+  const spotRatePerc = (dbrPrice?.priceDola ?? 0) * 100;
+  const lockedRatePerc = useMemo(() => {
+    const spent = parseFloat(debounced) || 0; // the amount the quote is for
+    if (!quote || quote.amountOut <= 0 || spent <= 0) return null;
+    const dolaSpent =
+      token.symbol === "DOLA" ? spent : (spent * tokenPriceUsd) / (dolaPrice || 1);
+    return dolaSpent > 0 ? (dolaSpent / quote.amountOut) * 100 : null;
+  }, [quote, debounced, token.symbol, tokenPriceUsd, dolaPrice]);
+
+  // tint once the fill drifts meaningfully above the spot rate
+  const rateTone =
+    lockedRatePerc == null || spotRatePerc <= 0
+      ? "text-foreground"
+      : lockedRatePerc > spotRatePerc * 1.25
+        ? "text-destructive"
+        : lockedRatePerc > spotRatePerc * 1.05
+          ? "text-amber-500"
+          : "text-foreground";
+
+  function applyCustomSlippage(v: string) {
+    setCustomSlippage(v);
+    const perc = parseFloat(v);
+    if (!isFinite(perc) || perc <= 0) return;
+    setSlippageBps(Math.min(MAX_SLIPPAGE_BPS, Math.round(perc * 100)));
+  }
+
   function setMax() {
     if (balance <= 0) return;
     // native: leave a little ETH for gas (number). ERC20: use the exact on-chain
     // amount so it round-trips without overshooting the real balance.
     setAmount(token.isNative ? String(Math.max(0, balance - 0.01)) : formatUnits(erc20Raw, token.decimals));
   }
-
-  const impactTone =
-    quote?.priceImpactPerc == null
-      ? "text-muted-foreground"
-      : quote.priceImpactPerc > 3
-        ? "text-destructive"
-        : quote.priceImpactPerc > 1
-          ? "text-amber-500"
-          : "text-muted-foreground";
 
   return (
     <Card className="space-y-4 p-6">
@@ -226,16 +250,19 @@ export function BuyDbrCard() {
       </div>
 
       {/* slippage */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">Max slippage</span>
-        <div className="flex gap-1.5">
+        <div className="flex items-center gap-1.5">
           {SLIPPAGE_PRESETS.map((bps) => (
             <button
               key={bps}
-              onClick={() => setSlippageBps(bps)}
+              onClick={() => {
+                setSlippageBps(bps);
+                setCustomSlippage("");
+              }}
               className={cn(
                 "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-                slippageBps === bps
+                slippageBps === bps && !customSlippage
                   ? "border-primary bg-primary/15 text-primary"
                   : "border-border text-muted-foreground hover:text-foreground",
               )}
@@ -243,22 +270,43 @@ export function BuyDbrCard() {
               {bps / 100}%
             </button>
           ))}
+          <span
+            className={cn(
+              "inline-flex items-center rounded-full border px-2 py-1 text-xs transition-colors",
+              customSlippage
+                ? "border-primary bg-primary/15 text-primary"
+                : "border-border text-muted-foreground focus-within:text-foreground",
+            )}
+          >
+            <input
+              inputMode="decimal"
+              placeholder="Custom"
+              aria-label="Custom max slippage, percent"
+              value={customSlippage}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "" || /^\d*\.?\d*$/.test(v)) applyCustomSlippage(v);
+              }}
+              className="w-14 bg-transparent text-center font-medium tabular-nums outline-none placeholder:text-muted-foreground"
+            />
+            {customSlippage && "%"}
+          </span>
         </div>
       </div>
+
+      {slippageBps > 500 && (
+        <p className="text-xs text-amber-500">
+          A {formatPercent(slippageBps / 100)} max slippage is high, you could get a much worse fill.
+        </p>
+      )}
 
       {/* details */}
       {quote && !quoting && (
         <div className="space-y-1 rounded-lg bg-muted/40 px-3 py-2 text-xs">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Rate</span>
-            <span className="tabular-nums">
-              1 {token.symbol} ≈ {shortenNumber(quote.rate, 2)} DBR
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Price impact</span>
-            <span className={cn("tabular-nums", impactTone)}>
-              {quote.priceImpactPerc == null ? "—" : formatPercent(quote.priceImpactPerc)}
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-muted-foreground">Fixed borrow rate locked in</span>
+            <span className={cn("font-semibold tabular-nums", rateTone)}>
+              {lockedRatePerc == null ? "—" : `~${formatPercent(lockedRatePerc)}`}
             </span>
           </div>
           <div className="flex justify-between">
@@ -266,6 +314,12 @@ export function BuyDbrCard() {
             <span className="tabular-nums">{shortenNumber(minReceived, 2)} DBR</span>
           </div>
         </div>
+      )}
+      {quote && !quoting && lockedRatePerc != null && (
+        <p className="text-xs text-muted-foreground">
+          The rate you lock in for a year of borrowing 1 DOLA per DBR. Larger buys move the pool,
+          so they lock in a higher rate.
+        </p>
       )}
 
       {isError && amountNum > 0 && (
