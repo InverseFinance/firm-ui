@@ -239,3 +239,21 @@ export function MoreIcon({ className }: NavIconProps) {
     </svg>
   );
 }
+
+/** Borrow — an open hand; the coin above it drops into the palm on hover. */
+export function BorrowIcon({ className }: NavIconProps) {
+  return (
+    <svg {...SVG} className={cn(base, className)}>
+      {/* coin, falls into the hand */}
+      <g
+        className="transition-transform duration-400 ease-in group-hover:[transform:translateY(4.4px)] motion-reduce:transition-none motion-reduce:group-hover:[transform:none]"
+        style={fillBox}
+      >
+        <circle cx="12" cy="6.2" r="3.1" />
+      </g>
+      {/* palm + fingers */}
+      <path d="M3.8 14.2a1.6 1.6 0 0 1 2.3 0l2 2h3.3a1.5 1.5 0 0 1 0 3H9.5" />
+      <path d="M8.1 16.2h5.3l5-1.9a1.6 1.6 0 0 1 1.5 2.8l-6 3.4a3 3 0 0 1-1.5.4H6.6" />
+    </svg>
+  );
+}

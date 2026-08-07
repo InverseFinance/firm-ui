@@ -25,12 +25,14 @@ import {
   DocsIcon,
   EarnIcon,
   DaoIcon,
+  BorrowIcon,
   MoreIcon,
   type NavIconProps,
 } from "@/components/brand/nav-icons";
 import { SkinSwitcher } from "@/components/theme/skin-switcher";
 import { useDolaStaking } from "@/hooks/use-dola-staking";
 import { useJdolaStaking } from "@/hooks/use-jdola";
+import { useInvStaking } from "@/hooks/use-inv-staking";
 import { formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -38,8 +40,10 @@ const DOCS_URL =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
 const SDOLA_URL = "https://earn.inverse.finance";
 const DAO_URL = "https://www.inverse.finance/governance";
+const MONOLITH_URL = "https://app.monolith.market/1/coin/0";
 const SDOLA_LOGO = "https://www.inverse.finance/assets/sDOLAx128.png";
 const JRDOLA_LOGO = "https://www.inverse.finance/assets/jrDOLA.png";
+const SINV_LOGO = "https://www.inverse.finance/assets/sINVx128.png";
 
 type NavIcon = (p: NavIconProps) => React.ReactElement;
 type NavLink = {
@@ -51,7 +55,7 @@ type NavLink = {
   /** muted one-liner, submenus only */
   description?: string;
   /** shows the token's live APY alongside the label */
-  apy?: "sdola" | "jrdola";
+  apy?: "sdola" | "jrdola" | "sinv";
   external?: boolean;
 };
 type NavGroup = { label: string; icon: NavIcon; items: NavLink[] };
@@ -82,6 +86,13 @@ const NAV: NavEntry[] = [
         description: "High-yield junior tranche",
         apy: "jrdola",
       },
+      {
+        href: "/markets/INV",
+        label: "sINV",
+        logo: SINV_LOGO,
+        description: "Staked INV earning DBR",
+        apy: "sinv",
+      },
     ],
   },
   {
@@ -92,6 +103,7 @@ const NAV: NavEntry[] = [
       { href: "/community", label: "Community", icon: CommunityIcon },
       { href: "/faq", label: "FAQ", icon: FaqIcon },
       { href: "/security", label: "Security", icon: SecurityIcon },
+      { href: MONOLITH_URL, label: "Borrow with sINV", icon: BorrowIcon, external: true },
       { href: DAO_URL, label: "Inverse DAO", icon: DaoIcon, external: true },
       { href: DOCS_URL, label: "Docs", icon: DocsIcon, external: true },
     ],
@@ -122,10 +134,16 @@ function JrDolaApy() {
   return <ApyPill value={totalApy} />;
 }
 
+function SInvApy() {
+  const { apy, projectedApy } = useInvStaking();
+  return <ApyPill value={apy > 0 ? apy : projectedApy} />;
+}
+
 /** Live APY for the token entries in the Earn menu. */
 function NavApy({ item }: { item: NavLink }) {
   if (item.apy === "sdola") return <SDolaApy />;
   if (item.apy === "jrdola") return <JrDolaApy />;
+  if (item.apy === "sinv") return <SInvApy />;
   return null;
 }
 
