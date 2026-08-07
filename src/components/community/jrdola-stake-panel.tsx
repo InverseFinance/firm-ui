@@ -482,7 +482,7 @@ function UnstakeTab({
 
         {wd.hasComingExit && (
           <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary">
-            You already have a pending withdrawal — queuing again merges both, using the longer queue duration.
+            You already have a pending withdrawal, queuing again merges both, using the longer queue duration.
           </p>
         )}
 

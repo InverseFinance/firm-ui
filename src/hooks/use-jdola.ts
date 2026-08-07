@@ -31,8 +31,8 @@ export function useJdolaStaking() {
   const query = useQuery({
     queryKey: ["firm", "jdola-staking"],
     queryFn: () => apiGet<JdolaStakingResponse>("/junior/jdola-staking?"),
-    staleTime: 60_000,
-    refetchInterval: 120_000,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
   });
   const d = query.data;
   return {
