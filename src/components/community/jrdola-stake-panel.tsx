@@ -8,13 +8,13 @@ import { useAccount } from "wagmi";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { formatUnits, parseUnits, type Address } from "viem";
-import { Loader2, ShieldAlert, ArrowUpRight } from "lucide-react";
+import { Loader2, ShieldAlert, ArrowUpRight, ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useJdolaStaking, useJrDolaPosition, useJuniorWithdrawState } from "@/hooks/use-jdola";
 import { useDolaStaking } from "@/hooks/use-dola-staking";
-import { useDolaPrice } from "@/hooks/use-markets";
+import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
 import { useDolaBalance, useDolaBalanceRaw, useTokenBalance, useTokenBalanceRaw } from "@/hooks/use-token-balance";
 import {
   txStakeJrDola,
@@ -26,7 +26,7 @@ import {
 } from "@/lib/firm-jrdola";
 import { ADDRESSES } from "@/config/addresses";
 import { cn } from "@/lib/utils";
-import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
+import { formatDollar, formatPercent, shortAddress, shortenNumber } from "@/lib/format";
 
 const SDOLA = ADDRESSES.sDola as Address;
 export const JRDOLA_DOCS =
@@ -142,6 +142,7 @@ export function JrDolaStakePanel({
   // the senior pool, for the sDOLA leg of the post-deposit estimate
   const sDolaStats = useDolaStaking();
   const dolaPrice = useDolaPrice();
+  const dbrPriceUsd = useDbrPrice()?.priceUsd ?? 0;
   const { balanceRaw, balance: jrBalance, supplyRaw, refetch: refetchPosition } =
     useJrDolaPosition(active);
   const wd = useJuniorWithdrawState(active);
@@ -243,10 +244,102 @@ export function JrDolaStakePanel({
         href={JRDOLA_DOCS}
         target="_blank"
         rel="noreferrer"
-        className="block text-center text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        className="block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
       >
         Learn more about jrDOLA and its risks
       </a>
+
+      <TechnicalDetails stats={stats} dbrPriceUsd={dbrPriceUsd} />
+    </div>
+  );
+}
+
+// ---------- technical details ----------
+
+const ETHERSCAN = "https://etherscan.io/address/";
+
+const JUNIOR_CONTRACTS: { label: string; address: string }[] = [
+  { label: "jrDOLA vault", address: ADDRESSES.jdola },
+  { label: "DOLA deposit helper", address: ADDRESSES.jdolaHelper },
+  { label: "Withdrawal escrow", address: ADDRESSES.juniorEscrow },
+  { label: "Withdraw-delay model", address: ADDRESSES.juniorWithdrawModel },
+  { label: "sDOLA (underlying)", address: ADDRESSES.sDola },
+  { label: "DBR (reward token)", address: ADDRESSES.DBR },
+];
+
+function AddressRow({ label, address }: { label: string; address: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <span className="text-muted-foreground">{label}</span>
+      <a
+        href={`${ETHERSCAN}${address}`}
+        target="_blank"
+        rel="noreferrer"
+        title={address}
+        className="font-mono text-primary hover:underline"
+      >
+        {shortAddress(address)}
+      </a>
+    </div>
+  );
+}
+
+/** Collapsed by default: contract addresses and the raw revenue figures the APYs come from. */
+function TechnicalDetails({
+  stats,
+  dbrPriceUsd,
+}: {
+  stats: ReturnType<typeof useJdolaStaking>;
+  dbrPriceUsd: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const budgetUsd = stats.yearlyRewardBudget * dbrPriceUsd;
+
+  return (
+    <div className="border-t border-border/60 pt-3">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
+        {open ? "Hide" : "Show"} technical details
+      </button>
+
+      {open && (
+        <div className="mt-3 space-y-3">
+          <div className="space-y-1 rounded-lg bg-muted/40 px-3 py-2">
+            <Row
+              label="Yearly reward budget"
+              value={
+                <>
+                  {shortenNumber(stats.yearlyRewardBudget, 2)} DBR
+                  {dbrPriceUsd > 0 && (
+                    <span className="ml-1.5 text-muted-foreground">
+                      ({formatDollar(budgetUsd, 2, true)})
+                    </span>
+                  )}
+                </>
+              }
+            />
+            <Row
+              label="Revenue this epoch"
+              value={`${shortenNumber(stats.weeklyRevenueInDola, 2)} DOLA`}
+            />
+            <Row
+              label="Revenue past epoch"
+              value={`${shortenNumber(stats.pastWeekRevenueInDola, 2)} DOLA`}
+            />
+          </div>
+
+          <div className="space-y-1 rounded-lg bg-muted/40 px-3 py-2">
+            {JUNIOR_CONTRACTS.map((c) => (
+              <AddressRow key={c.address} label={c.label} address={c.address} />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -391,7 +484,7 @@ function StakeTab({
         You can stake from DOLA or sDOLA, but unstaking always returns sDOLA.
       </p>
       <p className="text-xs font-bold text-foreground">
-        Important note: staking is instant but unstaking is not.
+        Important note: staking is instant but unstaking has a withdrawal queue.
       </p>
     </div>
   );

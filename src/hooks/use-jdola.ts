@@ -24,6 +24,9 @@ type JdolaStakingResponse = {
   jrDolaTotalAssets: number; // in sDOLA
   exitWindow: number; // seconds
   withdrawFeePerc: number; // percent
+  yearlyRewardBudget: number; // DBR/year allocated to the tranche
+  weeklyRevenueInDola: number; // current epoch, so far
+  pastWeekRevenueInDola: number; // the epoch the realized APY is derived from
 };
 
 /** Staking stats for the jrDOLA card + modal. */
@@ -47,6 +50,9 @@ export function useJdolaStaking() {
     jrDolaTotalAssets: d?.jrDolaTotalAssets ?? 0,
     exitWindow: d?.exitWindow ?? 0,
     withdrawFeePerc: d?.withdrawFeePerc ?? 0,
+    yearlyRewardBudget: d?.yearlyRewardBudget ?? 0,
+    weeklyRevenueInDola: d?.weeklyRevenueInDola ?? 0,
+    pastWeekRevenueInDola: d?.pastWeekRevenueInDola ?? 0,
     isLoading: query.isLoading,
   };
 }
