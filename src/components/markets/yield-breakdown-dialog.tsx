@@ -31,6 +31,9 @@ export type YieldRow = PortfolioPosition & {
   monthlyNetUsdYield: number;
   /** yield APY minus the annualised DBR cost; null when there's no ref price */
   netApy: number | null;
+  /** same net figure over equity (deposits − debt) rather than deposits, so a
+   *  looped position shows the leveraged return on the capital actually at risk */
+  equityNetApy: number | null;
 };
 
 export function buildYieldRows(
@@ -53,6 +56,12 @@ export function buildYieldRows(
         dbrRefPrice && p.depositsUsd > 0
           ? ((monthlyNetUsdYield * 12) / p.depositsUsd) * 100
           : null;
+      // equity = what's left after repaying the debt (DOLA treated as $1, as
+      // everywhere else here). Non-positive equity means the position is under
+      // water, and a return on it wouldn't mean anything.
+      const equityUsd = p.depositsUsd - p.debt;
+      const equityNetApy =
+        dbrRefPrice && equityUsd > 0 ? ((monthlyNetUsdYield * 12) / equityUsd) * 100 : null;
       return {
         ...p,
         totalApy,
@@ -61,6 +70,7 @@ export function buildYieldRows(
         monthlyDbrBurnUsd,
         monthlyNetUsdYield,
         netApy,
+        equityNetApy,
       };
     });
 }
@@ -213,7 +223,8 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
             <th className="pb-2 pr-4 font-medium">Monthly Yield</th>
             <th className="pb-2 pr-4 font-medium">Monthly Cost</th>
             <th className="pb-2 pr-4 font-medium">Monthly Net-Yield</th>
-            <th className="pb-2 font-medium">Net-APY</th>
+            {/* <th className="pb-2 font-medium">Net-APY</th> */}
+            <th className="pb-2 font-medium">Equity Net-APY</th>
           </tr>
         </thead>
         <tbody>
@@ -228,7 +239,7 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
                   </div>
                 </td>
                 <td className="py-2.5 pr-4 tabular-nums">
-                  {formatDollar(r.depositsUsd, 2)}
+                  {formatDollar(r.depositsUsd, 0)}
                 </td>
                 <td className="py-2.5 pr-4 tabular-nums">
                   {r.totalApy > 0 ? (
@@ -239,7 +250,7 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
                 </td>
                 <td className="py-2.5 pr-4 tabular-nums">
                   {r.monthlyUsdYield > 0 ? (
-                    <span className="text-success">{formatDollar(r.monthlyUsdYield, 2)}</span>
+                    <span className="text-success">{formatDollar(r.monthlyUsdYield, 0)}</span>
                   ) : (
                     "—"
                   )}
@@ -248,7 +259,7 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
                   {!hasRefPrice ? (
                     <NoRefPrice />
                   ) : r.monthlyDbrBurnUsd > 0 ? (
-                    `-${formatDollar(r.monthlyDbrBurnUsd, 2)}`
+                    `-${formatDollar(r.monthlyDbrBurnUsd, 0)}`
                   ) : (
                     "—"
                   )}
@@ -259,15 +270,29 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
                     hasRefPrice && (r.monthlyNetUsdYield >= 0 ? "text-success" : "text-destructive"),
                   )}
                 >
-                  {hasRefPrice ? formatDollar(r.monthlyNetUsdYield, 2) : <NoRefPrice />}
+                  {hasRefPrice ? formatDollar(r.monthlyNetUsdYield, 0) : <NoRefPrice />}
                 </td>
-                <td
+                {/* <td
                   className={cn(
-                    "py-2.5 tabular-nums font-medium",
+                    "py-2.5 pr-4 tabular-nums font-medium",
                     r.netApy != null && (r.netApy >= 0 ? "text-success" : "text-destructive"),
                   )}
                 >
                   {!hasRefPrice ? <NoRefPrice /> : r.netApy == null ? "—" : formatPercent(r.netApy)}
+                </td> */}
+                <td
+                  className={cn(
+                    "py-2.5 tabular-nums font-medium",
+                    r.equityNetApy != null && (r.equityNetApy >= 0 ? "text-success" : "text-destructive"),
+                  )}
+                >
+                  {!hasRefPrice ? (
+                    <NoRefPrice />
+                  ) : r.equityNetApy == null ? (
+                    "—"
+                  ) : (
+                    formatPercent(r.equityNetApy)
+                  )}
                 </td>
               </tr>
             ))}
@@ -302,7 +327,11 @@ export function YieldBreakdownDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        {/* wide enough for the full breakdown; capped to the viewport on small screens.
+            grid-cols-[minmax(0,1fr)] stops the table's min-content from stretching the
+            dialog's single grid track — without it the header/description overflow and
+            the table's own overflow-x-auto never engages. */}
+        <DialogContent className="max-h-[85vh] w-[calc(100vw-2rem)] max-w-6xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <span className="flex size-7 items-center justify-center rounded-lg bg-success/10 text-success">
@@ -321,7 +350,7 @@ export function YieldBreakdownDialog({
               <div>
                 <div className="text-xs text-muted-foreground">Total Monthly Yield</div>
                 <div className="text-lg font-semibold tabular-nums text-success">
-                  {formatDollar(totalMonthlyYield, 2)}
+                  {formatDollar(totalMonthlyYield, 0)}
                 </div>
               </div>
 
@@ -334,7 +363,7 @@ export function YieldBreakdownDialog({
                       totalMonthlyNetYield >= 0 ? "text-success" : "text-destructive",
                     )}
                   >
-                    {formatDollar(totalMonthlyNetYield, 2)}
+                    {formatDollar(totalMonthlyNetYield, 0)}
                   </div>
                 </div>
               ) : null}
