@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useJdolaStaking, useJrDolaPosition, useJuniorWithdrawState } from "@/hooks/use-jdola";
+import { useDolaStaking } from "@/hooks/use-dola-staking";
+import { useDolaPrice } from "@/hooks/use-markets";
 import { useDolaBalance, useDolaBalanceRaw, useTokenBalance, useTokenBalanceRaw } from "@/hooks/use-token-balance";
 import {
   txStakeJrDola,
@@ -137,7 +139,11 @@ export function JrDolaStakePanel({
   const [tab, setTab] = useState<"stake" | "unstake">("stake");
 
   const stats = useJdolaStaking();
-  const { balanceRaw, balance: jrBalance, supplyRaw } = useJrDolaPosition(active);
+  // the senior pool, for the sDOLA leg of the post-deposit estimate
+  const sDolaStats = useDolaStaking();
+  const dolaPrice = useDolaPrice();
+  const { balanceRaw, balance: jrBalance, supplyRaw, refetch: refetchPosition } =
+    useJrDolaPosition(active);
   const wd = useJuniorWithdrawState(active);
 
   const sDolaExRate = stats.sDolaExRate || 1;
@@ -146,9 +152,15 @@ export function JrDolaStakePanel({
   // staked value: jrDOLA → sDOLA → DOLA
   const sDolaStaked = jrDolaExRate * jrBalance;
   const dolaStaked = sDolaStaked * sDolaExRate;
+  // what the position earns per month at the current total APY, in DOLA
+  const monthlyDolaYield = (dolaStaked * stats.totalApy) / 100 / 12;
 
-  const invalidate = () => {
+  // after a confirmed tx: pull the pool stats *and* the user's on-chain state,
+  // otherwise the staked balance sits stale until the 30s poll comes round
+  const refreshAfterTx = () => {
     queryClient.invalidateQueries({ queryKey: ["firm", "jdola-staking"] });
+    refetchPosition();
+    wd.refetch();
   };
 
   return (
@@ -159,6 +171,20 @@ export function JrDolaStakePanel({
         <Stat label="Projected APY" value={formatPercent(stats.totalProjectedApy)} loading={stats.isLoading} />
         <Stat label="TVL" value={formatDollar(stats.tvlUsd, 2, true)} loading={stats.isLoading} />
       </div>
+
+      {/* the connected user's position, shown on both tabs */}
+      {jrBalance > 0 && (
+        <div className="space-y-1 rounded-lg bg-muted/40 px-3 py-2">
+          <Row
+            label="Your staked jrDOLA"
+            value={`${shortenNumber(jrBalance, 4)} (${shortenNumber(dolaStaked, 2)} DOLA)`}
+          />
+          <Row
+            label="Current yield"
+            value={<span className="text-emerald-500">≈ {shortenNumber(monthlyDolaYield, 2)} DOLA/month</span>}
+          />
+        </div>
+      )}
 
       {/* tabs */}
       <div className="grid grid-cols-2 rounded-full border border-border/60 bg-muted/40 p-0.5 text-sm">
@@ -189,7 +215,12 @@ export function JrDolaStakePanel({
         <StakeTab
           sDolaExRate={sDolaExRate}
           jrDolaExRate={jrDolaExRate}
-          onDone={invalidate}
+          jrOnlyApy={stats.apy}
+          sDolaApy={stats.sDolaApy}
+          tvlUsd={stats.tvlUsd}
+          sDolaTvlUsd={sDolaStats.tvlUsd}
+          dolaPrice={dolaPrice}
+          onDone={refreshAfterTx}
           onStaked={onStaked}
         />
       ) : (
@@ -197,7 +228,6 @@ export function JrDolaStakePanel({
           address={address as Address}
           supplyRaw={supplyRaw}
           balanceRaw={balanceRaw}
-          jrBalance={jrBalance}
           dolaStaked={dolaStaked}
           sDolaExRate={sDolaExRate}
           jrDolaExRate={jrDolaExRate}
@@ -205,7 +235,7 @@ export function JrDolaStakePanel({
           withdrawFeePerc={stats.withdrawFeePerc}
           wd={wd}
           active={active}
-          onDone={invalidate}
+          onDone={refreshAfterTx}
         />
       )}
 
@@ -223,11 +253,26 @@ export function JrDolaStakePanel({
 function StakeTab({
   sDolaExRate,
   jrDolaExRate,
+  jrOnlyApy,
+  sDolaApy,
+  tvlUsd,
+  sDolaTvlUsd,
+  dolaPrice,
   onDone,
   onStaked,
 }: {
   sDolaExRate: number;
   jrDolaExRate: number;
+  /** jrDOLA's own (DBR revenue) APY */
+  jrOnlyApy: number;
+  /** the underlying sDOLA yield */
+  sDolaApy: number;
+  /** jrDOLA TVL, USD */
+  tvlUsd: number;
+  /** sDOLA (senior pool) TVL, USD */
+  sDolaTvlUsd: number;
+  /** DOLA price, to value the deposit against the USD TVLs */
+  dolaPrice: number;
   onDone: () => void;
   onStaked?: () => void;
 }) {
@@ -246,6 +291,17 @@ function StakeTab({
   const jrOut = jrDolaExRate > 0 ? (fromDola ? amountNum / sDolaExRate : amountNum) / jrDolaExRate : 0;
   const insufficient = amountNum > balance + 1e-9;
   const canStake = amountNum > 0 && !insufficient;
+
+  // Both legs earn from revenue pots that don't grow with deposits, so new money
+  // spreads them thinner. Sizes are compared in USD, matching the TVL figures.
+  const addedDola = fromDola ? amountNum : amountNum * sDolaExRate;
+  const addedUsd = addedDola * dolaPrice;
+  const jrLeg = tvlUsd > 0 ? jrOnlyApy * (tvlUsd / (tvlUsd + addedUsd)) : jrOnlyApy;
+  // Staking DOLA routes through sDOLA first, minting new sDOLA and diluting the
+  // senior pool too. Staking sDOLA you already hold doesn't — those shares exist.
+  const sDolaLeg =
+    fromDola && sDolaTvlUsd > 0 ? sDolaApy * (sDolaTvlUsd / (sDolaTvlUsd + addedUsd)) : sDolaApy;
+  const postDepositApy = amountNum > 0 && tvlUsd > 0 ? jrLeg + sDolaLeg : null;
 
   const { run, isPending } = useFirmAction(() => {
     setAmount("");
@@ -300,6 +356,17 @@ function StakeTab({
 
       <div className="space-y-1 rounded-lg bg-muted/40 px-3 py-2">
         <Row label="You receive (est.)" value={`≈ ${shortenNumber(jrOut, 4)} jrDOLA`} />
+        {postDepositApy != null && (
+          <Row
+            label="APY after deposit (est.)"
+            value={
+              <>
+                <span className="text-muted-foreground">{formatPercent(jrOnlyApy + sDolaApy)} → </span>
+                <span className="text-emerald-500">{formatPercent(postDepositApy)}</span>
+              </>
+            }
+          />
+        )}
       </div>
 
       <Button
@@ -334,7 +401,6 @@ function UnstakeTab({
   address,
   supplyRaw,
   balanceRaw,
-  jrBalance,
   dolaStaked,
   sDolaExRate,
   jrDolaExRate,
@@ -347,7 +413,6 @@ function UnstakeTab({
   address: Address;
   supplyRaw: bigint;
   balanceRaw: bigint;
-  jrBalance: number;
   dolaStaked: number;
   sDolaExRate: number;
   jrDolaExRate: number;
@@ -427,14 +492,6 @@ function UnstakeTab({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
-        <Row
-          label="Your staked jrDOLA"
-          value={
-            jrBalance > 0 ? `${shortenNumber(jrBalance, 4)} (${shortenNumber(dolaStaked, 2)} DOLA)` : "—"
-          }
-        />
-      </div>
 
       {/* 1) Queue a withdrawal */}
       <div className="space-y-2">
