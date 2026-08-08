@@ -22,7 +22,7 @@ function ProposalRow({ p }: { p: Proposal }) {
   const forPct = total > 0 ? (p.forVotes / total) * 100 : 0;
   return (
     <a
-      href={`${INVERSE}/governance/proposals/${p.era}/${p.proposalNum}`}
+      href={`${INVERSE}/governance/proposals/${p.era}/${p.id}`}
       target="_blank"
       rel="noreferrer"
       className="group block rounded-xl border border-border/60 bg-card p-4 transition-all hover:-translate-y-px hover:border-primary/40 hover:shadow-[0_0_24px_-14px_var(--color-primary)]"
@@ -30,7 +30,7 @@ function ProposalRow({ p }: { p: Proposal }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="tabular-nums">#{p.proposalNum}</span>
+            <span className="tabular-nums">#{p.id}</span>
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize",
