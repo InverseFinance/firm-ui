@@ -415,13 +415,15 @@ export function useDbrComboHisto(): { data: DbrComboPoint[]; isLoading: boolean 
         lastInv = invByDate.get(utc) ?? lastInv;
         lastCirc = circByDate.get(utc) ?? lastCirc;
         const dbrPrice = valueAtOrBefore(priceRates, ms);
+        const inventory = Math.min(lastInv, 365);
         return {
           time: ms,
           burn,
           issuance,
           // inventory days are meaningless (astronomically high) when debt is tiny;
           // cap the display at 365d (1y runway) so the meaningful range stays readable
-          inventory: Math.min(lastInv, 365),
+          inventory,
+          totalUserDbrBalance: inventory * burn / 365,
           dbrPrice,
           circSupply: lastCirc,
           dailyNetIssuance: (issuance - burn) / 365,
