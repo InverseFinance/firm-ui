@@ -18,6 +18,9 @@ export const ADDRESSES = {
   firmViewer: "0x545C963eB523199969cf0298395EeAdcE514b691",
   // sDOLA (DOLA savings) — the asset held by jrDOLA.
   sDola: "0xb45ad160634c528Cc3D2926d9807104FA3157305",
+  // sINV — ERC4626 vault over INV. Verified onchain: symbol() "sINV",
+  // asset() == INV, decimals() 18.
+  sInv: "0x08d23468A467d2bb86FaE0e32F247A26C7E2e994",
   // Junior tranche (jrDOLA): the vault, its DOLA deposit helper, the withdrawal
   // escrow, and the dynamic withdraw-delay model.
   jdola: "0x6f80a22a57C7F0257094eA8D426AF3F747defbC7",

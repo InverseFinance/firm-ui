@@ -23,7 +23,7 @@ async function confirmTx(hash: Hash): Promise<void> {
   await waitForTransactionReceipt(wagmiConfig, { hash });
 }
 
-function requireAccount(): Address {
+export function requireAccount(): Address {
   const { address } = getAccount(wagmiConfig);
   if (!address) throw new Error("Wallet not connected");
   return address;

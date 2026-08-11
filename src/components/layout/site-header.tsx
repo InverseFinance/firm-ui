@@ -87,12 +87,11 @@ const NAV: NavEntry[] = [
         apy: "jrdola",
       },
       {
-        href: "https://www.inverse.finance/sINV",
+        href: "/inv",
         label: "sINV",
         logo: SINV_LOGO,
         description: "Staked INV earning DBR",
         apy: "sinv",
-        external: true,
       },
     ],
   },
