@@ -21,7 +21,7 @@ export default function InvPage() {
         <p className="text-sm font-semibold uppercase tracking-widest text-primary">Governance token</p>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">INV</h1>
         <p className="max-w-2xl text-muted-foreground">
-          Own a share of the DAO that steers FiRM, and put it to work three different ways.
+          Own a share of the DAO that steers FiRM
         </p>
       </section>
 
