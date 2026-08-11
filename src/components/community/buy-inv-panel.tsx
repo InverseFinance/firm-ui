@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { useEnsoSwapQuote, useBuyTokenBalances } from "@/hooks/use-enso";
 import { useTokenBalance, useTokenBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { usePrices } from "@/hooks/use-rewards";
+import { useSInvPosition } from "@/hooks/use-inv-staking";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { BUY_TOKENS, executeEnsoSwap, type BuyToken } from "@/lib/enso";
 import { ADDRESSES } from "@/config/addresses";
@@ -27,8 +28,9 @@ const MAX_SLIPPAGE_BPS = 5000; // 50%
 
 export const INV_ADDRESS = ADDRESSES.INV as Address;
 export const INV_LOGO = "https://www.inverse.finance/assets/inv-square-dark.jpeg";
+export const SINV_LOGO = "https://www.inverse.finance/assets/sINVx128.png";
 
-/** What the swap buys. Kept as a prop so the same panel can target sINV later. */
+/** What the swap buys. */
 export type SwapTarget = {
   symbol: string;
   address: Address;
@@ -36,6 +38,8 @@ export type SwapTarget = {
   logo: string;
   /** key into the /api/prices map, for the USD estimate */
   priceKey?: string;
+  /** sINV isn't in the price map — value it as INV × the vault's exchange rate */
+  pricedViaSInvRate?: boolean;
 };
 
 export const INV_TARGET: SwapTarget = {
@@ -44,6 +48,14 @@ export const INV_TARGET: SwapTarget = {
   decimals: 18,
   logo: INV_LOGO,
   priceKey: "inverse-finance",
+};
+
+export const SINV_TARGET: SwapTarget = {
+  symbol: "sINV",
+  address: ADDRESSES.sInv as Address,
+  decimals: 18,
+  logo: SINV_LOGO,
+  pricedViaSInvRate: true,
 };
 
 export function TokenLogo({ src, alt, size = 20 }: { src: string; alt: string; size?: number }) {
@@ -131,17 +143,28 @@ function TokenSelect({
 }
 
 export function BuyInvPanel({
-  target = INV_TARGET,
+  targets = [INV_TARGET],
   active = true,
 }: {
-  target?: SwapTarget;
+  /** destinations offered; a picker appears when there's more than one */
+  targets?: SwapTarget[];
   /** false while a containing dialog is closed: pauses quoting */
   active?: boolean;
 }) {
   const { isConnected } = useAccount();
   const queryClient = useQueryClient();
   const prices = usePrices();
-  const targetPrice = (target.priceKey ? prices[target.priceKey] : undefined) ?? 0;
+
+  const [target, setTarget] = useState<SwapTarget>(targets[0]);
+
+  // sINV has no entry in the price map; value it off the vault's exchange rate.
+  // Only read that when a target actually needs it.
+  const needsSInvRate = targets.some((t) => t.pricedViaSInvRate);
+  const { exRate } = useSInvPosition(active && needsSInvRate);
+  const invPrice = prices["inverse-finance"] ?? 0;
+  const targetPrice = target.pricedViaSInvRate
+    ? invPrice * exRate
+    : ((target.priceKey ? prices[target.priceKey] : undefined) ?? 0);
 
   // no point buying the target with the target
   const tokens = useMemo(
@@ -150,6 +173,12 @@ export function BuyInvPanel({
   );
 
   const [token, setToken] = useState<BuyToken>(tokens[0]);
+  // switching destination can invalidate the input token (buying X with X)
+  useEffect(() => {
+    if (!tokens.some((t) => t.address.toLowerCase() === token.address.toLowerCase())) {
+      setToken(tokens[0]);
+    }
+  }, [tokens, token.address]);
   const [amount, setAmount] = useState("");
   const [slippageBps, setSlippageBps] = useState(DEFAULT_SLIPPAGE_BPS);
   const [customSlippage, setCustomSlippage] = useState("");
@@ -214,6 +243,31 @@ export function BuyInvPanel({
 
   return (
     <div className="space-y-4">
+      {/* destination */}
+      {targets.length > 1 && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm text-muted-foreground">Buy</span>
+          <div className="inline-flex rounded-full border border-border/60 bg-muted/40 p-0.5 text-xs">
+            {targets.map((t) => (
+              <button
+                key={t.symbol}
+                type="button"
+                onClick={() => setTarget(t)}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full py-1 pl-1.5 pr-3 font-medium transition-colors",
+                  t.symbol === target.symbol
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <TokenLogo src={t.logo} alt="" size={18} />
+                {t.symbol}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* pay */}
       <div className="space-y-1.5 rounded-xl border border-border/60 bg-background/40 p-3">
         <div className="flex items-center justify-between text-xs text-muted-foreground">
