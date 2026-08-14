@@ -313,7 +313,7 @@ function MarketRow({
       </div>
 
       <div className="hidden text-left md:block">
-        <span className="tabular-nums">{shortenNumber(market.dolaLiquidity, 2)}</span>
+        <span className="tabular-nums">{market.borrowPaused ? '—' : shortenNumber(market.dolaLiquidity, 2)}</span>
       </div>
 
       {/* <div className="hidden text-left md:block">
