@@ -5,7 +5,7 @@
 // pause the wallet reads and the ticking timeline clock.
 import { useEffect, useMemo, useState } from "react";
 import { useAccount } from "wagmi";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { formatUnits, parseUnits, type Address } from "viem";
 import { Loader2, ShieldAlert, ArrowUpRight, ChevronDown } from "lucide-react";
@@ -135,12 +135,13 @@ export function JrDolaStakePanel({
   onStaked?: () => void;
 }) {
   const { address, isConnected } = useAccount();
-  const queryClient = useQueryClient();
   const [tab, setTab] = useState<"stake" | "unstake">("stake");
 
-  const stats = useJdolaStaking();
+  // `live` reads the two vaults' totalAssets/totalSupply on-chain so the APYs and
+  // TVL track deposits as they land, falling back to the API snapshot
+  const stats = useJdolaStaking({ live: active });
   // the senior pool, for the sDOLA leg of the post-deposit estimate
-  const sDolaStats = useDolaStaking();
+  const sDolaStats = useDolaStaking({ live: active });
   const dolaPrice = useDolaPrice();
   const dbrPriceUsd = useDbrPrice()?.priceUsd ?? 0;
   const { balanceRaw, balance: jrBalance, supplyRaw, refetch: refetchPosition } =
@@ -159,7 +160,7 @@ export function JrDolaStakePanel({
   // after a confirmed tx: pull the pool stats *and* the user's on-chain state,
   // otherwise the staked balance sits stale until the 30s poll comes round
   const refreshAfterTx = () => {
-    queryClient.invalidateQueries({ queryKey: ["firm", "jdola-staking"] });
+    stats.refetch();
     refetchPosition();
     wd.refetch();
   };

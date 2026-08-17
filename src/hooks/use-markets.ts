@@ -32,10 +32,11 @@ export function useMarket(nameOrAddress?: string): {
   return { market, isLoading };
 }
 
-export function useDbrPrice() {
+export function useDbrPrice(enabled = true) {
   const query = useQuery({
     queryKey: ["firm", "dbr-price"],
     queryFn: fetchDbrPrice,
+    enabled,
     staleTime: 60_000,
     refetchInterval: 60_000,
   });

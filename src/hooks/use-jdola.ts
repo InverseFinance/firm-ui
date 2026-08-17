@@ -8,6 +8,9 @@ import { formatUnits, type Address } from "viem";
 import { apiGet } from "@/lib/api";
 import { ADDRESSES } from "@/config/addresses";
 import { JDOLA_ABI, ESCROW_ABI } from "@/lib/firm-jrdola";
+import { useDolaStaking } from "@/hooks/use-dola-staking";
+import { useDbrPrice } from "@/hooks/use-markets";
+import { calcVaultRates } from "@/lib/staking-apy";
 
 const JDOLA = ADDRESSES.jdola as Address;
 const ESCROW = ADDRESSES.juniorEscrow as Address;
@@ -16,6 +19,7 @@ type JdolaStakingResponse = {
   totalApy: number; // jrDOLA APY + sDOLA APY (percent)
   totalProjectedApy: number;
   apy: number; // jrDOLA-only (DBR auction) APY
+  projectedApy: number; // jrDOLA-only
   sDolaApy: number;
   tvlUsd: number;
   jrDolaExRate: number; // jrDOLA → sDOLA
@@ -25,12 +29,25 @@ type JdolaStakingResponse = {
   exitWindow: number; // seconds
   withdrawFeePerc: number; // percent
   yearlyRewardBudget: number; // DBR/year allocated to the tranche
-  weeklyRevenueInDola: number; // current epoch, so far
-  pastWeekRevenueInDola: number; // the epoch the realized APY is derived from
+  weeklyRevenue: number; // current epoch, so far, in sDOLA
+  pastWeekRevenue: number; // the epoch the realized APY is derived from, in sDOLA
+  weeklyRevenueInDola: number;
+  pastWeekRevenueInDola: number;
+  dolaPriceUsd: number;
 };
 
-/** Staking stats for the jrDOLA card + modal. */
-export function useJdolaStaking() {
+const toNum = (v: unknown) => (typeof v === "bigint" ? Number(formatUnits(v, 18)) : 0);
+
+/**
+ * Staking stats for the jrDOLA card + modal.
+ *
+ * With `{ live: true }` the vault's totalAssets/totalSupply come from the chain
+ * and the APYs + TVL are recomputed from them (jrDOLA's DBR rate is a function
+ * of total assets, so it moves with every deposit). The sDOLA leg is recomputed
+ * the same way — the headline APY is jrDOLA's own yield plus the underlying
+ * sDOLA yield. The API snapshot is the fallback for everything.
+ */
+export function useJdolaStaking({ live = false }: { live?: boolean } = {}) {
   const query = useQuery({
     queryKey: ["firm", "jdola-staking"],
     queryFn: () => apiGet<JdolaStakingResponse>("/junior/jdola-staking?"),
@@ -38,22 +55,77 @@ export function useJdolaStaking() {
     refetchInterval: 30_000,
   });
   const d = query.data;
+
+  const onchain = useReadContracts({
+    query: { enabled: live, refetchInterval: 30_000 },
+    contracts: [
+      { address: JDOLA, abi: JDOLA_ABI, functionName: "totalAssets" },
+      { address: JDOLA, abi: JDOLA_ABI, functionName: "totalSupply" },
+    ],
+  });
+  const dbrPriceUsd = useDbrPrice(live)?.priceUsd ?? 0;
+  // the senior pool, whose yield jrDOLA sits on top of
+  const sDola = useDolaStaking({ live });
+
+  const liveTotalAssets = toNum(onchain.data?.[0]?.result);
+  const liveSupply = toNum(onchain.data?.[1]?.result);
+
+  // jrDOLA's DBR budget is spread over its assets, so the rate is live too
+  const rates =
+    liveTotalAssets > 0 && d
+      ? calcVaultRates({
+          totalAssets: liveTotalAssets,
+          weeklyRevenue: d.weeklyRevenue,
+          pastWeekRevenue: d.pastWeekRevenue,
+          dbrRatePerDola: d.yearlyRewardBudget / liveTotalAssets,
+          dbrPriceUsd,
+        })
+      : null;
+
+  const apy = rates?.apy ?? d?.apy ?? 0;
+  const projectedApy =
+    (dbrPriceUsd > 0 ? rates?.projectedApy : undefined) ?? d?.projectedApy ?? 0;
+
+  const jrDolaTotalAssets = liveTotalAssets || d?.jrDolaTotalAssets || 0;
+  const jrDolaSupply = liveSupply || d?.jrDolaSupply || 0;
+  // assets are held in sDOLA, so the TVL is a two-hop conversion: sDOLA → DOLA → USD
+  const sDolaExRate = sDola.sDolaExRate || d?.sDolaExRate || 0;
+  const dolaPriceUsd = d?.dolaPriceUsd ?? sDola.dolaPriceUsd;
+
+  // the sDOLA leg comes from its own endpoint — until it lands, the jrDOLA API's
+  // precomputed totals beat summing a half-loaded pair
+  const hasSDola = sDola.apy > 0 || sDola.projectedApy > 0;
+
   return {
-    totalApy: d?.totalApy ?? 0,
-    totalProjectedApy: d?.totalProjectedApy ?? 0,
-    apy: d?.apy ?? 0,
-    sDolaApy: d?.sDolaApy ?? 0,
-    tvlUsd: d?.tvlUsd ?? 0,
-    jrDolaExRate: d?.jrDolaExRate ?? 0,
-    sDolaExRate: d?.sDolaExRate ?? 0,
-    jrDolaSupply: d?.jrDolaSupply ?? 0,
-    jrDolaTotalAssets: d?.jrDolaTotalAssets ?? 0,
+    totalApy: hasSDola ? apy + sDola.apy : (d?.totalApy ?? 0),
+    totalProjectedApy: hasSDola
+      ? projectedApy + sDola.projectedApy
+      : (d?.totalProjectedApy ?? 0),
+    apy,
+    projectedApy,
+    sDolaApy: hasSDola ? sDola.apy : (d?.sDolaApy ?? 0),
+    tvlUsd:
+      liveTotalAssets > 0 && sDolaExRate > 0
+        ? liveTotalAssets * sDolaExRate * dolaPriceUsd
+        : (d?.tvlUsd ?? 0),
+    jrDolaExRate:
+      jrDolaTotalAssets > 0 && jrDolaSupply > 0
+        ? jrDolaTotalAssets / jrDolaSupply
+        : (d?.jrDolaExRate ?? 0),
+    sDolaExRate,
+    jrDolaSupply,
+    jrDolaTotalAssets,
     exitWindow: d?.exitWindow ?? 0,
     withdrawFeePerc: d?.withdrawFeePerc ?? 0,
     yearlyRewardBudget: d?.yearlyRewardBudget ?? 0,
     weeklyRevenueInDola: d?.weeklyRevenueInDola ?? 0,
     pastWeekRevenueInDola: d?.pastWeekRevenueInDola ?? 0,
     isLoading: query.isLoading,
+    refetch: () => {
+      query.refetch();
+      onchain.refetch();
+      sDola.refetch();
+    },
   };
 }
 

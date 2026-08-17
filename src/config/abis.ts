@@ -116,3 +116,31 @@ export const F2_ALE_ABI = parseAbi([
   "function depositAndLeveragePosition(uint256 initialDeposit, uint256 value, address market, address exchangeProxy, bytes swapCallData, AlePermit permit, bytes helperData, AleDbrData dbrData, bool depositCollateral) payable",
   "function deleveragePosition(uint256 value, address market, address exchangeProxy, uint256 collateralAmount, bytes swapCallData, AlePermit permit, bytes helperData, AleDbrData dbrData) payable",
 ]);
+
+// DBR-revenue savings vault (sDOLA, sINV, jrDOLA) — the shared ERC4626 surface
+// plus the DBR auction bits.
+export const SVAULT_ABI = parseAbi([
+  "function buyDBR(uint256 exactDolaIn, uint256 exactDbrOut)",
+  "function asset() view returns (address)",
+  "function deposit(uint256 assets, address receiver)",
+  "function withdraw(uint256 assets, address receiver, address owner)",
+  "function redeem(uint256 shares, address receiver, address owner)",
+  "function totalAssets() view returns (uint256)",
+  "function totalSupply() view returns (uint256)",
+  "function getDbrReserve() view returns (uint256)",
+  "function balanceOf(address) view returns (uint256)",
+  "function convertToAssets(uint256) view returns (uint256)",
+  "function convertToShares(uint256) view returns (uint256)",
+  "function decimals() view returns (uint8)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function weeklyRevenue(uint256 weekIndex) view returns (uint256)",
+  "event Buy(address indexed caller, address indexed to, uint256 dolaIn, uint256 dbrOut)",
+  "event Deposit(address indexed caller, address indexed owner, uint256 assets, uint256 shares)",
+  "event Withdraw(address indexed caller, address indexed receiver, address indexed owner, uint256 assets, uint256 shares)",
+]);
+
+export const SDOLA_ABI = [
+  ...SVAULT_ABI,
+  ...parseAbi(["function getDolaReserve() view returns (uint256)"]),
+] as const;
