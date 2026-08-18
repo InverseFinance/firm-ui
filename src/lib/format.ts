@@ -1,5 +1,7 @@
 // Number / currency / date formatting helpers.
 
+import { namedAddresses } from "@/config/addresses";
+
 export function shortenNumber(
   value: number | null | undefined,
   precision = 2,
@@ -60,8 +62,22 @@ export function formatApy(apyPercent: number | null | undefined, precision = 2):
   return `${apyPercent.toFixed(precision)}%`;
 }
 
-export function shortAddress(address?: string | null, chars = 4): string {
+export const namedAddress = (address: string) => {
+  const name = Object.entries(namedAddresses)
+    .find(([key, value]) => key.toLowerCase() === (address||'').toLowerCase());
+
+  if (!!name) {
+    return name[1];
+  }
+  return '';
+}
+
+export function shortAddress(address?: string | null, chars = 4, checkForName = true): string {
   if (!address) return "";
+  if(checkForName){
+    const name = namedAddress(address);
+    if(name) return name;
+  }
   return `${address.slice(0, chars + 2)}…${address.slice(-chars)}`;
 }
 
@@ -71,6 +87,17 @@ export function formatDate(timestamp: number | null | undefined): string {
     year: "numeric",
     month: "short",
     day: "numeric",
+  });
+}
+
+/** Short date + time, e.g. "Aug 18, 3:04 PM". */
+export function formatDateTime(timestamp: number | null | undefined): string {
+  if (!timestamp) return "-";
+  return new Date(timestamp).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   });
 }
 
