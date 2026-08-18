@@ -2,6 +2,7 @@
 
 // jrDOLA (Junior Tranche) data: staking stats from /api/junior/jdola-staking,
 // the connected user's jrDOLA position, and their escrow withdrawal state.
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, useReadContract, useReadContracts } from "wagmi";
 import { formatUnits, type Address } from "viem";
@@ -189,5 +190,56 @@ export function useJuniorWithdrawState(enabled = true): JuniorWithdrawState {
     hasExpiredWithdrawal: exitWindowEnd ? now > exitWindowEnd : false,
     canCancel: exitWindowStart ? now >= exitWindowStart : false,
     refetch,
+  };
+}
+
+export type JrDolaWithdrawStatus = "none" | "queued" | "active" | "expired";
+
+export type JrDolaStakerPosition = {
+  account: string;
+  balance: number; // jrDOLA shares held
+  balanceInDola: number;
+  withdrawAmount: number; // jrDOLA shares queued in the escrow
+  withdrawAmountDola: number;
+  withdrawStatus: JrDolaWithdrawStatus;
+  startMs: number; // exit window opens — 0 unless queued/active
+  endMs: number; // exit window closes — 0 unless queued/active
+  isBefore: boolean;
+  isWithin: boolean;
+  isExpired: boolean;
+};
+
+type JStakersResponse = {
+  errorOrNotSupported: boolean;
+  timestamp: number;
+  positions: JrDolaStakerPosition[];
+};
+
+/** Every jrDOLA holder plus anyone with a withdrawal in the escrow. */
+export function useJrDolaStakers() {
+  const query = useQuery({
+    queryKey: ["firm", "jdola-stakers"],
+    queryFn: () => apiGet<JStakersResponse>("/junior/j-stakers?"),
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+  });
+
+  // the endpoint unions current holders (lowercased) with past withdrawers (checksummed),
+  // so an account in both lists comes back twice — keep the first of each
+  const positions = useMemo(() => {
+    const seen = new Set<string>();
+    return (query.data?.positions ?? []).filter((p) => {
+      const key = p.account.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [query.data]);
+
+  return {
+    positions,
+    timestamp: query.data?.timestamp ?? 0,
+    isLoading: query.isLoading,
+    isError: query.isError,
   };
 }

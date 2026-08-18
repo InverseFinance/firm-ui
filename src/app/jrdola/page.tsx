@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { ExternalLink, Users } from "lucide-react";
 import { JuniorTrancheContent } from "@/components/junior/junior-tranche-content";
 import { JrDolaStakeCard } from "@/components/junior/jrdola-stake-card";
 
@@ -35,14 +36,22 @@ export default function JrDolaPage() {
         <div className="space-y-6 lg:col-span-3">
           <JuniorTrancheContent />
 
-          <a
-            href={JRDOLA_DOCS}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent"
-          >
-            Learn more about jrDOLA <ExternalLink className="size-4" />
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={JRDOLA_DOCS}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent"
+            >
+              Learn more about jrDOLA <ExternalLink className="size-4" />
+            </a>
+            <Link
+              href="/jrdola/stakers"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent"
+            >
+              See all stakers <Users className="size-4" />
+            </Link>
+          </div>
         </div>
 
         <div className="lg:col-span-2">
