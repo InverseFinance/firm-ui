@@ -68,6 +68,7 @@ export const LP_PAIR_IMAGES: Record<string, string> = {
   "0x1202f5c7b4b9e47a1a484e8b270be34dbbc75055": "https://assets.coingecko.com/coins/images/40008/standard/USR_LOGO.png?1725222638", // wstUSR (USR logo, like legacy)
   "0x3175df0976dfa876431c2e9ee6bc45b65d3473cc": "https://assets.coingecko.com/coins/images/13422/small/frax_logo.png?1608476506", // crvFRAX (FraxBP)
   "0xa5588f7cdf560811710a2d82d3c9c99769db1dcb": "https://assets.coingecko.com/coins/images/31212/standard/PYUSD_Logo_%282%29.png?1696530039", // FRAXPYUSD pool
+  "0x57ab1e0003f623289cd798b1824be09a793e4bec": "https://assets.coingecko.com/coins/images/54836/standard/reusd-icon-black-200px.png?1741970002",
 };
 
 /** Both pair-token logos for an LP market, or null when not applicable. */
