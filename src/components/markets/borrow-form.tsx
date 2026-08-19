@@ -496,6 +496,7 @@ export function BorrowForm({
     canLeverageUp && leverageUpActive,
     depositIsDola,
   );
+
   const { impact: downImpact, isLoading: downLoading } = useLeverageDownImpact(
     market,
     aleData,
@@ -847,7 +848,7 @@ export function BorrowForm({
                         <span className="font-bold text-foreground">{formatNumber(effectiveLevDola, 2)}</span> new DOLA debt
                       </span>
                       {expectedCollateralAdded > 0 && (
-                        <span>Quote <span className="font-bold text-foreground">{formatNumber(quote, 4)}</span> DOLA/{market.underlying.name}</span>
+                        <span>Quote <span className="font-bold text-foreground">{formatNumber(quote, 4)}</span> DOLA/{market.underlying.symbol}</span>
                       )}
                     </p>
                   </>
@@ -1120,7 +1121,7 @@ export function BorrowForm({
             <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-sm">
               <ImpactRow
                 label="Quote:"
-                value={`${formatNumber(quote, 4)} DOLA per ${market.underlying.name}`}
+                value={`${formatNumber(quote, 4)} DOLA per ${market.underlying.symbol}`}
                 loading={upPending}
               />
               <ImpactRow
@@ -1129,22 +1130,31 @@ export function BorrowForm({
                 loading={upPending}
               />
               <ImpactRow
-                label={`${market.underlying.name} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}:`}
-                value={`≈ ${formatNumber(expectedCollateralAdded, 2)} (min ${formatNumber(minCollateralOut, 2)})`}
+                label={`${market.underlying.symbol} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}:`}
+                value={`≈ ${formatNumber(expectedCollateralAdded, 4)} (min ${formatNumber(minCollateralOut, 4)})`}
                 loading={upPending}
               />
-              <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
-                <span className="font-medium">Net APY at {leverageLevel.toFixed(2)}x</span>
-                <span
-                  className={cn(
-                    "font-semibold tabular-nums",
-                    leverageNetApy >= 0 ? "text-success" : "text-destructive",
-                  )}
-                >
-                  {leverageNetApy >= 0 ? "+" : ""}
-                  {leverageNetApy.toFixed(2)}%
-                </span>
-              </div>
+              {
+                !!upImpact?.bestProxyName && <ImpactRow
+                label="Best aggregator found:"
+                value={upImpact?.bestProxyName}
+                loading={upPending}
+              />
+              }
+              {
+                leverageNetApy > 0 && <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
+                  <span className="font-medium">Net APY at {leverageLevel.toFixed(2)}x</span>
+                  <span
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      leverageNetApy >= 0 ? "text-success" : "text-destructive",
+                    )}
+                  >
+                    {leverageNetApy >= 0 ? "+" : ""}
+                    {leverageNetApy.toFixed(2)}%
+                  </span>
+                </div>
+              }
             </div>
           </div>
 

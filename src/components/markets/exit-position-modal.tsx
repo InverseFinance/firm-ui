@@ -97,7 +97,7 @@ export function ExitPositionModal({
           <div className="space-y-1 rounded-xl border border-border/70 bg-muted/30 p-4">
           <ImpactRow
               label="Quote"
-              value={`≈ ${deposits?formatNumber(dolaOut/deposits, 4):'n/a'} DOLA per ${market.underlying.name}`}
+              value={`≈ ${deposits?formatNumber(dolaOut/deposits, 4):'n/a'} DOLA per ${market.underlying.symbol}`}
               loading={quoting}
             />
             <ImpactRow

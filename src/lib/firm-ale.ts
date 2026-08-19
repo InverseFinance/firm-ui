@@ -203,6 +203,7 @@ export type LeverageImpact = {
   dolaAmount: number; // DOLA borrowed (up) or DOLA received from swap (down)
   collateralAmount: number; // collateral acquired (up) or withdrawn (down)
   errorMsg?: string;
+  bestProxyName?: string;
 };
 
 /**
@@ -283,7 +284,7 @@ export async function getLeverageUpImpact(
   if (!q2?.buyAmount || q2.msg) return { dolaAmount, collateralAmount: 0, errorMsg: q2?.msg || "Quote failed" };
   const collateralAmount = Number(formatUnits(BigInt(q2.buyAmount), market.decimals)) / exRate;
 
-  return { dolaAmount, collateralAmount };
+  return { dolaAmount, collateralAmount, bestProxyName: q2.bestProxyName };
 }
 
 /**
