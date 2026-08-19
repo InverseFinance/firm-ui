@@ -758,9 +758,6 @@ export function BorrowForm({
   }
 
   const isWaitingResults = waitingForLeverage || waitingForEstimate || upPending;
-  console.log('waitingForLeverage', waitingForLeverage)
-  console.log('waitingForEstimate', waitingForEstimate)
-  console.log('upPending', upPending)
 
   const submitLabel = isPending
     ? "Confirming…"

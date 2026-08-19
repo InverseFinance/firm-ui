@@ -156,7 +156,8 @@ export function leverageSteps(
 
     // the step before this one already crossed the floor → drop it too
     if (previousPerc !== undefined && previousPerc >= safeMinHealth && newPerc < safeMinHealth) {
-      return steps.slice(0, -1);
+      // temp reUSD case
+      return steps.slice(0, market.name.includes('reUSD') ? -10 : -1);
     }
     if (newPerc <= safeMinHealth || (level+0.1) >= theoreticalMaxLevel || doLastOne) {
       return steps;
