@@ -238,8 +238,7 @@ function DbrAutoBuySection({
             <input
               type="checkbox"
               checked={enabled}
-              onClick={() => window.alert("This feature is temporarily disabled")}
-              // onChange={(e) => onToggle(e.target.checked)}
+              onChange={(e) => onToggle(e.target.checked)}
               className="size-4 accent-[var(--color-primary)]"
             />
             <span className="flex items-center gap-1.5 text-sm font-medium">
@@ -790,7 +789,7 @@ export function BorrowForm({
         const isUp = mode === "d&b";
         const Icon = isUp ? TrendingUp : TrendingDown;
         const disabled = isUp && !leverageUpAllowed;
-        const hasMarketAleAllowanceIssue = isUp && ['WETH', 'cvxCRV', 'st-yCRV', 'CVX', 'wstETH', 'WBTC', 'sUSDe', 'scrvUSD-sDOLA'].includes(market.name)
+        const hasMarketAleAllowanceIssue = isUp && ['marketwithissue'].includes(market.name)
         return (
           <div className={cn("rounded-xl border border-border/70 bg-muted/30 px-4 py-3", disabled && "opacity-50")}>
             <div className="flex items-center justify-between gap-2">
