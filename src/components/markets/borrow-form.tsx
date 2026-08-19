@@ -31,7 +31,7 @@ import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
 import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
 import { useMultisig } from "@/hooks/use-multisig";
-import { calcMaxBorrow, calculateNetApy } from "@/lib/firm-math";
+import { calcMaxBorrow, calcNewHealth, calculateNetApy } from "@/lib/firm-math";
 import { formatNumber, shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -66,6 +66,8 @@ const MODES: { key: Mode; label: string }[] = [
 
 // lowest leverage the slider offers — below that there is nothing to boost
 const MIN_LEVERAGE = 1.01;
+// a resulting borrowing limit at or above this % is refused: no room left before liquidation
+const MAX_BORROWING_LIMIT_PERC = 99.98;
 
 const DURATION_PRESETS = [
   { days: 30, label: "1 month" },
@@ -657,11 +659,9 @@ export function BorrowForm({
       return "DBR amount to sell exceeds your balance.";
     if (newDebt > 0 && newDebt < market.minDebt)
       return `Resulting debt must be at least ${shortenNumber(market.minDebt, 0)} DOLA (or zero).`;
-    // exceeds borrowing power (conservative: uses min collateral out for leverage)
-    const previewDeposits =
-      position.deposits + (leverageUpActive ? colNum + minCollateralOut : depositsDelta);
-    const cl = previewDeposits * market.collateralFactor * market.price;
-    if (newDebt > cl) return "This would exceed your borrowing power.";
+    const { newPerc } = calcNewHealth(market, position.deposits, position.debt, depositsDelta, debtDelta);
+    if (100 - newPerc >= MAX_BORROWING_LIMIT_PERC)
+      return "This would use up nearly all your borrowing power, leave a safety margin.";
     return null;
   }, [
     mode, colNum, debtNum, dbrCostNum, depositsDelta, debtDelta, position, market, dolaBalance,
