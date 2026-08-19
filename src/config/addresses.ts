@@ -10,8 +10,8 @@ export const ADDRESSES = {
   f2Oracle: "0xaBe146CF570FD27ddD985895ce9B138a7110cce8",
   f2controller: "0xEEBea1ed06EeB120CbF72Fad195683746b5A5245",
   // In the current version the DBR helper and the ALE share the same address.
-  f2ale: "0x39D167Fe676EFC3be49bE874a37349A5D89f9058",
-  f2helper: "0x39D167Fe676EFC3be49bE874a37349A5D89f9058",
+  f2ale: "0x43Fa5E63253b00D5e34f42e711D734A058142055",
+  f2helper: "0x43Fa5E63253b00D5e34f42e711D734A058142055",
   f2dbrRewardsHelper: "0x3363Ad5780316Fd5180Bb9F34297B533fb9cB335",
   // DBR/DOLA Curve pool used for the DBR market price.
   dbrDolaCurvePool: "0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d",
