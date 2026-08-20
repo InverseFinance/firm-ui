@@ -4,9 +4,16 @@
 // replenishments, liquidations) — mirrors the legacy firm/positions +
 // transparency/dbr data sources.
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { apiGet } from "@/lib/api";
 import { useMarkets } from "@/hooks/use-markets";
+import {
+  filterPendingTvlDeltas,
+  getServerTvlDeltas,
+  getTvlDeltas,
+  prunePendingTvlDeltas,
+  subscribeTvlDeltas,
+} from "@/lib/tvl-delta";
 import type { FirmMarket } from "@/types/firm";
 
 const STALE = 60_000;
@@ -160,17 +167,62 @@ export function useDolaCirculatingSupply() {
 
 export type MarketTvl = { tvl: number; market: { name: string; address: string } };
 
+/**
+ * FiRM TVL, with the user's own not-yet-indexed collateral changes added on top.
+ *
+ * The API recomputes TVL on its own schedule, so a deposit made seconds ago is
+ * missing from it and the headline number appears to roll back. Deltas recorded
+ * at transaction time (see lib/tvl-delta) cover that window, priced at the
+ * current collateral price and dropped as soon as the API's `timestamp` shows it
+ * has caught up.
+ */
 export function useFirmTvl() {
-  const query = useFreshAndCached<{ firmTotalTvl: number; firmTvls: MarketTvl[] }>(
+  const query = useFreshAndCached<{ timestamp: number; firmTotalTvl: number; firmTvls: MarketTvl[] }>(
     ["firm", "tvl"],
     "/f2/tvl",
     { staleTime: STALE, refetchInterval: 120_000 },
   );
-  return {
-    totalTvl: query.data?.firmTotalTvl ?? 0,
-    tvls: query.data?.firmTvls ?? [],
-    isLoading: query.isLoading,
-  };
+  const { markets } = useMarkets();
+  const stored = useSyncExternalStore(subscribeTvlDeltas, getTvlDeltas, getServerTvlDeltas);
+  const apiTimestamp = query.data?.timestamp;
+
+  // reconcile once the API reports a timestamp past a recorded delta
+  useEffect(() => {
+    prunePendingTvlDeltas(apiTimestamp);
+  }, [apiTimestamp, stored]);
+
+  return useMemo(() => {
+    const apiTotal = query.data?.firmTotalTvl ?? 0;
+    const apiTvls = query.data?.firmTvls ?? [];
+    const pending = filterPendingTvlDeltas(stored, apiTimestamp);
+    if (!pending.length) {
+      return { totalTvl: apiTotal, tvls: apiTvls, isLoading: query.isLoading, isAdjusted: false };
+    }
+
+    const priceOf = new Map(markets.map((m) => [m.address.toLowerCase(), m.price]));
+    const extraByMarket = new Map<string, number>();
+    let extraTotal = 0;
+    for (const d of pending) {
+      const price = priceOf.get(d.market);
+      if (!price) continue; // unknown price — better to under-report than to guess
+      const usd = d.units * price;
+      extraByMarket.set(d.market, (extraByMarket.get(d.market) ?? 0) + usd);
+      extraTotal += usd;
+    }
+    if (!extraTotal) {
+      return { totalTvl: apiTotal, tvls: apiTvls, isLoading: query.isLoading, isAdjusted: false };
+    }
+
+    return {
+      totalTvl: Math.max(0, apiTotal + extraTotal),
+      tvls: apiTvls.map((t) => {
+        const extra = extraByMarket.get(t.market.address.toLowerCase());
+        return extra ? { ...t, tvl: Math.max(0, t.tvl + extra) } : t;
+      }),
+      isLoading: query.isLoading,
+      isAdjusted: true,
+    };
+  }, [query.data, query.isLoading, stored, apiTimestamp, markets]);
 }
 
 export type Replenishment = {

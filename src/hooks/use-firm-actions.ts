@@ -1,9 +1,13 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { Hash } from "viem";
 import { onTxHash } from "@/lib/tx-events";
+import { ONCHAIN_MARKETS_KEY } from "@/hooks/use-markets";
+import { readCollateralUnits, recordCollateralChange } from "@/lib/tvl-delta";
+import type { FirmMarket } from "@/types/firm";
 
 function parseTxError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
@@ -25,9 +29,23 @@ const viewTx = (hash: Hash) => ({
  * Wraps a FiRM transaction with optimistic toasts (pending → success/error),
  * loading state, and an onDone callback to refresh data. Once the tx is
  * submitted, every toast (pending, success, failed) carries an Etherscan link.
+ *
+ * Every confirmed transaction re-reads borrow capacity from the chain, so the
+ * market's liquidity and available-to-borrow numbers reflect what just happened
+ * instead of waiting for the API to catch up.
+ *
+ * Pass `market` for anything that moves collateral (deposit, withdraw, leverage,
+ * zap, exit) and the resulting TVL change is recorded for the TVL overlay too.
  */
-export function useFirmAction(onDone?: () => void) {
+export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket }) {
   const [isPending, setPending] = useState(false);
+  const queryClient = useQueryClient();
+
+  // held in a ref so `run` stays stable across the market object's re-merges
+  const marketRef = useRef(opts?.market);
+  useEffect(() => {
+    marketRef.current = opts?.market;
+  });
 
   const run = useCallback(
     async (label: string, action: () => Promise<Hash>) => {
@@ -47,6 +65,12 @@ export function useFirmAction(onDone?: () => void) {
         });
       });
 
+      // Dispatch the "before" read now, without awaiting it — it resolves while
+      // the user is still confirming in their wallet, so the wallet prompt isn't
+      // delayed and the reading is still from a pre-transaction block.
+      const market = marketRef.current;
+      const unitsBefore = market ? readCollateralUnits(market) : null;
+
       try {
         const hash = await action();
         toast.success(`${label} confirmed`, {
@@ -55,6 +79,11 @@ export function useFirmAction(onDone?: () => void) {
           action: viewTx(hash),
         });
         onDone?.();
+        // borrow capacity just moved — re-read it rather than trust the API
+        queryClient.invalidateQueries({ queryKey: ONCHAIN_MARKETS_KEY });
+        if (market && unitsBefore) {
+          void unitsBefore.then((before) => recordCollateralChange(market, hash, before));
+        }
         return hash;
       } catch (err) {
         toast.error(`${label} failed`, {
@@ -68,7 +97,7 @@ export function useFirmAction(onDone?: () => void) {
         setPending(false);
       }
     },
-    [onDone],
+    [onDone, queryClient],
   );
 
   return { run, isPending };

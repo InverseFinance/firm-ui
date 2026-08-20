@@ -394,7 +394,7 @@ export function BorrowForm({
     levWasEnabled.current = false;
     setAutoBuyChoice(false);
     onDone();
-  });
+  }, { market });
 
   const [mode, setMode] = useState<Mode>("d&b");
   const [col, setCol] = useState("");

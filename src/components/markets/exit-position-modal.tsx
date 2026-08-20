@@ -66,7 +66,7 @@ export function ExitPositionModal({
   const { run, isPending } = useFirmAction(() => {
     onDone();
     onOpenChange(false);
-  });
+  }, { market });
 
   // exact full deposits → no overshoot when withdrawing everything
   const exitCol = formatUnits(position.depositsRaw, market.decimals ?? 18);

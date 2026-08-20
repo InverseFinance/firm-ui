@@ -178,7 +178,7 @@ export function ZapInModal({
     setAmount("");
     setDebounced("");
     onDone?.();
-  });
+  }, { market });
 
   const insufficient = amountNum > balance;
   const canZap = isConnected && amountNum > 0 && !insufficient && !!quote && !quoting;

@@ -40,7 +40,7 @@ export function FirmInvPanel({ market, dbrApr }: { market?: FirmMarket; dbrApr: 
   const { run, isPending } = useFirmAction(() => {
     setAmount("");
     refetch();
-  });
+  }, { market });
 
   if (!market) return <Skeleton className="h-64 w-full rounded-xl" />;
 
