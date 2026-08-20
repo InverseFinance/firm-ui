@@ -648,7 +648,7 @@ export function BorrowForm({
       if (colNum > maxWithdraw + 1e-9)
         return leverageDownActive
           ? "Amount exceeds your deposited collateral."
-          : "Amount exceeds your withdrawable collateral.";
+          : "Withdrawal amount exceeds your safely withdrawable amount.";
     }
     // when selling DBR, the sale proceeds count toward the repayment
     if ((mode === "repay" || mode === "r&w") && debtNum - (sellDbrActive ? minDolaFromDbr : 0) > dolaBalance + 1e-9)
@@ -940,7 +940,7 @@ export function BorrowForm({
                   : nativeActive
                     ? Math.max(0, ethBalance - 0.01) // keep some ETH for gas
                     : position.collateralBalance
-                : maxWithdraw
+                : position.deposits
             }
             maxRaw={colMaxRaw}
             decimals={colDecimals}
