@@ -16,6 +16,7 @@ export const ADDRESSES = {
   // DBR/DOLA Curve pool used for the DBR market price.
   dbrDolaCurvePool: "0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d",
   firmViewer: "0x545C963eB523199969cf0298395EeAdcE514b691",
+  tokenViewer: "0x826bBeB1DBd9aA36CD44538CC45Dcf9E93BDA574",
   // sDOLA (DOLA savings) — the asset held by jrDOLA.
   sDola: "0xb45ad160634c528Cc3D2926d9807104FA3157305",
   // sINV — ERC4626 vault over INV. Verified onchain: symbol() "sINV",
