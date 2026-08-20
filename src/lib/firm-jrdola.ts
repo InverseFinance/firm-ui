@@ -145,7 +145,7 @@ export async function estimateWithdrawDelay(
 export async function txQueueWithdrawal(amountJrDolaRaw: bigint, expectedDelaySecs: number): Promise<Hash> {
   if (amountJrDolaRaw <= 0n) throw new Error("Nothing to withdraw");
   await ensureAllowance(JDOLA, ESCROW, amountJrDolaRaw);
-  const withSlippage = Math.ceil(expectedDelaySecs * WITHDRAW_SLIPPAGE_FACTOR);
+  const withSlippage = Math.ceil(3600 + expectedDelaySecs * WITHDRAW_SLIPPAGE_FACTOR);
   const maxDelay = BigInt(Math.min(withSlippage, MAX_WITHDRAW_DELAY));
   const hash = await writeContract(wagmiConfig, {
     address: ESCROW,
