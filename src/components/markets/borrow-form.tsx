@@ -596,11 +596,12 @@ export function BorrowForm({
   const maxWithdraw = useMemo(() => {
     if (leverageDownActive) return position.deposits; // debt is repaid in the same tx
     if (position.debt > 0) {
-      const floor = position.debt / (market.collateralFactor * market.price);
-      return Math.max(0, position.deposits - floor) * 0.999;
+      const remainingDebt = (position.debt+debtDelta)
+      const floor = remainingDebt / (market.collateralFactor * market.price);
+      return remainingDebt > 0 ? Math.max(0, position.deposits - floor) * 0.999 : position.deposits;
     }
     return position.deposits;
-  }, [position.deposits, position.debt, market.collateralFactor, market.price, leverageDownActive]);
+  }, [position.deposits, position.debt, market.collateralFactor, market.price, leverageDownActive, debtDelta]);
   const maxRepay = Math.min(dolaBalance, position.debt);
 
   // exact on-chain "Max" amounts (bigint) so the value round-trips through parseUnits
@@ -645,10 +646,11 @@ export function BorrowForm({
     }
     if (depositIsDola && colNum > dolaBalance + 1e-9) return "Not enough DOLA in your wallet.";
     if (mode === "withdraw" || mode === "r&w") {
-      if (colNum > maxWithdraw + 1e-9)
+      if (colNum > maxWithdraw + 1e-9) {
         return leverageDownActive
           ? "Amount exceeds your deposited collateral."
           : "Withdrawal amount exceeds your safely withdrawable amount.";
+      }
     }
     // when selling DBR, the sale proceeds count toward the repayment
     if ((mode === "repay" || mode === "r&w") && debtNum - (sellDbrActive ? minDolaFromDbr : 0) > dolaBalance + 1e-9)
