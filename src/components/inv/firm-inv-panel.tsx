@@ -15,6 +15,7 @@ import { useAccountPosition } from "@/hooks/use-account-position";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { txDeposit, txWithdraw } from "@/lib/firm-tx";
 import { RewardsCard } from "@/components/markets/rewards-card";
+import { GovCard } from "@/components/markets/gov-card";
 import { usePrices } from "@/hooks/use-rewards";
 import type { FirmMarket } from "@/types/firm";
 import { cn } from "@/lib/utils";
@@ -176,10 +177,8 @@ export function FirmInvPanel({ market, dbrApr }: { market?: FirmMarket; dbrApr: 
       {/* claimable DBR + the claim button, same card the market page uses */}
       <RewardsCard market={market} escrow={position.escrow} title="Claimable DBR" />
 
-      <p className="text-xs text-muted-foreground">
-        Depositing here keeps your voting power: the escrow holds the INV in your name and you can delegate
-        it from the market page.
-      </p>
+      {/* staked INV keeps its voting power — delegate it without leaving this page */}
+      <GovCard market={market} escrow={position.escrow} />
     </div>
   );
 }

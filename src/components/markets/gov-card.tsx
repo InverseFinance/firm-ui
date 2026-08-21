@@ -8,8 +8,8 @@ import { Vote, ExternalLink } from "lucide-react";
 import type { FirmMarket } from "@/types/firm";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DelegateInput } from "@/components/markets/delegate-input";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { wagmiConfig } from "@/lib/wagmi";
 import { F2_ESCROW_ABI, INV_ABI } from "@/config/abis";
@@ -83,14 +83,15 @@ export function GovCard({ market, escrow }: { market: FirmMarket; escrow: Addres
                 {delegate && delegate !== zeroAddress ? shortAddress(delegate) : "No one"}
               </span>
             </div>
-            <div className="flex gap-2">
-              <Input
-                placeholder="New delegate address (0x…)"
+            <div className="flex items-start gap-2">
+              <DelegateInput
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
-                className="font-mono text-xs"
+                onChange={setInput}
+                currentDelegate={delegate}
+                disabled={isPending}
               />
               <Button
+                className="shrink-0"
                 disabled={!validInput || isPending}
                 onClick={() => run("Change delegate", () => txDelegate(escrow, input as Address))}
               >
