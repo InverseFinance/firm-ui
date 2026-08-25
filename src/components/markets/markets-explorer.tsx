@@ -295,12 +295,10 @@ function MarketRow({
           )}
         >
           {isLeverageView
-            ? !hasLiquidity
-              ? "—"
-              : netApy > 0
-                ? formatPercent(netApy)
-                : `Long up to x${maxLev.toFixed(1)}`
-            : apyText}
+            ? netApy > 0
+              ? formatPercent(netApy)
+              : `Long up to x${maxLev.toFixed(1)}`
+          : apyText}
         </span>
       </div>
 
@@ -313,7 +311,7 @@ function MarketRow({
       </div>
 
       <div className="hidden text-left md:block">
-        <span className="tabular-nums">{market.borrowPaused ? '—' : shortenNumber(market.dolaLiquidity, 2)}</span>
+        <span className="tabular-nums">{market.borrowPaused ? '—' : market.dolaLiquidity < 1 ? "—" : shortenNumber(market.dolaLiquidity, 2)}</span>
       </div>
 
       {/* <div className="hidden text-left md:block">
@@ -347,7 +345,7 @@ function MarketRow({
       {/* Net-Yield / Max Long — leverage views only, right of Underlying APY */}
       {isLeverageView && (
         <div className="hidden flex-col items-start gap-0.5 text-left md:flex">
-          {hasLiquidity ? (
+          {
             netApy > 0 ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-success">
                 {formatPercent(netApy)}
@@ -358,9 +356,7 @@ function MarketRow({
                 Long up to x{maxLev.toFixed(1)}
               </span>
             )
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )}
+          }
           {/* leveraged points belong with the net yield */}
           <PointsBadge market={market} leverage={maxLev} />
         </div>
