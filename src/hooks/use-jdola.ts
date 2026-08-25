@@ -154,11 +154,12 @@ export function useJrDolaPosition(enabled = true) {
 export type JuniorWithdrawState = {
   pendingRaw: bigint;
   pending: number; // jrDOLA shares queued
+  hasPending: boolean; // shares are sitting in the escrow, whatever the window says
   exitWindowStart: number; // ms
   exitWindowEnd: number; // ms
   hasComingExit: boolean; // a withdrawal exists and the exit window hasn't ended
   isWithinExitWindow: boolean; // ready to complete now
-  hasExpiredWithdrawal: boolean; // exit window ended without completing
+  hasExpiredWithdrawal: boolean; // exit window ended without completing — needs renewing
   canCancel: boolean; // exit window has started
   refetch: () => void;
 };
@@ -180,15 +181,22 @@ export function useJuniorWithdrawState(enabled = true): JuniorWithdrawState {
   const exitWindowEnd = win ? Number(win.end) * 1000 : 0;
   const now = Date.now();
 
+  // The escrow keeps the last window around after a withdrawal is completed or
+  // cancelled, so every flag below is gated on shares actually being queued —
+  // otherwise a finished withdrawal reads as a permanently expired one.
+  const hasPending = pendingRaw > 0n;
+
   return {
     pendingRaw,
     pending: Number(formatUnits(pendingRaw, 18)),
+    hasPending,
     exitWindowStart,
     exitWindowEnd,
-    hasComingExit: exitWindowEnd ? now < exitWindowEnd : false,
-    isWithinExitWindow: exitWindowStart ? now >= exitWindowStart && now <= exitWindowEnd : false,
-    hasExpiredWithdrawal: exitWindowEnd ? now > exitWindowEnd : false,
-    canCancel: exitWindowStart ? now >= exitWindowStart : false,
+    hasComingExit: hasPending && !!exitWindowEnd && now < exitWindowEnd,
+    isWithinExitWindow:
+      hasPending && !!exitWindowStart && now >= exitWindowStart && now <= exitWindowEnd,
+    hasExpiredWithdrawal: hasPending && !!exitWindowEnd && now > exitWindowEnd,
+    canCancel: hasPending && !!exitWindowStart && now >= exitWindowStart,
     refetch,
   };
 }

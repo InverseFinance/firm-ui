@@ -21,6 +21,7 @@ import {
   txQueueWithdrawal,
   txCompleteWithdraw,
   txCancelWithdrawal,
+  txRenewWithdrawal,
   estimateWithdrawDelay,
   MAX_WITHDRAW_DELAY,
 } from "@/lib/firm-jrdola";
@@ -531,11 +532,24 @@ function UnstakeTab({
   // estimated dynamic withdrawal delay for this amount
   const { data: delaySecs, isFetching: delayLoading } = useQuery({
     queryKey: ["firm", "jdola-delay", supplyRaw.toString(), jrSharesRaw.toString(), address],
-    enabled: active && !!address && jrSharesRaw > 0n,
+    // a supply of 0 (still loading) reads as "withdrawing everything" and the
+    // model returns its maximum delay — wait for the real number
+    enabled: active && !!address && jrSharesRaw > 0n && supplyRaw > 0n,
     queryFn: () => estimateWithdrawDelay(supplyRaw, jrSharesRaw, address),
     staleTime: 30_000,
   });
   const delay = delaySecs ?? 0;
+
+  // Renewing re-runs the delay on the amount *already* queued at the current
+  // supply. It has to be that amount, not zero: the escrow checks the recomputed
+  // delay against the cap we send, and a cap even one second short reverts.
+  const { data: renewDelaySecs, isFetching: renewDelayLoading } = useQuery({
+    queryKey: ["firm", "jdola-renew-delay", supplyRaw.toString(), wd.pendingRaw.toString(), address],
+    enabled: active && !!address && wd.hasExpiredWithdrawal && supplyRaw > 0n,
+    queryFn: () => estimateWithdrawDelay(supplyRaw, wd.pendingRaw, address),
+    staleTime: 30_000,
+  });
+  const renewDelay = renewDelaySecs ?? 0;
 
   const { run, isPending } = useFirmAction(() => {
     setAmount("");
@@ -582,6 +596,19 @@ function UnstakeTab({
           { time: wd.exitWindowEnd, label: "Exit window ends" },
           { time: nowMs, label: "Now", isNow: true },
         ]
+      : null;
+
+  // what the schedule becomes if the expired withdrawal is renewed now
+  const renewMarkers: TimelineMarker[] | null =
+    wd.hasExpiredWithdrawal && renewDelay > 0 && exitWindow > 0
+      ? (() => {
+          const queueEnd = nowMs + renewDelay * 1000;
+          return [
+            { time: nowMs, label: "Now", isNow: true },
+            { time: queueEnd, label: "Queue ends · exit window opens" },
+            { time: queueEnd + exitWindow * 1000, label: "Exit window ends" },
+          ];
+        })()
       : null;
 
   return (
@@ -631,7 +658,7 @@ function UnstakeTab({
           </div>
         )}
 
-        {wd.hasComingExit && (
+        {wd.hasPending && (
           <p className="rounded-lg bg-primary/10 px-3 py-2 text-xs text-primary">
             You already have a pending withdrawal, queuing again merges both, using the longer queue duration.
           </p>
@@ -656,29 +683,67 @@ function UnstakeTab({
         </Button>
       </div>
 
-      {/* 2) Complete / cancel */}
-      {wd.hasComingExit && (
+      {/* 2) Complete / renew / cancel — an expired window still has shares in the
+          escrow, so this section stays up until they're withdrawn or cancelled. */}
+      {wd.hasPending && (
         <div className="space-y-2 border-t border-border/60 pt-3">
-          <div className="text-sm font-semibold">2. Complete your withdrawal</div>
+          <div className="text-sm font-semibold">
+            {wd.hasExpiredWithdrawal ? "2. Renew your expired withdrawal" : "2. Complete your withdrawal"}
+          </div>
           <div className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
             <Row
               label="Pending withdrawal"
               value={`${shortenNumber(pendingSDola, 2)} sDOLA (${shortenNumber(pendingDola, 2)} DOLA)`}
             />
-            {wd.isWithinExitWindow ? (
+            {wd.hasExpiredWithdrawal ? (
+              <>
+                <Row label="Exit window closed" value={fmtDateTime(wd.exitWindowEnd)} />
+                <Row
+                  label="New queue duration"
+                  value={renewDelayLoading ? "…" : renewDelay > 0 ? fmtDuration(renewDelay) : "—"}
+                />
+              </>
+            ) : wd.isWithinExitWindow ? (
               <Row label="Complete before" value={fmtDateTime(wd.exitWindowEnd)} />
             ) : (
               <Row label="Exit window starts" value={fmtDateTime(wd.exitWindowStart)} />
             )}
           </div>
 
-          {pendingMarkers && (
+          {(pendingMarkers ?? renewMarkers) && (
             <div className="rounded-xl border border-border/60 bg-background/40 p-3">
-              <WithdrawTimeline markers={pendingMarkers} now={nowMs} />
+              {renewMarkers && (
+                <div className="mb-1 text-xs font-medium text-muted-foreground">After renewing</div>
+              )}
+              <WithdrawTimeline markers={(pendingMarkers ?? renewMarkers)!} now={nowMs} />
             </div>
           )}
 
-          {wd.isWithinExitWindow ? (
+          {wd.hasExpiredWithdrawal ? (
+            <>
+              <p className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                The exit window closed before this was completed, so it can&apos;t be completed as it
+                stands. Renewing restarts the queue for the same amount, nothing extra is withdrawn,
+                and your jrDOLA keeps earning in the escrow until you complete it.
+              </p>
+              <Button
+                className="w-full"
+                disabled={isPending || renewDelayLoading}
+                onClick={() =>
+                  run("Renew jrDOLA withdrawal", () => txRenewWithdrawal(renewDelay || MAX_WITHDRAW_DELAY))
+                }
+              >
+                {isPending ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" /> Renewing…
+                  </>
+                ) : (
+                  "Renew expired withdrawal"
+                )}
+              </Button>
+            </>
+          ) : wd.isWithinExitWindow ? (
             <Button
               className="w-full"
               disabled={isPending}
@@ -695,13 +760,6 @@ function UnstakeTab({
           ) : (
             <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
               Your withdrawal is in its queue phase. You&apos;ll be able to complete it once the exit window opens.
-            </p>
-          )}
-
-          {wd.hasExpiredWithdrawal && (
-            <p className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">
-              <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-              The exit window expired — queue the withdrawal again to reset it.
             </p>
           )}
 

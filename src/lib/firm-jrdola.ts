@@ -157,6 +157,32 @@ export async function txQueueWithdrawal(amountJrDolaRaw: bigint, expectedDelaySe
   return hash;
 }
 
+/**
+ * Re-open the exit window on a withdrawal that expired before it was completed.
+ *
+ * Queuing zero adds no new shares — the escrow re-runs the delay on the amount
+ * already sitting in it and stamps a fresh window. That's the only way back to a
+ * usable window: `completeWithdraw` reverts once the old one has closed, so the
+ * alternative is cancelling and starting the whole queue again.
+ *
+ * `expectedDelaySecs` must be estimated for the *already queued* amount at the
+ * current supply — the escrow checks the recomputed delay against the cap, and
+ * a cap even one second short reverts.
+ */
+export async function txRenewWithdrawal(expectedDelaySecs: number): Promise<Hash> {
+  requireAccount();
+  const withSlippage = Math.ceil(3600 + expectedDelaySecs * WITHDRAW_SLIPPAGE_FACTOR);
+  const maxDelay = BigInt(Math.min(withSlippage, MAX_WITHDRAW_DELAY));
+  const hash = await writeContract(wagmiConfig, {
+    address: ESCROW,
+    abi: ESCROW_ABI,
+    functionName: "queueWithdrawal",
+    args: [0n, maxDelay],
+  });
+  await confirmTx(hash);
+  return hash;
+}
+
 export async function txCompleteWithdraw(): Promise<Hash> {
   requireAccount();
   const hash = await writeContract(wagmiConfig, {
