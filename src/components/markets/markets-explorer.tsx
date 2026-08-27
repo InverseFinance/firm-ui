@@ -18,6 +18,7 @@ import {
 import {
   calculateNetApy,
   theoreticalMaxLeverage,
+  estimatedLeverage,
   getRiskLevel,
   RISK_COLORS,
 } from "@/lib/firm-math";
@@ -29,7 +30,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
+import { formatDollar, formatLeverage, formatPercent, shortenNumber } from "@/lib/format";
 import { YieldBreakdownDialog, DbrRefPriceDialog, buildYieldRows, useDbrRefPrice } from "@/components/markets/yield-breakdown-dialog";
 
 type CategoryKey =
@@ -66,7 +67,7 @@ function HeaderCell({ children, className }: { children: React.ReactNode; classN
 }
 
 type MarketSortKey = "market" | "cf" | "tvl" | "debt" | "available" | "underlyingApy" | "yield" | "dolaLiquidity";
-type PositionSortKey = "market" | "deposits" | "debt" | "borrowLimit" | "cf" | "underlyingApy";
+type PositionSortKey = "market" | "deposits" | "debt" | "borrowLimit" | "leverage" | "underlyingApy";
 
 function SortHeader<K extends string>({
   label,
@@ -393,7 +394,9 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
         case "deposits": return p.depositsUsd;
         case "debt": return p.debt;
         case "borrowLimit": return p.debt > 0 ? 100 - p.perc : -1;
-        case "cf": return p.market.collateralFactor;
+        // underwater has no finite ratio, but it is the most levered a position
+        // gets — sorting it as such keeps the riskiest rows at the top
+        case "leverage": return estimatedLeverage(p.depositsUsd, p.debt) ?? Infinity;
         case "underlyingApy": return p.market.supplyApy + (p.market.extraApy || 0);
       }
     };
@@ -585,9 +588,11 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
             <SortHeader label="Deposits" sortKey="deposits" sort={posSort} onSort={onPosSort} />
             <SortHeader label="Debt" sortKey="debt" sort={posSort} onSort={onPosSort} />
             <SortHeader label="Borrow limit" sortKey="borrowLimit" sort={posSort} onSort={onPosSort} />
-            <SortHeader label="C.F" sortKey="cf" sort={posSort} onSort={onPosSort} />
+            <SortHeader label="Est. leverage" sortKey="leverage" sort={posSort} onSort={onPosSort} />
             <SortHeader label="Underlying APY" sortKey="underlyingApy" sort={posSort} onSort={onPosSort} />
-            <div />
+            {/* stands in for the row's chevron — must match its width or the fr
+                columns resolve differently here than in the rows */}
+            <div className="w-4" />
           </div>
 
           {/* ── position rows ── */}
@@ -629,9 +634,20 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
                   </span>
                 </div>
                 <div className="hidden md:block">
-                  <span className="tabular-nums font-medium">
-                    {formatPercent(p.market.collateralFactor * 100, 0)}
-                  </span>
+                  {(() => {
+                    const lev = estimatedLeverage(p.depositsUsd, p.debt);
+                    return (
+                      <span
+                        className={cn(
+                          "tabular-nums",
+                          // unlevered is the uninteresting case — keep it quiet
+                          lev != null && lev > 1.005 ? "font-medium" : "text-muted-foreground",
+                        )}
+                      >
+                        {formatLeverage(lev)}
+                      </span>
+                    );
+                  })()}
                 </div>
                 <div className="hidden flex-col items-start gap-0.5 text-left md:flex">
                   {(p.market.supplyApy + (p.market.extraApy || 0)) > 0 ? (
@@ -764,7 +780,9 @@ export function MarketsExplorer() {
           ))}
         </div>
 
-        <div className={cn("hidden gap-2 px-4 md:grid", marketGrid(isLeverageView))}>
+        {/* border-x matches the row cards' 1px side borders — without it the header's
+            content box is 2px wider and every column drifts */}
+        <div className={cn("hidden gap-2 border-x border-x-transparent px-4 md:grid", marketGrid(isLeverageView))}>
           <SortHeader label="Market" sortKey="market" sort={sort} onSort={onSort} className="pl-[48px]" />
           <SortHeader label="TVL" sortKey="tvl" sort={sort} onSort={onSort} />
           <SortHeader label="DOLA Borrowed" sortKey="debt" sort={sort} onSort={onSort} />
@@ -775,7 +793,8 @@ export function MarketsExplorer() {
           {isLeverageView && (
             <SortHeader label="Net-Yield / Max Long" sortKey="yield" sort={sort} onSort={onSort} />
           )}
-          <div />
+          {/* same as above: matches the row chevron so the columns line up */}
+          <div className="w-4" />
         </div>
 
         <div className="space-y-2">

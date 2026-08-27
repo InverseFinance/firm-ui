@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
+import { formatDollar, formatLeverage, formatPercent, shortenNumber } from "@/lib/format";
+import { estimatedLeverage } from "@/lib/firm-math";
 import { cn } from "@/lib/utils";
 import type { FirmMarket } from "@/types/firm";
 import type { PortfolioPosition } from "@/hooks/use-portfolio";
@@ -66,10 +67,7 @@ export function buildYieldRows(
       const equityUsd = p.depositsUsd - p.debt;
       const equityNetApy =
         dbrRefPrice && equityUsd > 0 ? ((monthlyNetUsdYield * 12) / equityUsd) * 100 : null;
-      // how much position each dollar of equity is carrying. Unlike the ALE's
-      // "multiply by", this is absolute: it doesn't depend on where the position
-      // started, so 2x always means half the deposits are borrowed.
-      const leverage = equityUsd > 0 ? p.depositsUsd / equityUsd : null;
+      const leverage = estimatedLeverage(p.depositsUsd, p.debt);
       return {
         ...p,
         totalApy,
@@ -265,19 +263,19 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
               />
               <ColHeader
                 label="APY"
-                hint="What the collateral itself earns — its supply APY plus any extra reward APY. Borrowing costs aren't deducted here."
+                hint="What the collateral itself earns, its supply APY plus any extra reward APY. Borrowing costs aren't deducted here."
               />
               <ColHeader
                 label="Monthly Yield"
-                hint="Deposits × APY ÷ 12 — what the collateral earns in a month, before borrowing costs."
+                hint="Deposits × APY ÷ 12, what the collateral earns in a month, before borrowing costs."
               />
               <ColHeader
                 label="Monthly Cost"
-                hint="The DBR this debt burns in a month (debt ÷ 12), priced at your DBR reference price rather than the market price."
+                hint="The DBR this debt burns in a month (debt ÷ 12), priced at your DBR reference price."
               />
               <ColHeader
                 label="Monthly Net-Yield"
-                hint="Monthly yield minus monthly cost — what the position actually nets per month."
+                hint="Monthly yield minus monthly cost, what the position actually nets per month."
               />
               {/* <th className="pb-2 font-medium">Net-APY</th> */}
               <ColHeader
@@ -286,7 +284,7 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
               />
               <ColHeader
                 label="Net Equity APY"
-                hint="Net yield annualised over your equity instead of your deposits — the return on the capital actually at risk, so leverage is reflected in it."
+                hint="Net yield annualised over your equity instead of your deposits, the return on the capital actually at risk, so leverage is reflected in it."
                 last
               />
             </tr>
@@ -353,7 +351,7 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
                         : "text-muted-foreground",
                     )}
                   >
-                    {r.leverage == null ? "—" : `${r.leverage.toFixed(2)}x`}
+                    {formatLeverage(r.leverage)}
                   </td>
                   <td
                     className={cn(

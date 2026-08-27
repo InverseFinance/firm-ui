@@ -81,6 +81,12 @@ export function shortAddress(address?: string | null, chars = 4, checkForName = 
   return `${address.slice(0, chars + 2)}…${address.slice(-chars)}`;
 }
 
+/** Leverage ratio → "2.35x". Null (non-positive equity) has no ratio to show. */
+export function formatLeverage(value: number | null | undefined): string {
+  if (value === null || value === undefined || !isFinite(value)) return "—";
+  return `${value.toFixed(2)}x`;
+}
+
 export function formatDate(timestamp: number | null | undefined): string {
   if (!timestamp) return "-";
   return new Date(timestamp).toLocaleDateString("en-US", {
