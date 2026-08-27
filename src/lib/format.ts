@@ -14,7 +14,8 @@ export function shortenNumber(
   const abs = Math.abs(value);
 
   let out: string;
-  if (abs < 1e-8 && abs > 0) out = abs.toExponential(precision);
+  // never use scientific formatting
+  if (abs < 0.01 && abs > 0) out = "<0.01";
   else if (abs >= 1e9) out = `${(abs / 1e9).toFixed(precision)}b`;
   else if (abs >= 1e6) out = `${(abs / 1e6).toFixed(precision)}m`;
   else if (abs >= 1e3) out = `${(abs / 1e3).toFixed(precision)}k`;

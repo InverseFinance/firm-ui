@@ -607,17 +607,17 @@ export function BorrowForm({
   // exact on-chain "Max" amounts (bigint) so the value round-trips through parseUnits
   // without overshooting the real balance (which would revert the tx)
   const colDecimals = depositIsDola ? 18 : market.decimals ?? 18;
+
   const colMaxRaw = isCollateralDeposit(mode)
     ? depositIsDola
       ? dolaRaw
       : nativeActive
-        ? undefined // native ETH keeps a gas buffer → number max
+        ? BigInt((Math.max(0, ethBalance - 0.01) * 1e18).toString()) // native ETH keeps a gas buffer → number max
         : position.collateralBalanceRaw
-    : leverageDownActive || position.debt <= 0
-      ? position.depositsRaw // full withdrawal
-      : undefined; // partial withdraw keeps the 0.999 safety margin
+    : position.depositsRaw
+
   const debtMaxRaw = isDebtBorrow(mode)
-    ? undefined // borrow max is a derived limit, not a balance
+    ? BigInt((maxBorrow * 1e18).toString()) // borrow max is a derived limit, not a balance
     : dolaRaw < position.debtRaw
       ? dolaRaw
       : position.debtRaw;
