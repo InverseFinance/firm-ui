@@ -612,12 +612,12 @@ export function BorrowForm({
     ? depositIsDola
       ? dolaRaw
       : nativeActive
-        ? BigInt((Math.max(0, ethBalance - 0.01) * 1e18).toString()) // native ETH keeps a gas buffer → number max
+        ? BigInt((Math.max(0, ethBalance - 0.01) * 1e18)) // native ETH keeps a gas buffer → number max
         : position.collateralBalanceRaw
     : position.depositsRaw
 
   const debtMaxRaw = isDebtBorrow(mode)
-    ? BigInt((maxBorrow * 1e18).toString()) // borrow max is a derived limit, not a balance
+    ? BigInt(maxBorrow * 1e18) // borrow max is a derived limit, not a balance
     : dolaRaw < position.debtRaw
       ? dolaRaw
       : position.debtRaw;
