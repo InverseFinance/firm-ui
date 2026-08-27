@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { TrendingUp, Pencil } from "lucide-react";
+import { TrendingUp, Pencil, Info } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +12,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AssetIcon } from "@/components/markets/asset-icon";
-import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { formatDollar, formatLeverage, formatPercent, shortenNumber } from "@/lib/format";
+import { estimatedLeverage } from "@/lib/firm-math";
 import { cn } from "@/lib/utils";
 import type { FirmMarket } from "@/types/firm";
 import type { PortfolioPosition } from "@/hooks/use-portfolio";
@@ -34,6 +36,9 @@ export type YieldRow = PortfolioPosition & {
   /** same net figure over equity (deposits − debt) rather than deposits, so a
    *  looped position shows the leveraged return on the capital actually at risk */
   equityNetApy: number | null;
+  /** deposits ÷ equity — 1x is unlevered, 4x means three quarters of the
+   *  position is borrowed. Null when equity is non-positive. */
+  leverage: number | null;
 };
 
 export function buildYieldRows(
@@ -62,6 +67,7 @@ export function buildYieldRows(
       const equityUsd = p.depositsUsd - p.debt;
       const equityNetApy =
         dbrRefPrice && equityUsd > 0 ? ((monthlyNetUsdYield * 12) / equityUsd) * 100 : null;
+      const leverage = estimatedLeverage(p.depositsUsd, p.debt);
       return {
         ...p,
         totalApy,
@@ -71,6 +77,7 @@ export function buildYieldRows(
         monthlyNetUsdYield,
         netApy,
         equityNetApy,
+        leverage,
       };
     });
 }
@@ -210,95 +217,162 @@ function NoRefPrice() {
   return <span className="whitespace-nowrap text-xs italic text-muted-foreground">ref price not set</span>;
 }
 
+/** Column header carrying its own definition — these numbers are all derived, so
+ *  each one is worth being able to check without leaving the table. */
+function ColHeader({ label, hint, last }: { label: string; hint: string; last?: boolean }) {
+  return (
+    <th className={cn("pb-2 font-medium", !last && "pr-4")}>
+      <span className="inline-flex items-center gap-1 whitespace-nowrap">
+        {label}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              // Radix already wires the hint up as this button's description, so the
+              // name only has to say which column it belongs to
+              aria-label={`About ${label}`}
+              className="text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+            >
+              <Info className="size-3" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="max-w-[17rem] normal-case tracking-normal">
+            <p className="text-xs leading-relaxed">{hint}</p>
+          </TooltipContent>
+        </Tooltip>
+      </span>
+    </th>
+  );
+}
+
 function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: number | null }) {
   const hasRefPrice = !!dbrRefPrice;
   return (
-    <div className="w-full overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
-            <th className="pb-2 pr-4 font-medium">Market</th>
-            <th className="pb-2 pr-4 font-medium">Deposits</th>
-            <th className="pb-2 pr-4 font-medium">APY</th>
-            <th className="pb-2 pr-4 font-medium">Monthly Yield</th>
-            <th className="pb-2 pr-4 font-medium">Monthly Cost</th>
-            <th className="pb-2 pr-4 font-medium">Monthly Net-Yield</th>
-            {/* <th className="pb-2 font-medium">Net-APY</th> */}
-            <th className="pb-2 font-medium">Equity Net-APY</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows
-            .filter((r) => r.monthlyUsdYield > 0 || r.debt > 1)
-            .map((r) => (
-              <tr key={r.market.address} className="border-b border-border/40">
-                <td className="py-2.5 pr-4">
-                  <div className="flex items-center gap-2">
-                    <AssetIcon market={r.market} size={22} />
-                    <span className="font-medium">{r.market.name}</span>
-                  </div>
-                </td>
-                <td className="py-2.5 pr-4 tabular-nums">
-                  {formatDollar(r.depositsUsd, 0)}
-                </td>
-                <td className="py-2.5 pr-4 tabular-nums">
-                  {r.totalApy > 0 ? (
-                    <span className="text-success">{formatPercent(r.totalApy)}</span>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td className="py-2.5 pr-4 tabular-nums">
-                  {r.monthlyUsdYield > 0 ? (
-                    <span className="text-success">{formatDollar(r.monthlyUsdYield, 0)}</span>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td className="py-2.5 pr-4 tabular-nums text-destructive">
-                  {!hasRefPrice ? (
-                    <NoRefPrice />
-                  ) : r.monthlyDbrBurnUsd > 0 ? (
-                    `-${formatDollar(r.monthlyDbrBurnUsd, 0)}`
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td
-                  className={cn(
-                    "py-2.5 pr-4 tabular-nums font-medium",
-                    hasRefPrice && (r.monthlyNetUsdYield >= 0 ? "text-success" : "text-destructive"),
-                  )}
-                >
-                  {hasRefPrice ? formatDollar(r.monthlyNetUsdYield, 0) : <NoRefPrice />}
-                </td>
-                {/* <td
-                  className={cn(
-                    "py-2.5 pr-4 tabular-nums font-medium",
-                    r.netApy != null && (r.netApy >= 0 ? "text-success" : "text-destructive"),
-                  )}
-                >
-                  {!hasRefPrice ? <NoRefPrice /> : r.netApy == null ? "—" : formatPercent(r.netApy)}
-                </td> */}
-                <td
-                  className={cn(
-                    "py-2.5 tabular-nums font-medium",
-                    r.equityNetApy != null && (r.equityNetApy >= 0 ? "text-success" : "text-destructive"),
-                  )}
-                >
-                  {!hasRefPrice ? (
-                    <NoRefPrice />
-                  ) : r.equityNetApy == null ? (
-                    "—"
-                  ) : (
-                    formatPercent(r.equityNetApy)
-                  )}
-                </td>
-              </tr>
-            ))}
-        </tbody>
-      </table>
-    </div>
+    <TooltipProvider delayDuration={200}>
+      <div className="w-full overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <ColHeader
+                label="Market"
+                hint="The FiRM market this position sits in. Only markets where you currently earn yield or carry debt are listed."
+              />
+              <ColHeader
+                label="Deposits"
+                hint="Current value of your collateral in this market, at the market's oracle price."
+              />
+              <ColHeader
+                label="APY"
+                hint="What the collateral itself earns, its supply APY plus any extra reward APY. Borrowing costs aren't deducted here."
+              />
+              <ColHeader
+                label="Monthly Yield"
+                hint="Deposits × APY ÷ 12, what the collateral earns in a month, before borrowing costs."
+              />
+              <ColHeader
+                label="Monthly Cost"
+                hint="The DBR this debt burns in a month (debt ÷ 12), priced at your DBR reference price."
+              />
+              <ColHeader
+                label="Monthly Net-Yield"
+                hint="Monthly yield minus monthly cost, what the position actually nets per month."
+              />
+              {/* <th className="pb-2 font-medium">Net-APY</th> */}
+              <ColHeader
+                label="Est. Leverage"
+                hint="Deposits ÷ equity, where equity is deposits minus debt. 1x is unlevered; 4x means three quarters of the position is borrowed. An estimate: it uses current oracle prices and counts DOLA at $1."
+              />
+              <ColHeader
+                label="Net Equity APY"
+                hint="Net yield annualised over your equity instead of your deposits, the return on the capital actually at risk, so leverage is reflected in it."
+                last
+              />
+            </tr>
+          </thead>
+          <tbody>
+            {rows
+              .filter((r) => r.monthlyUsdYield > 0 || r.debt > 1)
+              .map((r) => (
+                <tr key={r.market.address} className="border-b border-border/40">
+                  <td className="py-2.5 pr-4">
+                    <div className="flex items-center gap-2">
+                      <AssetIcon market={r.market} size={22} />
+                      <span className="font-medium">{r.market.name}</span>
+                    </div>
+                  </td>
+                  <td className="py-2.5 pr-4 tabular-nums">
+                    {formatDollar(r.depositsUsd, 0)}
+                  </td>
+                  <td className="py-2.5 pr-4 tabular-nums">
+                    {r.totalApy > 0 ? (
+                      <span className="text-success">{formatPercent(r.totalApy)}</span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="py-2.5 pr-4 tabular-nums">
+                    {r.monthlyUsdYield > 0 ? (
+                      <span className="text-success">{formatDollar(r.monthlyUsdYield, 0)}</span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="py-2.5 pr-4 tabular-nums text-destructive">
+                    {!hasRefPrice ? (
+                      <NoRefPrice />
+                    ) : r.monthlyDbrBurnUsd > 0 ? (
+                      `-${formatDollar(r.monthlyDbrBurnUsd, 0)}`
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td
+                    className={cn(
+                      "py-2.5 pr-4 tabular-nums font-medium",
+                      hasRefPrice && (r.monthlyNetUsdYield >= 0 ? "text-success" : "text-destructive"),
+                    )}
+                  >
+                    {hasRefPrice ? formatDollar(r.monthlyNetUsdYield, 0) : <NoRefPrice />}
+                  </td>
+                  {/* <td
+                    className={cn(
+                      "py-2.5 pr-4 tabular-nums font-medium",
+                      r.netApy != null && (r.netApy >= 0 ? "text-success" : "text-destructive"),
+                    )}
+                  >
+                    {!hasRefPrice ? <NoRefPrice /> : r.netApy == null ? "—" : formatPercent(r.netApy)}
+                  </td> */}
+                  <td
+                    className={cn(
+                      "py-2.5 pr-4 tabular-nums",
+                      // unlevered is the uninteresting case — keep it quiet
+                      r.leverage != null && r.leverage > 1.005
+                        ? "font-medium"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {formatLeverage(r.leverage)}
+                  </td>
+                  <td
+                    className={cn(
+                      "py-2.5 tabular-nums font-medium",
+                      r.equityNetApy != null && (r.equityNetApy >= 0 ? "text-success" : "text-destructive"),
+                    )}
+                  >
+                    {!hasRefPrice ? (
+                      <NoRefPrice />
+                    ) : r.equityNetApy == null ? (
+                      "—"
+                    ) : (
+                      formatPercent(r.equityNetApy)
+                    )}
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
+    </TooltipProvider>
   );
 }
 

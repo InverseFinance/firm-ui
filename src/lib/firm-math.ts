@@ -102,6 +102,24 @@ export function theoreticalMaxLeverage(collateralFactor: number): number {
 }
 
 /**
+ * How much position each dollar of equity is carrying: deposits ÷ equity, where
+ * equity is deposits minus debt. 1 is unlevered, 4 means three quarters of the
+ * position is borrowed.
+ *
+ * This is the absolute leverage ratio, not the ALE's "multiply by" — it doesn't
+ * depend on where the position started, and `theoreticalMaxLeverage` is the
+ * ceiling it can reach at a given collateral factor. An estimate because both
+ * inputs are USD values at current oracle prices, with DOLA counted at $1.
+ *
+ * Null when equity is non-positive: the position is underwater and a ratio
+ * against nothing (or against negative capital) wouldn't mean anything.
+ */
+export function estimatedLeverage(depositsUsd: number, debtUsd: number): number | null {
+  const equityUsd = depositsUsd - debtUsd;
+  return equityUsd > 0 ? depositsUsd / equityUsd : null;
+}
+
+/**
  * Net yield at max leverage (legacy calculateNetApy):
  * supply APY compounded by the multiplier, minus the fixed borrow rate
  * (DBR price in USD × 100) paid on the borrowed share.
