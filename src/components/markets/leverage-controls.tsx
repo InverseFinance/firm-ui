@@ -281,15 +281,22 @@ export function ImpactRow({
   label,
   value,
   loading,
+  /** Overrides the value's colour, e.g. to flag a rate that filled badly. */
+  valueClassName,
 }: {
   label: string;
   value: string;
   loading?: boolean;
+  valueClassName?: string;
 }) {
   return (
-    <div className="flex items-center justify-between text-xs text-muted-foreground">
+    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
       <span>{label}</span>
-      {loading ? <Skeleton className="h-3.5 w-16" /> : <span className="tabular-nums font-bold text-foreground">{value}</span>}
+      {loading ? (
+        <Skeleton className="h-3.5 w-16" />
+      ) : (
+        <span className={cn("tabular-nums font-bold text-foreground", valueClassName)}>{value}</span>
+      )}
     </div>
   );
 }

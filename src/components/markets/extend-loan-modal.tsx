@@ -14,10 +14,11 @@ import { Input } from "@/components/ui/input";
 import { ImpactRow } from "@/components/markets/leverage-controls";
 import { PositionSummary } from "@/components/markets/position-summary";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
+import { useDbrPrice } from "@/hooks/use-markets";
 import { useAccountDbr } from "@/hooks/use-account-position";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { txExtendLoan } from "@/lib/firm-tx";
-import { shortenNumber } from "@/lib/format";
+import { formatPercent, shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { FirmMarket, FirmPosition } from "@/types/firm";
 
@@ -60,6 +61,25 @@ export function ExtendLoanModal({
   const dbrNeeded = approx?.dbrNeededNum ?? 0;
   const dbrCost = approx?.dolaForDbrNum ?? 0; // DOLA added to debt
   const quoting = isLoading || !approx;
+
+  // The rate this purchase locks in, same identity as the Get DBR card: a DBR is
+  // the right to borrow 1 DOLA for a year, so the DOLA paid per DBR *is* the
+  // annual rate. It's the two rows below this one divided into each other.
+  // Extending a large loan buys a lot of DBR at once, which moves the Curve pool
+  // and fills at a worse rate — that shows up here.
+  const dbrPrice = useDbrPrice(open);
+  const spotRatePerc = (dbrPrice?.priceDola ?? 0) * 100;
+  const lockedRatePerc = dbrNeeded > 0 && dbrCost > 0 ? (dbrCost / dbrNeeded) * 100 : null;
+
+  // tint once the fill drifts meaningfully above the spot rate
+  const rateTone =
+    lockedRatePerc == null || spotRatePerc <= 0
+      ? undefined
+      : lockedRatePerc > spotRatePerc * 1.25
+        ? "text-destructive"
+        : lockedRatePerc > spotRatePerc * 1.05
+          ? "text-amber-500"
+          : undefined;
   const canSubmit = !isPending && !quoting && durationDays > 0 && !isError;
 
   return (
@@ -74,7 +94,7 @@ export function ExtendLoanModal({
           </DialogTitle>
           <DialogDescription>
             Buy DBR to cover your {shortenNumber(debt, 2)} DOLA debt for the chosen duration, the cost is
-            borrowed and added to your debt, all in one transaction.
+            borrowed and added to your debt, all in one transaction. While a convenient solution, please note this does not use an aggregator and you might find a better rate using one especially for large sizes.
           </DialogDescription>
         </DialogHeader>
 
@@ -110,6 +130,12 @@ export function ExtendLoanModal({
           </div>
 
           <div className="space-y-1 rounded-xl border border-border/70 bg-muted/30 p-4">
+            <ImpactRow
+              label="Fixed borrow rate locked in"
+              value={lockedRatePerc == null ? "—" : `~${formatPercent(lockedRatePerc)}`}
+              valueClassName={rateTone}
+              loading={quoting}
+            />
             <ImpactRow label="DBR to buy" value={`≈ ${shortenNumber(dbrNeeded, 2)} DBR`} loading={quoting} />
             <ImpactRow
               label="Cost (added to your debt)"
