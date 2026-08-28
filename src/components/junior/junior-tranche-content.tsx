@@ -18,9 +18,7 @@ const JUNIOR_FEATURES: Feature[] = [
   {
     icon: Coins,
     title: "Yield-bearing vault",
-    body: "jrDOLA is yield-bearing vault whose exchange rate rises as revenue accrues but conntrary to sDOLA it has a withdrawal queue.",
-  },
-  {
+    body: "jrDOLA is yield-bearing vault whose exchange rate rises as revenue accrues but conn
     icon: BadgeCheck,
     title: "Audited before launch",
     body: "The Junior Tranche contracts were audited and contest-reviewed by Sherlock in 2025, see the reports in the Security page.",
