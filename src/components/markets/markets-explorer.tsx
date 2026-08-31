@@ -24,6 +24,8 @@ import {
 } from "@/lib/firm-math";
 import type { FirmMarket } from "@/types/firm";
 import { AssetIcon } from "@/components/markets/asset-icon";
+import { InfoTip } from "@/components/markets/info-tip";
+import { PointsBadge } from "@/components/markets/points-badge";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -67,7 +69,31 @@ function HeaderCell({ children, className }: { children: React.ReactNode; classN
 }
 
 type MarketSortKey = "market" | "cf" | "tvl" | "debt" | "available" | "underlyingApy" | "yield" | "dolaLiquidity";
-type PositionSortKey = "market" | "deposits" | "debt" | "borrowLimit" | "leverage" | "underlyingApy";
+type PositionSortKey = "market" | "deposits" | "debt" | "borrowLimit" | "leverage" | "netEquityApy";
+
+/** SortHeader plus the ⓘ that explains the column. */
+function PositionHeader<K extends string>({
+  label,
+  hint,
+  sortKey,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  hint: string;
+  sortKey: K;
+  sort: { key: K; dir: "asc" | "desc" } | null;
+  onSort: (k: K) => void;
+  className?: string;
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <SortHeader label={label} sortKey={sortKey} sort={sort} onSort={onSort} className={className} />
+      <InfoTip label={label} hint={hint} />
+    </span>
+  );
+}
 
 function SortHeader<K extends string>({
   label,
@@ -103,25 +129,6 @@ function SortHeader<K extends string>({
         <ChevronsUpDown className="size-3 opacity-40" />
       )}
     </button>
-  );
-}
-
-/** Protocol points multiplier; ×leverage gives the max-leveraged points (legacy MarketPointsInfo). */
-function PointsBadge({ market, leverage }: { market: FirmMarket; leverage?: number }) {
-  if (!market.points || market.points <= 0) return null;
-  const lev = leverage && leverage > 1 ? leverage : 1;
-  const mult = Math.round(market.points * lev);
-  return (
-    <span
-      className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground"
-      title={`${market.points}x points base${lev > 1 ? `, ${mult}x at ${lev.toFixed(1)}x leverage` : ""}`}
-    >
-      {market.pointsImage && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={market.pointsImage} alt="" width={14} height={14} className="size-3.5 rounded-full" />
-      )}
-      {mult}x points{lev > 1 ? ` @ ${lev.toFixed(1)}x` : ""}
-    </span>
   );
 }
 
@@ -385,6 +392,16 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
   // hide dust positions: anything under $1 of deposit value
   const positionsUnsorted = allPositions.filter((p) => p.depositsUsd >= 1);
 
+  // computed before the sort because the net-equity-APY column sorts on it
+  const yieldRows = useMemo(
+    () => buildYieldRows(positionsUnsorted, dbrRefPrice),
+    [positionsUnsorted, dbrRefPrice],
+  );
+  const yieldByMarket = useMemo(
+    () => new Map(yieldRows.map((r) => [r.market.address.toLowerCase(), r])),
+    [yieldRows],
+  );
+
   const positions = useMemo(() => {
     if (!posSort) return positionsUnsorted;
     const dir = posSort.dir === "asc" ? 1 : -1;
@@ -397,7 +414,9 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
         // underwater has no finite ratio, but it is the most levered a position
         // gets — sorting it as such keeps the riskiest rows at the top
         case "leverage": return estimatedLeverage(p.depositsUsd, p.debt) ?? Infinity;
-        case "underlyingApy": return p.market.supplyApy + (p.market.extraApy || 0);
+        // no ref price means no net APY for anyone, so they all tie and keep order
+        case "netEquityApy":
+          return yieldByMarket.get(p.market.address.toLowerCase())?.equityNetApy ?? -Infinity;
       }
     };
     return [...positionsUnsorted].sort((a, b) => {
@@ -406,7 +425,7 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
       return String(av).localeCompare(String(bv)) * dir;
     });
-  }, [positionsUnsorted, posSort]);
+  }, [positionsUnsorted, posSort, yieldByMarket]);
 
   if (!isConnected) return null;
   if (isLoading) return <Skeleton className="h-24 w-full rounded-xl" />;
@@ -418,7 +437,6 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
   const runwayDanger = outOfDbr || (isFinite(accountDbr.daysLeft) && accountDbr.daysLeft < 30);
 
   // yield calculations
-  const yieldRows = buildYieldRows(positions, dbrRefPrice);
   const totalMonthlyYield = yieldRows.reduce((s, r) => s + r.monthlyUsdYield, 0);
   const totalMonthlyNetYield = yieldRows.reduce((s, r) => s + r.monthlyNetUsdYield, 0);
   const hasYield = totalMonthlyYield > 0;
@@ -583,17 +601,56 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
           </div>
 
           {/* ── column labels ── */}
-          <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 border-t border-primary/15 bg-primary/[0.02] px-4 pt-4 pb-0 md:grid">
-            <SortHeader label="Market" sortKey="market" sort={posSort} onSort={onPosSort} className="pl-[48px]" />
-            <SortHeader label="Deposits" sortKey="deposits" sort={posSort} onSort={onPosSort} />
-            <SortHeader label="Debt" sortKey="debt" sort={posSort} onSort={onPosSort} />
-            <SortHeader label="Borrow limit" sortKey="borrowLimit" sort={posSort} onSort={onPosSort} />
-            <SortHeader label="Est. leverage" sortKey="leverage" sort={posSort} onSort={onPosSort} />
-            <SortHeader label="Underlying APY" sortKey="underlyingApy" sort={posSort} onSort={onPosSort} />
-            {/* stands in for the row's chevron — must match its width or the fr
-                columns resolve differently here than in the rows */}
-            <div className="w-4" />
-          </div>
+          <TooltipProvider delayDuration={200}>
+            <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 border-t border-primary/15 bg-primary/[0.02] px-4 pt-4 pb-0 md:grid">
+              <PositionHeader
+                label="Market"
+                hint="The isolated market this collateral is deposited in. Each position stands alone, its debt and liquidation are independent of your others."
+                sortKey="market"
+                sort={posSort}
+                onSort={onPosSort}
+                className="pl-[48px]"
+              />
+              <PositionHeader
+                label="Deposits"
+                hint="Collateral you have deposited in this market: the token amount, and its value at the market's oracle price."
+                sortKey="deposits"
+                sort={posSort}
+                onSort={onPosSort}
+              />
+              <PositionHeader
+                label="Debt"
+                hint="DOLA borrowed against this collateral. It doesn't grow on its own, DBR is what you spend to carry it."
+                sortKey="debt"
+                sort={posSort}
+                onSort={onPosSort}
+              />
+              <PositionHeader
+                label="Borrow limit"
+                hint="How much of this market's borrowing capacity you're using, given its collateral factor. The closer to 100%, the closer to liquidation."
+                sortKey="borrowLimit"
+                sort={posSort}
+                onSort={onPosSort}
+              />
+              <PositionHeader
+                label="Est. leverage"
+                hint="Deposits ÷ equity, where equity is deposits minus debt. 1x is unlevered; 4x means three quarters of the position is borrowed. An estimate: it uses current oracle prices and counts DOLA at $1."
+                sortKey="leverage"
+                sort={posSort}
+                onSort={onPosSort}
+              />
+              <PositionHeader
+                label="Net equity APY"
+                hint="The collateral's yield minus your DBR borrowing cost, annualised over your equity rather than your deposits, so leverage is reflected in it. Needs a DBR reference price to compute."
+                sortKey="netEquityApy"
+                sort={posSort}
+                onSort={onPosSort}
+              />
+              {/* stands in for the row's chevron — must match its width or the fr
+                  columns resolve differently here than in the rows */}
+              <div className="w-4" />
+            </div>
+          </TooltipProvider>
 
           {/* ── position rows ── */}
           {positions.map((p, idx) => {
@@ -650,18 +707,34 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
                   })()}
                 </div>
                 <div className="hidden flex-col items-start gap-0.5 text-left md:flex">
-                  {(p.market.supplyApy + (p.market.extraApy || 0)) > 0 ? (
-                    <span className="inline-flex items-center whitespace-nowrap rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-success">
-                      {underlyingApyText(p.market)}
-                    </span>
-                  ) : (
-                    <span className="tabular-nums text-muted-foreground">{underlyingApyText(p.market)}</span>
-                  )}
-                  {p.market.points && p.market.points > 0 ? (
-                    <PointsBadge market={p.market} />
-                  ) : p.market.rewardTypeLabel ? (
-                    <span className="truncate text-xs text-muted-foreground">{p.market.rewardTypeLabel}</span>
-                  ) : null}
+                  {(() => {
+                    const row = yieldByMarket.get(p.market.address.toLowerCase());
+                    const netApy = row?.equityNetApy ?? null;
+                    return (
+                      <>
+                        {!dbrRefPrice ? (
+                          <span className="whitespace-nowrap text-xs italic text-muted-foreground">
+                            ref price not set
+                          </span>
+                        ) : netApy == null ? (
+                          <span className="tabular-nums text-muted-foreground">—</span>
+                        ) : (
+                          <span
+                            className={cn(
+                              "inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums",
+                              netApy >= 0
+                                ? "bg-success/10 text-success"
+                                : "bg-destructive/10 text-destructive",
+                            )}
+                          >
+                            {formatPercent(netApy)}
+                          </span>
+                        )}
+                        {/* points scale with the position, so show them at its leverage */}
+                        <PointsBadge market={p.market} leverage={row?.leverage ?? 1} leverageDecimals={2} />
+                      </>
+                    );
+                  })()}
                 </div>
                 <ChevronRight className="hidden size-4 text-muted-foreground md:block" />
               </Link>

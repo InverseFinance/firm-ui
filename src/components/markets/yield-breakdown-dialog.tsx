@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { TrendingUp, Pencil, Info } from "lucide-react";
+import { TrendingUp, Pencil } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +12,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AssetIcon } from "@/components/markets/asset-icon";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { PointsBadge } from "@/components/markets/points-badge";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { InfoTip } from "@/components/markets/info-tip";
 import { formatDollar, formatLeverage, formatPercent, shortenNumber } from "@/lib/format";
 import { estimatedLeverage } from "@/lib/firm-math";
 import { cn } from "@/lib/utils";
@@ -224,22 +226,7 @@ function ColHeader({ label, hint, last }: { label: string; hint: string; last?: 
     <th className={cn("pb-2 font-medium", !last && "pr-4")}>
       <span className="inline-flex items-center gap-1 whitespace-nowrap">
         {label}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              // Radix already wires the hint up as this button's description, so the
-              // name only has to say which column it belongs to
-              aria-label={`About ${label}`}
-              className="text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
-            >
-              <Info className="size-3" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="top" className="max-w-[17rem] normal-case tracking-normal">
-            <p className="text-xs leading-relaxed">{hint}</p>
-          </TooltipContent>
-        </Tooltip>
+        <InfoTip label={label} hint={hint} />
       </span>
     </th>
   );
@@ -353,19 +340,27 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
                   >
                     {formatLeverage(r.leverage)}
                   </td>
-                  <td
-                    className={cn(
-                      "py-2.5 tabular-nums font-medium",
-                      r.equityNetApy != null && (r.equityNetApy >= 0 ? "text-success" : "text-destructive"),
-                    )}
-                  >
-                    {!hasRefPrice ? (
-                      <NoRefPrice />
-                    ) : r.equityNetApy == null ? (
-                      "—"
-                    ) : (
-                      formatPercent(r.equityNetApy)
-                    )}
+                  <td className="py-2.5">
+                    <div className="flex flex-col items-start">
+                      <span
+                        className={cn(
+                          "tabular-nums font-medium",
+                          r.equityNetApy != null &&
+                            (r.equityNetApy >= 0 ? "text-success" : "text-destructive"),
+                        )}
+                      >
+                        {!hasRefPrice ? (
+                          <NoRefPrice />
+                        ) : r.equityNetApy == null ? (
+                          "—"
+                        ) : (
+                          formatPercent(r.equityNetApy)
+                        )}
+                      </span>
+                      {/* points accrue on the whole position, so leverage multiplies
+                          them the same way it multiplies the yield above */}
+                      <PointsBadge market={r.market} leverage={r.leverage ?? 1} leverageDecimals={2} />
+                    </div>
                   </td>
                 </tr>
               ))}
