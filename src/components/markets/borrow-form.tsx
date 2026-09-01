@@ -31,7 +31,7 @@ import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
 import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
 import { useMultisig } from "@/hooks/use-multisig";
-import { calcMaxBorrow, calcNewHealth, calculateNetApy } from "@/lib/firm-math";
+import { calcMaxBorrow, calcNewHealth, calculateNetApy, estimatedLeverage } from "@/lib/firm-math";
 import { formatNumber, shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -102,19 +102,13 @@ function Msg({ tone, children }: { tone: "error" | "warn" | "info"; children: Re
 }
 
 /** Round down to the nearest `precision` (100 or 1000). */
-function roundDola(amount: number, canRoundUp = false): number {
-  const precision = amount <= 50_000 ? 50 : amount <= 500_000 ? 100 : 1000;
-  return Math[canRoundUp ? 'round' : 'floor'](amount / precision) * precision;
-}
-
 /** Input that lets the user type a DOLA borrow amount and reverse-calculates the leverage level. */
 function DolaBoostInput({
   levDola,
   leverageLevel,
-  baseColForLeverage,
-  marketPrice,
-  dolaPrice,
-  maxLev,
+  currentLevel,
+  equityDola,
+  maxLevel,
   dolaOverride,
   autoRound,
   onDolaOverride,
@@ -123,10 +117,11 @@ function DolaBoostInput({
 }: {
   levDola: number;
   leverageLevel: number;
-  baseColForLeverage: number;
-  marketPrice: number;
-  dolaPrice: number;
-  maxLev: number;
+  /** the position's level before any boost — the floor of the range */
+  currentLevel: number;
+  /** equity in DOLA terms; each unit of it buys one step of leveraged level */
+  equityDola: number;
+  maxLevel: number;
   dolaOverride: string | null;
   autoRound: boolean;
   onDolaOverride: (v: string | null) => void;
@@ -137,7 +132,9 @@ function DolaBoostInput({
 
   // When the user is typing, show their raw input. Otherwise show the override
   // if set, or the auto-derived value from the leverage level.
-  const autoValue = autoRound && levDola > 0 ? roundDola(levDola, leverageLevel < maxLev) : levDola;
+  // levDola already carries the rounding — it was applied before the collateral
+  // was priced, so the two always describe the same trade
+  const autoValue = levDola;
   const effectiveDola = dolaOverride !== null
     ? (parseFloat(dolaOverride) || 0)
     : autoValue;
@@ -147,14 +144,14 @@ function DolaBoostInput({
       ? dolaOverride
       : autoValue > 0 ? autoValue.toFixed(0) : "";
 
-  // Show the leverage corresponding to the effective DOLA amount
-  const baseWorth = baseColForLeverage * marketPrice * dolaPrice;
-  const displayLev = baseWorth > 0 ? effectiveDola / baseWorth + 1 : leverageLevel;
+  // Borrowing keeps equity flat, so every `equityDola` borrowed moves the level
+  // up by exactly one: level = current + borrowed ÷ equity.
+  const displayLev = equityDola > 0 ? currentLevel + effectiveDola / equityDola : leverageLevel;
 
   const applyDola = (raw: string) => {
     const dolaNum = parseFloat(raw) || 0;
-    if (baseWorth > 0) {
-      const newLev = Math.min(maxLev, Math.max(MIN_LEVERAGE, dolaNum / baseWorth + 1));
+    if (equityDola > 0) {
+      const newLev = Math.min(maxLevel, Math.max(currentLevel, currentLevel + dolaNum / equityDola));
       onLeverageChange(newLev);
     }
   };
@@ -451,7 +448,10 @@ export function BorrowForm({
     !!aleData?.hasAleFeat &&
     !market.isLeverageComingSoon &&
     !market.isLeverageSuspended;
-  const leverageUpAllowed = leverageAvailable && !market.borrowPaused && !market.isPhasingOut;
+  // leverage borrows DOLA from this market, so an exhausted one can't be levered
+  const noDolaToBorrow = (market.leftToBorrow ?? 0) < 1;
+  const leverageUpAllowed =
+    leverageAvailable && !market.borrowPaused && !market.isPhasingOut && !noDolaToBorrow;
   // native mode and leverage are mutually exclusive (like the legacy app)
   const nativeActive = isWethMarket && useNativeEth && !useLeverage;
   const leverageUpActive = useLeverage && leverageUpAllowed && mode === "d&b" && !nativeActive;
@@ -475,10 +475,42 @@ export function BorrowForm({
     [market, baseColForLeverage, position.debt, dolaPrice, aleSlippage],
   );
   const canLeverageUp = maxLev > MIN_LEVERAGE;
-  // the max moves with the inputs and the position: keep the chosen level within it
+
+  // The control works in the position's *leveraged level* (deposits ÷ equity),
+  // not a multiplier on current deposits. Borrowing DOLA and swapping it to
+  // collateral adds assets and debt in equal measure, so equity doesn't move and
+  // the level scales exactly with deposits. That makes the two scales trivially
+  // related: the ALE's multiplier is targetLevel ÷ currentLevel, and the highest
+  // reachable level is maxMultiplier × currentLevel.
+  const baseWorthUsd = baseColForLeverage * (market.price || 0);
+  const currentLevel = estimatedLeverage(baseWorthUsd, position.debt) ?? 1;
+  const maxLevel = maxLev * currentLevel;
+  // equity in DOLA terms — the denominator turning a borrow amount into a level
+  const equityDola = Math.max(0, baseWorthUsd - position.debt) / (dolaPrice || 1);
+  const levMultiplier = currentLevel > 0 ? leverageLevel / currentLevel : 1;
+  // Sitting at the current level (1x on a fresh position) is not a boost: nothing
+  // is borrowed and there is no trade to quote. The slider snaps to 0.01 steps, so
+  // its floor can round to a hair above the current level — half a step of
+  // tolerance keeps that from borrowing a few DOLA for nothing, while still
+  // letting the first real notch through.
+  const hasLeverageBoost = leverageLevel > currentLevel + 0.005;
+
+  // A hand-typed borrow amount is quoted as-is rather than derived from the
+  // level, so the quote and the position preview describe the trade that will
+  // actually be sent. Debounced: the aggregator shouldn't see every keystroke.
+  const dolaOverrideNum = dolaOverride !== null ? parseFloat(dolaOverride) || 0 : 0;
+  const [debouncedOverride, setDebouncedOverride] = useState(0);
   useEffect(() => {
-    setLeverageLevel((lv) => (lv > maxLev ? Math.max(1, maxLev) : lv));
-  }, [maxLev]);
+    const id = setTimeout(() => setDebouncedOverride(dolaOverrideNum), 400);
+    return () => clearTimeout(id);
+  }, [dolaOverrideNum]);
+  // still settling → keep the loaders up rather than showing a stale quote
+  const overrideSettling = dolaOverrideNum !== debouncedOverride;
+
+  // the range moves with the inputs and the position: keep the chosen level in it
+  useEffect(() => {
+    setLeverageLevel((lv) => Math.min(Math.max(lv, currentLevel), Math.max(currentLevel, maxLevel)));
+  }, [currentLevel, maxLevel]);
 
   useEffect(() => {
     handleLeverageToggle(false, false);
@@ -487,7 +519,7 @@ export function BorrowForm({
   const { impact: upImpact, isLoading: upLoading } = useLeverageUpImpact(
     market,
     aleData,
-    leverageLevel,
+    levMultiplier,
     position.deposits,
     // raw input: collateral units, or DOLA when depositIsDola — the impact fn
     // converts the DOLA deposit via the Curve pool calc, and the final LP-out
@@ -495,8 +527,11 @@ export function BorrowForm({
     colNum,
     aleSlippage,
     dolaPrice,
-    canLeverageUp && leverageUpActive,
+    canLeverageUp && leverageUpActive && hasLeverageBoost,
     depositIsDola,
+    debouncedOverride,
+    // round up mid-range, down at the top where rounding up would overshoot
+    autoRoundDola ? (leverageLevel < maxLevel ? "up" : "down") : null,
   );
 
   const { impact: downImpact, isLoading: downLoading } = useLeverageDownImpact(
@@ -509,9 +544,11 @@ export function BorrowForm({
   );
 
   // the slider commits on release, so a pending quote is the only stale case
-  const upPending = useLeverage && upLoading && canLeverageUp;
+  // No boost means no query runs — and a disabled query keeps reporting its
+  // previous data as placeholder, which would otherwise leave the loaders up.
+  const upPending = useLeverage && canLeverageUp && hasLeverageBoost && (upLoading || overrideSettling);
 
-  const isValidLeverageUp = canLeverageUp && leverageUpActive;
+  const isValidLeverageUp = canLeverageUp && leverageUpActive && hasLeverageBoost;
   const levDola = isValidLeverageUp ? (upImpact?.dolaAmount ?? 0) : 0;
   // The effective DOLA amount for the transaction:
   // - manual input → exact typed value
@@ -520,13 +557,19 @@ export function BorrowForm({
   const effectiveLevDola = isValidLeverageUp
     ? dolaOverride !== null
       ? (parseFloat(dolaOverride) || 0)
-      : autoRoundDola && levDola > 0
-        ? roundDola(levDola, leverageLevel < maxLev)
-        : levDola
+      : levDola
     : 0;
   // in the DOLA-deposit case the impact's collateral estimate already covers the
   // total conversion (borrowed DOLA + deposited DOLA), via the Curve pool calc
-  const expectedCollateralAdded = isValidLeverageUp ? (upImpact?.collateralAmount ?? 0) : 0;
+
+  // Auto-rounding can take a small boost down to zero DOLA. Nothing borrowed means
+  // nothing swapped, so no collateral arrives either — without this the preview
+  // shows collateral appearing from nowhere and the leverage going *down*.
+  // (A DOLA initial deposit is still converted, boost or not.)
+  const expectedCollateralAdded =
+    isValidLeverageUp && (effectiveLevDola > 0 || depositIsDola)
+      ? (upImpact?.collateralAmount ?? 0)
+      : 0;
   const quote = isValidLeverageUp ? (effectiveLevDola + (depositIsDola ? colNum : 0)) / expectedCollateralAdded : 0;
   const levColAdded = expectedCollateralAdded;
   const minCollateralOut = expectedCollateralAdded * slipFactor;
@@ -675,7 +718,7 @@ export function BorrowForm({
   const needsDbrWarning = borrowingNow && !autoBuyDbr && accountDbr.balance <= 0;
   const waitingForEstimate = borrowingNow && autoBuyDbr && (isEstimating || !approx);
   const waitingForLeverage =
-    (leverageUpActive && (upPending || !upImpact)) ||
+    (leverageUpActive && hasLeverageBoost && (upPending || !upImpact)) ||
     (leverageDownActive && colNum > 0 && (downLoading || !downImpact));
 
   const hasInput = leverageUpActive
@@ -834,7 +877,7 @@ export function BorrowForm({
                     <p className="flex items-center justify-between">
                       <span>
                         <span className="font-bold text-primary">≈ {leverageLevel.toFixed(2)}x</span>
-                        {" · Est. net APY "}
+                        {" · Est. net equity APY "}
                         <span className={cn("font-bold", leverageNetApy >= 0 ? "text-success" : "text-destructive")}>
                           {leverageNetApy >= 0 ? "+" : ""}{leverageNetApy.toFixed(2)}%
                         </span>
@@ -856,7 +899,9 @@ export function BorrowForm({
             )}
 
             {disabled && (
-              <p className="mt-1.5 text-xs text-muted-foreground">Borrowing disabled</p>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {noDolaToBorrow ? "No DOLA left to borrow in this market" : "Borrowing disabled"}
+              </p>
             )}
           </div>
         );
@@ -1034,7 +1079,7 @@ export function BorrowForm({
       )}
 
       <Dialog open={levModalOpen} onOpenChange={(open) => {
-        if (!open && leverageLevel <= 1) {
+        if (!open && !hasLeverageBoost) {
           handleLeverageToggle(false, true);
         }
         setLevModalOpen(open);
@@ -1042,10 +1087,10 @@ export function BorrowForm({
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <TrendingUp className="size-5 text-primary" /> Leverage settings
+              <TrendingUp className="size-5 text-primary" /> Leverage Up settings
             </DialogTitle>
             <DialogDescription>
-              Adjust the leverage multiplier and slippage tolerance.
+              Raise the leveraged level of your position and set the slippage tolerance.
             </DialogDescription>
           </DialogHeader>
 
@@ -1093,14 +1138,18 @@ export function BorrowForm({
 
             {canLeverageUp ? (
               <>
-                <LeverageSlider level={leverageLevel} min={1} max={maxLev} onChange={setLeverageFromSlider} />
+                <LeverageSlider
+                  level={leverageLevel}
+                  min={currentLevel}
+                  max={maxLevel}
+                  onChange={setLeverageFromSlider}
+                />
                 <DolaBoostInput
                   levDola={levDola}
                   leverageLevel={leverageLevel}
-                  baseColForLeverage={baseColForLeverage}
-                  marketPrice={market.price || 1}
-                  dolaPrice={dolaPrice}
-                  maxLev={maxLev}
+                  currentLevel={currentLevel}
+                  equityDola={equityDola}
+                  maxLevel={maxLevel}
                   dolaOverride={dolaOverride}
                   autoRound={autoRoundDola}
                   onDolaOverride={setDolaOverride}
@@ -1110,9 +1159,11 @@ export function BorrowForm({
               </>
             ) : (
               <Msg tone="warn">
-                {position.debt > 0
-                  ? "Your current debt leaves no room to leverage. Repay some debt or deposit more collateral first."
-                  : "Enter an initial deposit to leverage."}
+                {noDolaToBorrow
+                  ? "This market has no DOLA left to borrow, so leverage isn't available right now."
+                  : position.debt > 0
+                    ? "Your current debt leaves no room to leverage. Repay some debt or deposit more collateral first."
+                    : "Enter an initial deposit to leverage."}
               </Msg>
             )}
             <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
@@ -1130,7 +1181,7 @@ export function BorrowForm({
               />
               <ImpactRow
                 label={`${market.underlying.symbol} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}:`}
-                value={`≈ ${formatNumber(expectedCollateralAdded, 4)} (min ${formatNumber(minCollateralOut, 4)})`}
+                value={`≈ ${formatNumber(expectedCollateralAdded, market.price > 10_000 ? 4 : market.price > 2 ? 2 : 0)} (min ${formatNumber(minCollateralOut, market.price > 10_000 ? 4 : market.price > 2 ? 2 : 0)})`}
                 loading={upPending}
               />
               {
@@ -1142,7 +1193,7 @@ export function BorrowForm({
               }
               {
                 leverageNetApy > 0 && <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
-                  <span className="font-medium">Net APY at {leverageLevel.toFixed(2)}x</span>
+                  <span className="font-medium">Net equity APY at {leverageLevel.toFixed(2)}x</span>
                   <span
                     className={cn(
                       "font-semibold tabular-nums",
@@ -1181,7 +1232,7 @@ export function BorrowForm({
               Cancel leverage
             </Button>
             <Button size="sm" onClick={() => {
-              if (leverageLevel <= 1) {
+              if (!hasLeverageBoost) {
                 handleLeverageToggle(false, true);
               }
               setLevModalOpen(false);

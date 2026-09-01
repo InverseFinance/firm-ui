@@ -2,8 +2,8 @@
 
 import { ArrowRight } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
-import { calcNewHealth, getRiskLevel, RISK_COLORS, type HealthResult } from "@/lib/firm-math";
-import { formatDollar, shortenNumber, formatPercent, formatRelativeDays, formatNumber } from "@/lib/format";
+import { calcNewHealth, estimatedLeverage, getRiskLevel, RISK_COLORS, type HealthResult } from "@/lib/firm-math";
+import { formatDollar, formatLeverage, shortenNumber, formatPercent, formatRelativeDays, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "../ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -115,6 +115,12 @@ export function PositionSummary({
   const next: HealthResult = calcNewHealth(market, position.deposits, position.debt, depositsDelta, debtDelta);
   const changed = depositsDelta !== 0 || debtDelta !== 0;
 
+  // Leveraged level: deposits ÷ equity, valued at the oracle price with DOLA at
+  // $1 — the same basis as the Est. leverage columns, so a preview here and the
+  // number in the positions table describe the same thing.
+  const currentLevel = estimatedLeverage(current.newDeposits * (market.price || 0), current.newDebt);
+  const nextLevel = estimatedLeverage(next.newDeposits * (market.price || 0), next.newDebt);
+
   // DBR runway preview: total debt (across markets) + balance shift by the action
   const newTotalDebt = accountDbr ? Math.max(0, accountDbr.debt + debtDelta) : 0;
   const showRunway = !!accountDbr && (accountDbr.debt > 0 || newTotalDebt > 0);
@@ -148,6 +154,14 @@ export function PositionSummary({
               ? `${formatNumber(current.newDebt, 18)} → ${formatNumber(next.newDebt, 18)} DOLA`
               : `${formatNumber(current.newDebt, 18)} DOLA`
           }
+        />
+        <Stat
+          isLoading={isLoading}
+          label="Est. leverage"
+          current={formatLeverage(currentLevel)}
+          preview={formatLeverage(nextLevel)}
+          changed={changed && currentLevel !== nextLevel}
+          tooltip="Deposits ÷ equity, where equity is deposits minus debt. 1x is unlevered."
         />
         {/* <Stat
           label="Borrowing power"

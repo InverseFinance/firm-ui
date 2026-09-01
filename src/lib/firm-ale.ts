@@ -211,6 +211,16 @@ export type LeverageImpact = {
  * Leverage up: for a target leverage level, how much DOLA must be borrowed and
  * how much collateral that buys. Mirrors getLeverageImpact (FirmBoostInfos).
  */
+/**
+ * Borrow amounts are rounded to a tidy figure rather than a quote's raw output.
+ * `canRoundUp` is false at the top of the leverage range, where rounding up
+ * would push the position past the max level.
+ */
+export function roundDolaAmount(amount: number, canRoundUp = false): number {
+  const precision = amount <= 50_000 ? 50 : amount <= 500_000 ? 100 : 1000;
+  return Math[canRoundUp ? "round" : "floor"](amount / precision) * precision;
+}
+
 export async function getLeverageUpImpact(
   market: FirmMarket,
   aleData: AleData,
@@ -221,9 +231,24 @@ export async function getLeverageUpImpact(
   slippagePerc: string,
   dolaPrice = 1,
   initialDepositIsDola = false,
+  /**
+   * When the user types the borrow amount by hand, quote that exact amount
+   * instead of deriving one from the leverage level — otherwise the quote and
+   * the position preview describe a different trade than the one that gets sent.
+   */
+  exactDolaAmount = 0,
+  /**
+   * Round a level-derived borrow amount to a tidy figure *before* pricing the
+   * collateral, so the estimate and the min-out describe the amount that will
+   * actually be borrowed. "down" at the top of the range, where rounding up
+   * would overshoot the max level. A hand-typed amount is never rounded.
+   */
+  roundDirection: "up" | "down" | null = null,
 ): Promise<LeverageImpact> {
   const exRate = 1; // underlying exchange-rate handling (yearn vaults) — v1 uses direct collateral
-
+  const isManualAmount = exactDolaAmount > 0;
+  const settle = (amount: number) =>
+    !isManualAmount && roundDirection ? roundDolaAmount(amount, roundDirection === "up") : amount;
   if (market.isAleWithoutSwap) {
     // DOLA-LP markets: no aggregator — the ALE market-helper adds DOLA liquidity
     // to the Curve pool directly; everything is estimated via calc_token_amount
@@ -242,10 +267,10 @@ export async function getLeverageUpImpact(
         : initialDeposit;
       const base = deposits > 0 ? deposits + initialDepositInCollateral : initialDepositInCollateral;
       const baseWorth = base * market.price;
-      const dolaAmount = (baseWorth * leverageLevel - baseWorth) * dolaPrice;
+      const dolaAmount = settle(isManualAmount ? exactDolaAmount : (baseWorth * leverageLevel - baseWorth) * dolaPrice);
       // the pool calc runs on the TOTAL DOLA converted: new debt + DOLA deposit
       const totalDolaConverted = dolaAmount + (initialDepositIsDola ? initialDeposit : 0);
-      console.log('totalDolaConverted', totalDolaConverted)
+      console.log('yo', totalDolaConverted)
       const collateralAmount = await getCollateralLpOutputFromDolaDeposit(
         market,
         aleData,
@@ -259,7 +284,9 @@ export async function getLeverageUpImpact(
       const baseFallback =
         deposits + (initialDepositIsDola ? (initialDeposit * dolaPrice) / market.price : initialDeposit);
       const baseWorthFallback = baseFallback * market.price;
-      const dolaAmount = (baseWorthFallback * leverageLevel - baseWorthFallback) * dolaPrice;
+      const dolaAmount = settle(
+        isManualAmount ? exactDolaAmount : (baseWorthFallback * leverageLevel - baseWorthFallback) * dolaPrice,
+      );
       const totalDolaConverted = dolaAmount + (initialDepositIsDola ? initialDeposit : 0);
       return { dolaAmount, collateralAmount: (totalDolaConverted * dolaPrice) / market.price };
     }
@@ -267,18 +294,25 @@ export async function getLeverageUpImpact(
 
   const base = deposits > 0 ? deposits + initialDeposit : initialDeposit;
 
-  // 1) how much DOLA does selling the desired extra collateral yield → amount to borrow
-  const amountUp = base * leverageLevel - base;
   const sellToken = swapTokenFor(market, aleData);
-  const q1 = await getAleSellQuote(
-    DOLA,
-    sellToken,
-    parseUnits(String(amountUp * exRate), market.decimals).toString(),
-    slippagePerc,
-    true,
-  );
-  if (!q1?.buyAmount || q1.msg) return { dolaAmount: 0, collateralAmount: 0, errorMsg: q1?.msg || "Quote failed" };
-  const dolaAmount = Number(formatUnits(BigInt(q1.buyAmount), 18));
+
+  // 1) how much DOLA does selling the desired extra collateral yield → amount to
+  //    borrow. Skipped when the user typed the amount: that IS the answer.
+  let dolaAmount = exactDolaAmount;
+  if (!isManualAmount) {
+    const amountUp = base * leverageLevel - base;
+    const q1 = await getAleSellQuote(
+      DOLA,
+      sellToken,
+      parseUnits(String(amountUp * exRate), market.decimals).toString(),
+      slippagePerc,
+      true,
+    );
+    if (!q1?.buyAmount || q1.msg) return { dolaAmount: 0, collateralAmount: 0, errorMsg: q1?.msg || "Quote failed" };
+    dolaAmount = settle(Number(formatUnits(BigInt(q1.buyAmount), 18)));
+  }
+  // rounding can zero out a very small boost — nothing to swap, so don't ask
+  if (dolaAmount <= 0) return { dolaAmount: 0, collateralAmount: 0 };
 
   // 2) selling that DOLA buys how much collateral (the real expected out)
   const q2 = await getAleSellQuote(sellToken, DOLA, parseUnits(String(dolaAmount), 18).toString(), slippagePerc, true);
