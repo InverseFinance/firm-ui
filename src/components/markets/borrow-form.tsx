@@ -1134,9 +1134,9 @@ export function BorrowForm({
                 <div className="space-y-1">
                   <TooltipProvider delayDuration={200}>
                     <span className="flex items-center gap-1 text-xs font-bold text-foreground">
-                      Leverage on equity:
+                      Leverage level on equity:
                       <InfoTip
-                        label="Leverage on equity"
+                        label="Leverage level on equity"
                         hint="The leverage level you are aiming for on your Equity (TVL - debt), the level on the slider is a pre-estimation, the summary at the bottom shows where it actually ends up after quoting for the specific amounts."
                       />
                     </span>
