@@ -30,7 +30,7 @@ function Stat({
   preview?: string;
   changed?: boolean;
   isLoading?: boolean;
-  tooltip?: string;
+  tooltip?: React.ReactNode;
 }) {
   const value = (
     <span className="flex items-center gap-1.5 tabular-nums font-medium">
@@ -57,7 +57,7 @@ function Stat({
             <TooltipTrigger asChild>
               <span>{value}</span>
             </TooltipTrigger>
-            <TooltipContent><p>{tooltip}</p></TooltipContent>
+            <TooltipContent><div className="space-y-1">{tooltip}</div></TooltipContent>
           </Tooltip>
         </TooltipProvider>
       ) : (
@@ -115,11 +115,25 @@ export function PositionSummary({
   const next: HealthResult = calcNewHealth(market, position.deposits, position.debt, depositsDelta, debtDelta);
   const changed = depositsDelta !== 0 || debtDelta !== 0;
 
-  // Leveraged level: deposits ÷ equity, valued at the oracle price with DOLA at
-  // $1 — the same basis as the Est. leverage columns, so a preview here and the
-  // number in the positions table describe the same thing.
-  const currentLevel = estimatedLeverage(current.newDeposits * (market.price || 0), current.newDebt);
-  const nextLevel = estimatedLeverage(next.newDeposits * (market.price || 0), next.newDebt);
+  // Everything below is valued on one basis: collateral at the oracle price, DOLA
+  // at $1 — the same basis as the Est. leverage columns. Keeping it consistent is
+  // what lets the tooltips add up: deposits − debt = equity.
+  const currentDepositsUsd = current.newDeposits * (market.price || 0);
+  const nextDepositsUsd = next.newDeposits * (market.price || 0);
+  const currentEquityUsd = currentDepositsUsd - current.newDebt;
+  const nextEquityUsd = nextDepositsUsd - next.newDebt;
+  const currentLevel = estimatedLeverage(currentDepositsUsd, current.newDebt);
+  const nextLevel = estimatedLeverage(nextDepositsUsd, next.newDebt);
+
+  // the breakdown explains the position as it will stand after the action
+  const shownDepositsUsd = changed ? nextDepositsUsd : currentDepositsUsd;
+  const shownDebt = changed ? next.newDebt : current.newDebt;
+  const shownEquityUsd = changed ? nextEquityUsd : currentEquityUsd;
+  const shownLevel = changed ? nextLevel : currentLevel;
+
+  /** "before → after" when the action moves it, otherwise just the value. */
+  const beforeAfter = (before: string, after: string, moved: boolean) =>
+    moved ? `${before} → ${after}` : before;
 
   // DBR runway preview: total debt (across markets) + balance shift by the action
   const newTotalDebt = accountDbr ? Math.max(0, accountDbr.debt + debtDelta) : 0;
@@ -137,11 +151,11 @@ export function PositionSummary({
           current={`${shortenNumber(position.deposits, 4)} ${market.name}`}
           preview={`${shortenNumber(next.newDeposits, 4)} ${market.name}`}
           changed={changed && depositsDelta !== 0}
-          tooltip={
-            changed && depositsDelta !== 0
-              ? `${formatNumber(position.deposits, 18)} → ${formatNumber(next.newDeposits, 18)} ${market.name}`
-              : `${formatNumber(position.deposits, 18)} ${market.name}`
-          }
+          tooltip={beforeAfter(
+            `${formatNumber(position.deposits, 18)} ${market.name} (${formatDollar(currentDepositsUsd, 2)})`,
+            `${formatNumber(next.newDeposits, 18)} ${market.name} (${formatDollar(nextDepositsUsd, 2)})`,
+            changed && depositsDelta !== 0,
+          )}
         />
         <Stat
           isLoading={isLoading}
@@ -149,19 +163,38 @@ export function PositionSummary({
           current={`${shortenNumber(current.newDebt, 2)} DOLA`}
           preview={`${shortenNumber(next.newDebt, 2)} DOLA`}
           changed={changed && debtDelta !== 0}
-          tooltip={
-            changed && debtDelta !== 0
-              ? `${formatNumber(current.newDebt, 18)} → ${formatNumber(next.newDebt, 18)} DOLA`
-              : `${formatNumber(current.newDebt, 18)} DOLA`
-          }
+          tooltip={beforeAfter(
+            `${formatNumber(current.newDebt, 18)} DOLA (${formatDollar(current.newDebt, 2)})`,
+            `${formatNumber(next.newDebt, 18)} DOLA (${formatDollar(next.newDebt, 2)})`,
+            changed && debtDelta !== 0,
+          )}
         />
         <Stat
           isLoading={isLoading}
-          label="Est. leverage"
-          current={formatLeverage(currentLevel)}
-          preview={formatLeverage(nextLevel)}
-          changed={changed && currentLevel !== nextLevel}
-          tooltip="Deposits ÷ equity, where equity is deposits minus debt. 1x is unlevered."
+          label="Equity / Est. leverage"
+          current={`${shortenNumber(currentEquityUsd, 2, true)} / ${formatLeverage(currentLevel)}`}
+          preview={`${shortenNumber(nextEquityUsd, 2, true)} / ${formatLeverage(nextLevel)}`}
+          changed={changed && (currentEquityUsd !== nextEquityUsd || currentLevel !== nextLevel)}
+          // the breakdown describes the position being previewed — the row above
+          // already shows where it is coming from
+          tooltip={
+            <>
+              <span className="block font-bold">
+                Equity = deposits − debt:
+              </span>
+              <span className="block">
+                {formatDollar(shownDepositsUsd, 2)} −{" "}
+                {formatDollar(shownDebt, 2)} = <b>{formatDollar(shownEquityUsd, 2)}</b>
+              </span>
+              <span className="block mt-3 font-bold">
+                Est. leverage = deposits ÷ equity:
+              </span>
+              <span className="block">
+                 {formatDollar(shownDepositsUsd, 2)} ÷{" "}
+                {formatDollar(shownEquityUsd, 2)} ≈ <b>{formatLeverage(shownLevel)}</b>
+              </span>
+            </>
+          }
         />
         {/* <Stat
           label="Borrowing power"

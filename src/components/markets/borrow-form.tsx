@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { AmountInput } from "@/components/markets/amount-input";
 import { AssetIcon } from "@/components/markets/asset-icon";
+import { InfoTip } from "@/components/markets/info-tip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ZapInModal } from "@/components/markets/zap-in-modal";
 import { PositionSummary } from "@/components/markets/position-summary";
 import {
@@ -128,21 +130,17 @@ function DolaBoostInput({
   onAutoRoundChange: (v: boolean) => void;
   onLeverageChange: (lev: number) => void;
 }) {
-  const [editing, setEditing] = useState(false);
-
-  // When the user is typing, show their raw input. Otherwise show the override
-  // if set, or the auto-derived value from the leverage level.
   // levDola already carries the rounding — it was applied before the collateral
   // was priced, so the two always describe the same trade
   const autoValue = levDola;
   const effectiveDola = dolaOverride !== null
     ? (parseFloat(dolaOverride) || 0)
     : autoValue;
-  const displayValue = editing
-    ? (dolaOverride ?? "")
-    : dolaOverride !== null
-      ? dolaOverride
-      : autoValue > 0 ? autoValue.toFixed(0) : "";
+  // Once typed in, the raw override wins (including an empty string, so clearing
+  // the field stays cleared). Until then the slider-derived amount shows — and it
+  // keeps showing on focus rather than blanking the field out from under a click.
+  const displayValue =
+    dolaOverride !== null ? dolaOverride : autoValue > 0 ? autoValue.toFixed(0) : "";
 
   // Borrowing keeps equity flat, so every `equityDola` borrowed moves the level
   // up by exactly one: level = current + borrowed ÷ equity.
@@ -166,21 +164,16 @@ function DolaBoostInput({
             inputMode="decimal"
             placeholder="0"
             value={displayValue}
-            onFocus={() => {
-              setEditing(true);
-            }}
             onChange={(e) => {
               const raw = e.target.value.replace(/[^0-9.]/g, "");
               onDolaOverride(raw);
               applyDola(raw);
             }}
-            onBlur={() => setEditing(false)}
             className="w-full rounded-lg border border-border bg-background px-3 py-2 pr-28 text-sm tabular-nums outline-none transition-colors focus:border-primary"
           />
           <span className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-xs text-muted-foreground pointer-events-none">
             <DolaIcon size={14} />
             DOLA
-            <span className="text-foreground font-medium">≈ {displayLev.toFixed(2)}x</span>
           </span>
         </div>
       </div>
@@ -1138,12 +1131,23 @@ export function BorrowForm({
 
             {canLeverageUp ? (
               <>
-                <LeverageSlider
-                  level={leverageLevel}
-                  min={currentLevel}
-                  max={maxLevel}
-                  onChange={setLeverageFromSlider}
-                />
+                <div className="space-y-1">
+                  <TooltipProvider delayDuration={200}>
+                    <span className="flex items-center gap-1 text-xs font-bold text-foreground">
+                      Leverage on equity:
+                      <InfoTip
+                        label="Leverage on equity"
+                        hint="The leverage level you are aiming for on your Equity (TVL - debt), the level on the slider is a pre-estimation, the summary at the bottom shows where it actually ends up after quoting for the specific amounts."
+                      />
+                    </span>
+                  </TooltipProvider>
+                  <LeverageSlider
+                    level={leverageLevel}
+                    min={currentLevel}
+                    max={maxLevel}
+                    onChange={setLeverageFromSlider}
+                  />
+                </div>
                 <DolaBoostInput
                   levDola={levDola}
                   leverageLevel={leverageLevel}
