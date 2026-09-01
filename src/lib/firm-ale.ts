@@ -270,7 +270,6 @@ export async function getLeverageUpImpact(
       const dolaAmount = settle(isManualAmount ? exactDolaAmount : (baseWorth * leverageLevel - baseWorth) * dolaPrice);
       // the pool calc runs on the TOTAL DOLA converted: new debt + DOLA deposit
       const totalDolaConverted = dolaAmount + (initialDepositIsDola ? initialDeposit : 0);
-      console.log('yo', totalDolaConverted)
       const collateralAmount = await getCollateralLpOutputFromDolaDeposit(
         market,
         aleData,
