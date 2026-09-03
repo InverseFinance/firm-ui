@@ -16,7 +16,7 @@ import { txStakeInv, txUnstakeInv } from "@/lib/firm-sinv";
 import { usePrices } from "@/hooks/use-rewards";
 import { ADDRESSES } from "@/config/addresses";
 import { cn } from "@/lib/utils";
-import { formatDollar, shortenNumber } from "@/lib/format";
+import { formatDollar, formatNumber } from "@/lib/format";
 import type { Address } from "viem";
 
 const INV = ADDRESSES.INV as Address;
@@ -77,12 +77,12 @@ export function SInvPanel() {
         <div className="space-y-1 rounded-lg bg-muted/40 px-3 py-2">
           <Row
             label="Your staked sINV"
-            value={`${shortenNumber(pos.shares, 4)} (${shortenNumber(pos.invValue, 4)} INV)`}
+            value={`${formatNumber(pos.shares, 2)} (${formatNumber(pos.invValue, 2)} INV)`}
           />
           <Row
             label="Current yield"
             value={
-              <span className="text-success">≈ {shortenNumber(monthlyInvYield, 4)} INV/month</span>
+              <span className="text-success">≈ {formatNumber(monthlyInvYield, 2)} INV/month</span>
             }
           />
         </div>
@@ -112,7 +112,7 @@ export function SInvPanel() {
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>{staking ? "You stake" : "You unstake"}</span>
           <button onClick={setMaxAmount} className="hover:text-foreground">
-            {staking ? "Balance" : "Staked"}: {shortenNumber(max, 4)} INV
+            {staking ? "Balance" : "Staked"}: {formatNumber(max, 2)} INV
           </button>
         </div>
         <div className="flex items-center gap-2">
@@ -144,8 +144,8 @@ export function SInvPanel() {
             label={staking ? "You receive (est.)" : "You receive"}
             value={
               staking
-                ? `≈ ${shortenNumber(sharesOut, 4)} sINV`
-                : `≈ ${shortenNumber(amountNum, 4)} INV`
+                ? `≈ ${formatNumber(sharesOut, 2)} sINV`
+                : `≈ ${formatNumber(amountNum, 2)} INV`
             }
           />
         </div>

@@ -19,7 +19,7 @@ import { GovCard } from "@/components/markets/gov-card";
 import { usePrices } from "@/hooks/use-rewards";
 import type { FirmMarket } from "@/types/firm";
 import { cn } from "@/lib/utils";
-import { formatDollar, shortenNumber } from "@/lib/format";
+import { formatDollar, shortenNumber, formatNumber } from "@/lib/format";
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -73,7 +73,7 @@ export function FirmInvPanel({ market, dbrApr }: { market?: FirmMarket; dbrApr: 
               label="Your staked INV on FiRM  "
               value={
                 <>
-                  {shortenNumber(position.deposits, 4)}
+                  {formatNumber(position.deposits, 2)}
                   {invPrice > 0 && (
                     <span className="ml-1.5 text-muted-foreground">
                       ({formatDollar(position.deposits * invPrice, 2)})
@@ -116,7 +116,7 @@ export function FirmInvPanel({ market, dbrApr }: { market?: FirmMarket; dbrApr: 
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>{depositing ? "You deposit" : "You withdraw"}</span>
           <button onClick={setMax} className="hover:text-foreground">
-            {depositing ? "Balance" : "Staked"}: {shortenNumber(max, 4)} INV
+            {depositing ? "Balance" : "Staked"}: {formatNumber(max, 2)} INV
           </button>
         </div>
         <div className="flex items-center gap-2">
