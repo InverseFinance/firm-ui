@@ -531,11 +531,20 @@ function UnstakeTab({
 
   // estimated dynamic withdrawal delay for this amount
   const { data: delaySecs, isFetching: delayLoading } = useQuery({
-    queryKey: ["firm", "jdola-delay", supplyRaw.toString(), jrSharesRaw.toString(), address],
+    queryKey: [
+      "firm",
+      "jdola-delay",
+      supplyRaw.toString(),
+      jrSharesRaw.toString(),
+      wd.escrowSharesRaw.toString(),
+      address,
+    ],
     // a supply of 0 (still loading) reads as "withdrawing everything" and the
     // model returns its maximum delay — wait for the real number
     enabled: active && !!address && jrSharesRaw > 0n && supplyRaw > 0n,
-    queryFn: () => estimateWithdrawDelay(supplyRaw, jrSharesRaw, address),
+    // the delay is priced on the whole exit queue, so it is what the escrow will
+    // hold once these shares join what is already queued
+    queryFn: () => estimateWithdrawDelay(supplyRaw, wd.escrowSharesRaw + jrSharesRaw, address),
     staleTime: 30_000,
   });
   const delay = delaySecs ?? 0;
@@ -544,9 +553,18 @@ function UnstakeTab({
   // supply. It has to be that amount, not zero: the escrow checks the recomputed
   // delay against the cap we send, and a cap even one second short reverts.
   const { data: renewDelaySecs, isFetching: renewDelayLoading } = useQuery({
-    queryKey: ["firm", "jdola-renew-delay", supplyRaw.toString(), wd.pendingRaw.toString(), address],
+    queryKey: [
+      "firm",
+      "jdola-renew-delay",
+      supplyRaw.toString(),
+      wd.escrowSharesRaw.toString(),
+      address,
+    ],
     enabled: active && !!address && wd.hasExpiredWithdrawal && supplyRaw > 0n,
-    queryFn: () => estimateWithdrawDelay(supplyRaw, wd.pendingRaw, address),
+    // renewing queues nothing new: these shares are already in the escrow, so the
+    // escrow's balance is the total on its own — adding pendingRaw would count
+    // this account twice
+    queryFn: () => estimateWithdrawDelay(supplyRaw, wd.escrowSharesRaw, address),
     staleTime: 30_000,
   });
   const renewDelay = renewDelaySecs ?? 0;

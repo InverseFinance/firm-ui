@@ -122,17 +122,25 @@ export async function txStakeJrDola(
   return hash;
 }
 
-/** Estimated withdrawal delay (seconds) for withdrawing `withdrawingJrDola` shares. */
+/**
+ * Estimated withdrawal delay in seconds.
+ *
+ * `totalWithdrawingRaw` is the total jrDOLA that will be sitting in the escrow
+ * once this withdrawal is queued — everyone's shares, not just this account's.
+ * The model prices the exit queue as a whole, so passing only the user's amount
+ * badly understates the delay whenever others are already queued, and the
+ * resulting cap makes `queueWithdrawal` revert.
+ */
 export async function estimateWithdrawDelay(
   totalSupplyRaw: bigint,
-  withdrawingRaw: bigint,
+  totalWithdrawingRaw: bigint,
   account: Address,
 ): Promise<number> {
   const { result } = await simulateContract(wagmiConfig, {
     address: WITHDRAW_MODEL,
     abi: WITHDRAW_MODEL_ABI,
     functionName: "getWithdrawDelay",
-    args: [totalSupplyRaw, withdrawingRaw, account],
+    args: [totalSupplyRaw, totalWithdrawingRaw, account],
     account,
   });
   return Number(result);
@@ -165,9 +173,10 @@ export async function txQueueWithdrawal(amountJrDolaRaw: bigint, expectedDelaySe
  * usable window: `completeWithdraw` reverts once the old one has closed, so the
  * alternative is cancelling and starting the whole queue again.
  *
- * `expectedDelaySecs` must be estimated for the *already queued* amount at the
- * current supply — the escrow checks the recomputed delay against the cap, and
- * a cap even one second short reverts.
+ * `expectedDelaySecs` must be estimated for the escrow's *total* queued shares —
+ * which already include this account's, since they were transferred in when the
+ * withdrawal was first queued. The escrow checks the recomputed delay against the
+ * cap, and a cap even one second short reverts.
  */
 export async function txRenewWithdrawal(expectedDelaySecs: number): Promise<Hash> {
   requireAccount();

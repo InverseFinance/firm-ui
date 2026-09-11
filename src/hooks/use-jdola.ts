@@ -154,6 +154,13 @@ export function useJrDolaPosition(enabled = true) {
 export type JuniorWithdrawState = {
   pendingRaw: bigint;
   pending: number; // jrDOLA shares queued
+  /**
+   * Every jrDOLA share sitting in the escrow, across all accounts — the escrow's
+   * balance is exactly the sum of everyone's queued amounts, this account's
+   * included. The withdraw-delay model prices the queue as a whole, so this is
+   * what it needs, not one account's slice of it.
+   */
+  escrowSharesRaw: bigint;
   hasPending: boolean; // shares are sitting in the escrow, whatever the window says
   exitWindowStart: number; // ms
   exitWindowEnd: number; // ms
@@ -172,11 +179,13 @@ export function useJuniorWithdrawState(enabled = true): JuniorWithdrawState {
     contracts: [
       { address: ESCROW, abi: ESCROW_ABI, functionName: "exitWindows", args: [address as Address] },
       { address: ESCROW, abi: ESCROW_ABI, functionName: "withdrawAmounts", args: [address as Address] },
+      { address: JDOLA, abi: JDOLA_ABI, functionName: "balanceOf", args: [ESCROW] },
     ],
   });
 
   const win = data?.[0]?.result as { start: bigint; end: bigint } | undefined;
   const pendingRaw = (data?.[1]?.result as bigint | undefined) ?? 0n;
+  const escrowSharesRaw = (data?.[2]?.result as bigint | undefined) ?? 0n;
   const exitWindowStart = win ? Number(win.start) * 1000 : 0;
   const exitWindowEnd = win ? Number(win.end) * 1000 : 0;
   const now = Date.now();
@@ -189,6 +198,7 @@ export function useJuniorWithdrawState(enabled = true): JuniorWithdrawState {
   return {
     pendingRaw,
     pending: Number(formatUnits(pendingRaw, 18)),
+    escrowSharesRaw,
     hasPending,
     exitWindowStart,
     exitWindowEnd,
