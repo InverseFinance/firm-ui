@@ -45,7 +45,7 @@ export function DelegateInput({
 
   // only pay for the delegate list once the user actually opens the suggestions
   const [hasOpened, setHasOpened] = useState(false);
-  const { delegates, isLoading, isError } = useTopDelegates(hasOpened);
+  const { delegates, recentProposals, isLoading, isError } = useTopDelegates(hasOpened);
 
   // A complete address typed by hand is an answer, not a search — don't keep
   // filtering against it once it resolves to nothing.
@@ -212,6 +212,14 @@ export function DelegateInput({
                         {shortAddress(d.address, 6, false)}
                       </span>
                     )}
+                    {/* voting power says who *can* vote; this says who actually does */}
+                    <span className="block text-[11px] text-muted-foreground">
+                      Voted{" "}
+                      <span className="font-semibold text-foreground tabular-nums">
+                        {Math.round(d.participation * 100)}%
+                      </span>{" "}
+                      of the time in the last {recentProposals} proposals.
+                    </span>
                   </span>
                   <span className="shrink-0 text-right leading-tight">
                     <span className="block tabular-nums">{smartShortNumber(d.votingPower, 2)} INV</span>
