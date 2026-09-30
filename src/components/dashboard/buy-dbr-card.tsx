@@ -190,7 +190,7 @@ export function BuyDbrCard() {
           <Zap className="size-4 text-primary" />
           <h2 className="text-lg font-semibold">Get DBR</h2>
         </div>
-        <span className="text-xs text-muted-foreground">via Enso routing</span>
+        <span className="text-xs text-muted-foreground">via Enso routing, includes a 0.1% routing fee</span>
       </div>
 
       {/* pay */}

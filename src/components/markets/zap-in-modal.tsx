@@ -209,7 +209,7 @@ export function ZapInModal({
             Zap into {collateralSymbol}
           </DialogTitle>
           <DialogDescription>
-            Convert any token into {collateralSymbol} via Enso routing. The collateral lands in your wallet — then
+            Convert any token into {collateralSymbol} via Enso routing which includes a 0.1% routing fee. The collateral lands in your wallet — then
             deposit it below.
           </DialogDescription>
         </DialogHeader>

@@ -18,6 +18,10 @@ import { ensureAllowance } from "@/lib/firm-tx";
 // Enso's sentinel for native ETH.
 export const ENSO_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Address;
 
+// between Enso and Inverse TWG
+export const FEE_SPLITTER = '0x93B3DCA766075b6d5AC786DB4213c9F7a59F184b' as Address;
+export const ZAP_FEE_BPS = 10;
+
 const CHAIN_ID = mainnet.id;
 export const DEFAULT_DBR_SLIPPAGE_BPS = 100; // 1%
 
@@ -142,6 +146,7 @@ export async function quoteEnsoSwap(
 ): Promise<EnsoQuote> {
   const amountInRaw = parseUnits(amount || "0", token.decimals);
   const { address } = getAccount(wagmiConfig);
+  const otherParams = ZAP_FEE_BPS > 0 ? { fee: [ZAP_FEE_BPS], feeReceiver: FEE_SPLITTER } : {};
   const route = await client().getRouteData({
     chainId: CHAIN_ID,
     fromAddress: (address as Address) ?? QUOTE_PLACEHOLDER,
@@ -152,6 +157,7 @@ export async function quoteEnsoSwap(
     tokenOut: [tokenOut],
     slippage: slippageBps,
     routingStrategy: "router",
+    ...otherParams,
   });
 
   const amountOutRaw = BigInt(route.amountOut);
@@ -194,7 +200,7 @@ export async function executeEnsoSwap(
     });
     await ensureAllowance(token.address, approval.spender as Address, amountInRaw);
   }
-
+  const otherParams = ZAP_FEE_BPS > 0 ? { fee: [ZAP_FEE_BPS], feeReceiver: FEE_SPLITTER } : {};
   const route = await client().getRouteData({
     chainId: CHAIN_ID,
     fromAddress: user,
@@ -205,6 +211,7 @@ export async function executeEnsoSwap(
     tokenOut: [tokenOut],
     slippage: slippageBps,
     routingStrategy: "router",
+    ...otherParams,
   });
 
   const hash = await sendTransaction(wagmiConfig, {
