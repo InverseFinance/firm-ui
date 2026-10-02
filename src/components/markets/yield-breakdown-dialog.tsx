@@ -16,7 +16,7 @@ import { PointsBadge } from "@/components/markets/points-badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InfoTip } from "@/components/markets/info-tip";
 import { formatDollar, formatLeverage, formatPercent, shortenNumber } from "@/lib/format";
-import { estimatedLeverage } from "@/lib/firm-math";
+import { activeMerklBorrowApr, estimatedLeverage } from "@/lib/firm-math";
 import { cn } from "@/lib/utils";
 import type { FirmMarket } from "@/types/firm";
 import type { PortfolioPosition } from "@/hooks/use-portfolio";
@@ -32,6 +32,9 @@ export type YieldRow = PortfolioPosition & {
   monthlyUsdYield: number;
   monthlyDbrBurn: number;
   monthlyDbrBurnUsd: number;
+  /** Merkl borrow incentive earned on this market's debt, as a monthly credit
+   *  against the DBR cost. Zero unless a campaign is live. */
+  monthlyMerklUsd: number;
   monthlyNetUsdYield: number;
   /** yield APY minus the annualised DBR cost; null when there's no ref price */
   netApy: number | null;
@@ -54,8 +57,13 @@ export function buildYieldRows(
       const monthlyUsdYield = getMonthlyUsdYield(p.depositsUsd, totalApy);
       const monthlyDbrBurn = p.debt / 12;
       const monthlyDbrBurnUsd = dbrRefPrice ? monthlyDbrBurn * dbrRefPrice : 0;
+      // a Merkl borrow incentive is paid on the debt, so it offsets the DBR cost
+      // rather than adding to the collateral's yield. Because it scales with
+      // debt it grows with leverage on its own, and both net figures below pick
+      // that up without any leverage term of their own.
+      const monthlyMerklUsd = (p.debt * activeMerklBorrowApr(p.market)) / 100 / 12;
       const monthlyNetUsdYield = dbrRefPrice
-        ? monthlyUsdYield - monthlyDbrBurnUsd
+        ? monthlyUsdYield - monthlyDbrBurnUsd + monthlyMerklUsd
         : 0;
       // net-APY is the net monthly figure annualised over the deposits; without
       // deposits there's nothing to express it against
@@ -76,6 +84,7 @@ export function buildYieldRows(
         monthlyUsdYield,
         monthlyDbrBurn,
         monthlyDbrBurnUsd,
+        monthlyMerklUsd,
         monthlyNetUsdYield,
         netApy,
         equityNetApy,
@@ -258,11 +267,11 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
               />
               <ColHeader
                 label="Monthly Cost"
-                hint="The DBR this debt burns in a month (debt ÷ 12), priced at your DBR reference price."
+                hint="The DBR this debt burns in a month (debt ÷ 12), priced at your DBR reference price. Any Merkl borrow rewards are shown underneath as a credit against it, since they're earned on the debt rather than the collateral."
               />
               <ColHeader
                 label="Monthly Net-Yield"
-                hint="Monthly yield minus monthly cost, what the position actually nets per month."
+                hint="Monthly yield minus monthly cost, plus any Merkl borrow rewards — what the position actually nets per month."
               />
               {/* <th className="pb-2 font-medium">Net-APY</th> */}
               <ColHeader
@@ -271,7 +280,7 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
               />
               <ColHeader
                 label="Net Equity APY"
-                hint="Net yield annualised over your equity instead of your deposits, the return on the capital actually at risk, so leverage is reflected in it."
+                hint="Net yield annualised over your equity instead of your deposits, the return on the capital actually at risk, so leverage is reflected in it. Includes any Merkl borrow rewards, which grow with leverage because they're paid on the debt."
                 last
               />
             </tr>
@@ -304,13 +313,24 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
                       "—"
                     )}
                   </td>
-                  <td className="py-2.5 pr-4 tabular-nums text-destructive">
+                  <td className="py-2.5 pr-4 tabular-nums">
                     {!hasRefPrice ? (
                       <NoRefPrice />
                     ) : r.monthlyDbrBurnUsd > 0 ? (
-                      `-${formatDollar(r.monthlyDbrBurnUsd, 0)}`
+                      <div className="flex flex-col items-start">
+                        <span className="text-destructive">
+                          -{formatDollar(r.monthlyDbrBurnUsd, 0)}
+                        </span>
+                        {/* the net figure already counts this — without the line
+                            it would look like the cost column simply disagrees */}
+                        {r.monthlyMerklUsd > 0 && (
+                          <span className="text-xs text-success">
+                            +{formatDollar(r.monthlyMerklUsd, 0)} rewards
+                          </span>
+                        )}
+                      </div>
                     ) : (
-                      "—"
+                      <span className="text-destructive">—</span>
                     )}
                   </td>
                   <td

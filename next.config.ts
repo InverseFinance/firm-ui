@@ -16,6 +16,10 @@ const nextConfig: NextConfig = {
       // Aave v3 GraphQL (used by the landing rate-race chart for historical
       // variable borrow APY) — proxied same-origin to avoid CORS on the POST.
       { source: "/api/aave/:path*", destination: "https://api.v3.aave.com/:path*" },
+      // Merkl v4 (borrow-incentive campaigns + claimable rewards). It answers
+      // with no Access-Control-Allow-Origin at all, so a direct browser call is
+      // blocked — proxy it same-origin like the others.
+      { source: "/api/merkl/:path*", destination: "https://api.merkl.xyz/:path*" },
     ];
   },
   images: {

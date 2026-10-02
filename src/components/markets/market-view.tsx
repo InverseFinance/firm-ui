@@ -19,11 +19,20 @@ import { useMarket, useDbrPrice } from "@/hooks/use-markets";
 import { useAccountPosition, useAccountDbr } from "@/hooks/use-account-position";
 import { useAleData } from "@/hooks/use-ale";
 import { ExitPositionModal } from "@/components/markets/exit-position-modal";
-import { calculateNetApy, theoreticalMaxLeverage } from "@/lib/firm-math";
+import {
+  activeMerklBorrowApr,
+  effectiveBorrowApr,
+  marketNetApy,
+  marketSupplyApy,
+  theoreticalMaxLeverage,
+} from "@/lib/firm-math";
 import { cn } from "@/lib/utils";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { BorrowForm } from "@/components/markets/borrow-form";
 import { RewardsCard } from "@/components/markets/rewards-card";
+import { merklEndsText } from "@/components/markets/merkl-badge";
+import { useMerklRewardTokens } from "@/hooks/use-merkl";
+import { MerklRewardsCard } from "@/components/markets/merkl-rewards-card";
 import { GovCard } from "@/components/markets/gov-card";
 import { ExtendLoanCard } from "@/components/markets/extend-loan-card";
 import { CvxCrvPreferencesCard } from "@/components/markets/cvxcrv-preferences-card";
@@ -52,6 +61,7 @@ export function MarketView({ marketName }: { marketName: string }) {
   const dbr = useDbrPrice();
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
   const { aleData } = useAleData(market);
+  const merklRewardTokens = useMerklRewardTokens(market);
   const [exitOpen, setExitOpen] = useState(false);
   const [showMore, setShowMore] = useState(false);
 
@@ -81,9 +91,20 @@ export function MarketView({ marketName }: { marketName: string }) {
     );
   }
 
-  const apy = market.supplyApy + (market.extraApy || 0);
+  const apy = marketSupplyApy(market);
   const maxLev = theoreticalMaxLeverage(market.collateralFactor);
-  const netApy = calculateNetApy(apy, market.collateralFactor, dbrPriceUsd);
+  const netApy = marketNetApy(market, dbrPriceUsd);
+  // a live Merkl borrow incentive is a rebate on the fixed rate, so the headline
+  // rate shows what a borrower actually pays
+  const merklEndsAt = merklEndsText(market.merklCampaignEndTimestamp);
+  const merklRewardNames = merklRewardTokens
+    .map((t) => t.symbol)
+    .filter(Boolean)
+    .join(" and ");
+  const merklBorrowApr = activeMerklBorrowApr(market);
+  const grossBorrowApr = dbrPriceUsd * 100;
+  const netBorrowApr = effectiveBorrowApr(dbrPriceUsd, merklBorrowApr);
+  const hasBorrowRebate = merklBorrowApr > 0 && grossBorrowApr > 0;
   const hasLiquidity = market.leftToBorrow >= 1;
   const hasPoints = !!(market.points && market.points > 0);
   const isStable = !!market.underlying?.isStable;
@@ -138,9 +159,41 @@ export function MarketView({ marketName }: { marketName: string }) {
         </div>
         <div className="text-right">
           <div className="text-xs uppercase tracking-wide text-muted-foreground">Fixed rate</div>
-          <div className="text-2xl font-semibold tabular-nums text-primary">
-            {(dbrPriceUsd * 100).toFixed(2)}%
-          </div>
+          {hasBorrowRebate ? (
+            <TooltipProvider delayDuration={200}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="cursor-default">
+                    <div className="flex items-baseline justify-end gap-2">
+                      <span className="text-2xl font-semibold tabular-nums text-primary">
+                        {netBorrowApr.toFixed(2)}%
+                      </span>
+                      <span className="text-sm tabular-nums text-muted-foreground line-through decoration-muted-foreground/60">
+                        {grossBorrowApr.toFixed(2)}%
+                      </span>
+                    </div>
+                    <div className="text-xs text-success">
+                      after {formatPercent(merklBorrowApr)} borrow rewards
+                    </div>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs">
+                  <p className="text-sm">
+                    The DBR rate is {formatPercent(grossBorrowApr)}. Merkl is paying
+                    {merklRewardNames ? ` ${merklRewardNames}` : ""} rewards
+                    worth {formatPercent(merklBorrowApr)} a year on DOLA borrowed here, which brings
+                    the effective cost to {formatPercent(netBorrowApr)}
+                    {merklEndsAt ? ` until the campaign ${merklEndsAt}` : ""}. Rewards are claimed
+                    from Merkl, so they don&apos;t pay down your debt on their own.
+                  </p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          ) : (
+            <div className="text-2xl font-semibold tabular-nums text-primary">
+              {grossBorrowApr.toFixed(2)}%
+            </div>
+          )}
         </div>
       </div>
 
@@ -219,6 +272,42 @@ export function MarketView({ marketName }: { marketName: string }) {
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs">
                 <p className="text-sm">Collateral Factor — the percentage of your collateral value that can be borrowed as DOLA. Higher CF means more borrowing power.</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
+
+        {hasBorrowRebate && (
+          <TooltipProvider delayDuration={200}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs tabular-nums text-success">
+                  {merklRewardTokens
+                    .filter((t) => t.icon)
+                    .slice(0, 3)
+                    .map((t) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={t.icon}
+                        src={t.icon}
+                        alt={t.symbol ?? ""}
+                        width={14}
+                        height={14}
+                        className="size-3.5 rounded-full"
+                      />
+                    ))}
+                  Borrow reward: <span className="font-bold">{formatPercent(merklBorrowApr)}</span>
+                  {merklEndsAt && (
+                    <span className="font-normal text-success/70">· {merklEndsAt}</span>
+                  )}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="max-w-xs">
+                <p className="text-sm">
+                  Paid by Merkl on the DOLA you borrow here, not on your collateral — so it offsets
+                  your borrowing cost and a more levered position earns more of it. The rate floats
+                  as total borrowing changes. Claim them from the Merkl rewards card below.
+                </p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
@@ -354,6 +443,9 @@ export function MarketView({ marketName }: { marketName: string }) {
 
           <ExtendLoanCard market={market} position={position} onDone={refetch} />
           {market.hasClaimableRewards && <RewardsCard market={market} escrow={position.escrow} />}
+          {/* stays up after a campaign ends: rewards earned during it remain
+              claimable long after the rate stops accruing */}
+          {market.hasMerklRewards && <MerklRewardsCard market={market} />}
           {market.name === "cvxCRV" && <CvxCrvPreferencesCard market={market} escrow={position.escrow} />}
           {market.isGovTokenCollateral && <GovCard market={market} escrow={position.escrow} />}
 
