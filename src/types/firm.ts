@@ -2,6 +2,20 @@ import type { Address } from "viem";
 
 export type BadgeProps = { bgColor?: string; color?: string };
 
+/** A reward token as the markets API may report it: an address, a symbol, or an
+ *  object. Producers spell the logo field differently, so all are accepted. */
+export type MerklRewardTokenEntry =
+  | string
+  | {
+      address?: string;
+      symbol?: string;
+      decimals?: number;
+      image?: string;
+      icon?: string;
+      logo?: string;
+      logoURI?: string;
+    };
+
 export type FirmToken = {
   address: string;
   name: string;
@@ -103,6 +117,28 @@ export type FirmMarketLive = {
   price: number;
   borrowPaused: boolean;
   extraRewardApy: number;
+  /** Merkl incentive APR on the collateral side, in percent. Zero when no
+   *  campaign is live. Deliberately NOT summed into the displayed supply APY
+   *  yet — unconfirmed whether the API already folds it into `supplyApy`, and
+   *  double-counting would stay invisible until a supply campaign goes live. */
+  merklApy: number;
+  /** Merkl incentive APR on the borrow side, in percent. Earned on DOLA debt,
+   *  so it offsets the fixed borrow rate rather than adding to collateral
+   *  yield — see `calculateNetApy`. Floats with total debt and expires with the
+   *  campaign, so it is not a quoted rate. */
+  merklBorrowApr: number;
+  /** True while a Merkl campaign is live on this market. */
+  hasMerklRewards: boolean;
+  /** Token(s) the live campaign pays out, for showing a logo beside the rate.
+   *  The API sends `{ address, symbol, icon }`; read it through
+   *  `merklRewardTokensOf`, which also tolerates bare addresses and other
+   *  spellings of the logo field. The UI falls back to asking Merkl directly
+   *  when this is absent, as it was before this field shipped. */
+  merklRewardTokens?: MerklRewardTokenEntry[] | null;
+  /** When the live Merkl campaign stops paying, in milliseconds since epoch.
+   *  Null on markets without one. Note the unit: Merkl's own API reports this
+   *  in seconds. */
+  merklCampaignEndTimestamp: number | null;
   underlying: FirmToken;
   supplyApy: number;
   extraApy: number;

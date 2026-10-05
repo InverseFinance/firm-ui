@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useDolaStaking } from "@/hooks/use-dola-staking";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
-import { calculateNetApy } from "@/lib/firm-math";
+import { marketNetApy } from "@/lib/firm-math";
 import { isStableMarket, isLpMarket } from "@/lib/markets";
 import type { FirmMarket } from "@/types/firm";
 
@@ -57,7 +57,7 @@ export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number; t
     if (m.isPhasingOut || m.borrowPaused || m.isLeverageComingSoon || m.leftToBorrow < 1) continue;
     // stable side only: stablecoins + LPs
     if (!(isStableMarket(m) || isLpMarket(m))) continue;
-    const na = calculateNetApy(m.supplyApy + (m.extraApy || 0), m.collateralFactor, dbrPriceUsd);
+    const na = marketNetApy(m, dbrPriceUsd);
     if (na > bestApy) {
       bestApy = na;
       best = m;

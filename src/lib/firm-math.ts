@@ -120,16 +120,90 @@ export function estimatedLeverage(depositsUsd: number, debtUsd: number): number 
 }
 
 /**
- * Net yield at max leverage (legacy calculateNetApy):
- * supply APY compounded by the multiplier, minus the fixed borrow rate
- * (DBR price in USD × 100) paid on the borrowed share.
+ * Net yield at a given leverage (legacy calculateNetApy): supply APY compounded
+ * by the multiplier, minus the fixed borrow rate (DBR price in USD × 100) paid
+ * on the borrowed share.
+ *
+ * `merklBorrowApr` is a Merkl incentive paid on the debt, so it is a rebate on
+ * the borrow rate rather than extra collateral yield — it only applies to the
+ * borrowed share (m − 1), which is why a more levered position captures more of
+ * it. This matches the API's own `maxNetApy` exactly.
  */
 export function calculateNetApy(
   supplyApy: number,
   collateralFactor: number,
   dbrPriceUsd: number,
   multiplier?: number,
+  merklBorrowApr = 0,
 ): number {
   const m = multiplier ?? theoreticalMaxLeverage(collateralFactor);
-  return supplyApy * m - dbrPriceUsd * 100 * (m - 1);
+  return supplyApy * m - (dbrPriceUsd * 100 - merklBorrowApr) * (m - 1);
+}
+
+/**
+ * The Merkl borrow rebate a market is actually earning, in percent.
+ *
+ * Zero once the campaign's end timestamp has passed. The API can keep reporting
+ * a rate for a while after a campaign stops, and baking a dead incentive into a
+ * net yield would overstate it with nothing on screen to explain the number.
+ */
+export function activeMerklBorrowApr(
+  market: Pick<
+    FirmMarket,
+    "hasMerklRewards" | "merklBorrowApr" | "merklCampaignEndTimestamp"
+  >,
+  now = Date.now(),
+): number {
+  if (!market.hasMerklRewards) return 0;
+  const endsAt = market.merklCampaignEndTimestamp;
+  if (endsAt && endsAt <= now) return 0;
+  return market.merklBorrowApr || 0;
+}
+
+/**
+ * Collateral-side yield a market advertises: its supply APY plus any extra APY.
+ *
+ * `merklApy` is excluded on purpose — see the field's note in types/firm.ts.
+ */
+export function marketSupplyApy(market: Pick<FirmMarket, "supplyApy" | "extraApy">): number {
+  return (market.supplyApy || 0) + (market.extraApy || 0);
+}
+
+/**
+ * `calculateNetApy` wired straight from a market, so callers can't forget the
+ * Merkl rebate or spell the yield total differently. Defaults to the market's
+ * theoretical max leverage.
+ */
+export function marketNetApy(
+  market: Pick<
+    FirmMarket,
+    | "supplyApy"
+    | "extraApy"
+    | "collateralFactor"
+    | "hasMerklRewards"
+    | "merklBorrowApr"
+    | "merklCampaignEndTimestamp"
+  >,
+  dbrPriceUsd: number,
+  multiplier?: number,
+): number {
+  return calculateNetApy(
+    marketSupplyApy(market),
+    market.collateralFactor,
+    dbrPriceUsd,
+    multiplier,
+    activeMerklBorrowApr(market),
+  );
+}
+
+/**
+ * The borrow rate a position actually pays once a Merkl borrow incentive is
+ * netted off, in percent. Floored at zero: a rebate larger than the DBR rate
+ * means borrowing is free, not that the protocol pays you to hold debt.
+ */
+export function effectiveBorrowApr(
+  dbrPriceUsd: number,
+  merklBorrowApr = 0,
+): number {
+  return Math.max(0, dbrPriceUsd * 100 - merklBorrowApr);
 }
