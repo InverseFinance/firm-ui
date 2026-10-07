@@ -9,13 +9,17 @@ import type { FirmMarket } from "@/types/firm";
 
 /** Token prices from the Inverse API (keyed by coingeckoId or symbol). */
 export function usePrices(): Record<string, number> {
-  const query = useQuery({
+  return usePricesQuery().data ?? {};
+}
+
+/** `usePrices` with its query state, for callers that need to wait on the first answer. */
+export function usePricesQuery() {
+  return useQuery({
     queryKey: ["firm", "prices"],
     queryFn: () => apiGet<Record<string, number>>("/prices?cacheFirst=true"),
     staleTime: 60_000,
     refetchInterval: 120_000,
   });
-  return query.data ?? {};
 }
 
 export type PricedReward = ClaimableReward & { price: number; balanceUsd: number };

@@ -5,7 +5,11 @@ import type { PortfolioPosition } from "@/hooks/use-portfolio";
 import { useRewardsPortfolio } from "@/hooks/use-rewards";
 import { useMerklRewards } from "@/hooks/use-merkl";
 import { RewardsCard } from "@/components/markets/rewards-card";
+
+import { SectionTitle } from "@/components/dashboard/section-title";
+
 import { MerklRewardsCard } from "@/components/markets/merkl-rewards-card";
+
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDollar } from "@/lib/format";
 
@@ -22,12 +26,7 @@ export function MyRewards({ positions }: { positions: PortfolioPosition[] }) {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Gift className="size-4" />
-          </span>
-          My Claimable Rewards
-        </h2>
+        <SectionTitle icon={Gift}>My Claimable Rewards</SectionTitle>
         {isLoading ? (
           <Skeleton className="h-7 w-24" />
         ) : (

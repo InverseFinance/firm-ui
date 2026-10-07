@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
-import { Search, ChevronRight, Flame, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, AlertTriangle, Info } from "lucide-react";
+import { Search, ChevronRight, ArrowDown, ArrowUp, ChevronsUpDown, Wallet, Info } from "lucide-react";
 import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { usePortfolio, type PortfolioPosition } from "@/hooks/use-portfolio";
@@ -31,12 +31,13 @@ import { PointsBadge } from "@/components/markets/points-badge";
 import { MerklBadge } from "@/components/markets/merkl-badge";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatDollar, formatLeverage, formatPercent, shortenNumber } from "@/lib/format";
 import { YieldBreakdownDialog, DbrRefPriceDialog, buildYieldRows, useDbrRefPrice } from "@/components/markets/yield-breakdown-dialog";
+import { YieldPill } from "@/components/markets/yield-pill";
+import { DbrRunwayCard } from "@/components/markets/dbr-runway-card";
 
 type CategoryKey =
   | "stableLev"
@@ -469,11 +470,6 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
   if (isLoading) return <Skeleton className="h-24 w-full rounded-xl" />;
   if (positions.length === 0 && accountDbr.debt <= 0) return null;
 
-  const showDbr = accountDbr.debt > 0;
-  // out of DBR: has debt but the balance (and therefore runway) is depleted
-  const outOfDbr = showDbr && accountDbr.balance <= 0;
-  const runwayDanger = outOfDbr || (isFinite(accountDbr.daysLeft) && accountDbr.daysLeft < 30);
-
   // yield calculations
   const totalMonthlyYield = yieldRows.reduce((s, r) => s + r.monthlyUsdYield, 0);
   const totalMonthlyNetYield = yieldRows.reduce((s, r) => s + r.monthlyNetUsdYield, 0);
@@ -500,72 +496,7 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
         onSave={saveDbrRefPrice}
       />
 
-      {showDbr && (
-        <Card
-          className={cn(
-            "space-y-3 p-4",
-            runwayDanger
-              ? "border-destructive/50"
-              : "border-primary/25 shadow-[0_0_24px_-16px_var(--color-primary)]",
-          )}
-        >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <span
-                className={cn(
-                  "flex size-7 items-center justify-center rounded-lg",
-                  runwayDanger ? "bg-destructive/15 text-destructive" : "bg-primary/10 text-primary",
-                )}
-              >
-                <Flame className="size-4" />
-              </span>
-              My DBR Runway
-            </div>
-            <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-4">
-              <div>
-                <div className="text-xs text-muted-foreground">Balance</div>
-                <div className="tabular-nums font-medium">{shortenNumber(accountDbr.balance, 2)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Monthly burn</div>
-                <div className="tabular-nums font-medium">{shortenNumber(accountDbr.monthlyBurn, 2)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Runway</div>
-                <div className={cn("tabular-nums font-medium", runwayDanger && "text-destructive")}>
-                  {isFinite(accountDbr.daysLeft) ? `${Math.floor(accountDbr.daysLeft)} days` : "∞"}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Depletion</div>
-                <div className={cn("tabular-nums font-medium", runwayDanger && "text-destructive")}>
-                  {accountDbr.expiryTimestamp
-                    ? new Date(accountDbr.expiryTimestamp).toLocaleDateString()
-                    : "—"}
-                </div>
-              </div>
-            </div>
-          </div>
-          {/* runway gauge: full bar = 1 year of DBR */}
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className={cn("h-full rounded-full", runwayDanger ? "bg-destructive" : "bg-primary")}
-              style={{
-                width: `${Math.min(100, Math.max(2, (accountDbr.daysLeft / 365) * 100)).toFixed(1)}%`,
-              }}
-            />
-          </div>
-
-          {outOfDbr && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-              <span>
-                You are out of DBR, please top-up your balance otherwise the daily cost is 0.15% of your debt.
-              </span>
-            </div>
-          )}
-        </Card>
-      )}
+      <DbrRunwayCard dbr={accountDbr} />
 
       {/* bg-background: the rows are primary tints, so on skins with a patterned
           body (grids, gradients) it would otherwise show through them */}
@@ -581,49 +512,10 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
 
               {hasYield && (
                 <div className="flex flex-wrap items-center gap-3">
-                  <TooltipProvider delayDuration={200}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={() => setYieldDialogOpen(true)}
-                          className="group flex cursor-pointer items-center gap-1.5 rounded-full border border-success/25 bg-success/[0.06] px-3 py-1 text-sm text-success transition-colors hover:border-success/40 hover:bg-success/10"
-                        >
-                          <span className="font-medium">Yield:</span>
-                          <span className="font-bold tabular-nums">{formatDollar(totalMonthlyYield, 2)}/mo</span>
-                          <Info className="size-3.5 text-success/40 transition-colors group-hover:text-success/70" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" className="max-w-xs">
-                        <p className="text-sm"><span className="font-bold">Estimated</span> monthly earnings from your deposits <span className="font-bold">at current yield and prices</span>. Does not account for borrowing cost.</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
+                  <YieldPill value={totalMonthlyYield} onClick={() => setYieldDialogOpen(true)} />
 
                   {dbrRefPrice ? (
-                    <TooltipProvider delayDuration={200}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            onClick={() => setYieldDialogOpen(true)}
-                            className={cn(
-                              "group flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors",
-                              totalMonthlyNetYield >= 0
-                                ? "border-success/25 bg-success/[0.06] text-success hover:border-success/40 hover:bg-success/10"
-                                : "border-destructive/25 bg-destructive/[0.06] text-destructive hover:border-destructive/40 hover:bg-destructive/10",
-                            )}
-                          >
-                            <span className="font-medium">Net:</span>
-                            <span className="font-bold tabular-nums">{formatDollar(totalMonthlyNetYield, 2)}/mo</span>
-                            <Info className={cn("size-3.5 transition-colors", totalMonthlyNetYield >= 0 ? "text-success/40 group-hover:text-success/70" : "text-destructive/40 group-hover:text-destructive/70")} />
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" className="max-w-xs">
-                          <p className="text-sm"><span className="font-bold">Estimated</span> monthly earnings from your deposits <span className="font-bold">at current yield and prices</span> minus the monthly DBR burn at the <span className="font-bold">DBR reference price</span> you set.</p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
+                    <YieldPill net value={totalMonthlyNetYield} onClick={() => setYieldDialogOpen(true)} />
                   ) : (
                     <button
                       type="button"
