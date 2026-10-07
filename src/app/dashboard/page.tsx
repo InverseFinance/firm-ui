@@ -17,14 +17,8 @@ export default function DashboardPage() {
         className="pointer-events-none absolute -top-24 left-1/2 h-80 w-[42rem] max-w-full -translate-x-1/2 rounded-full bg-primary/10 blur-3xl"
       />
 
-      <section className="relative mb-10 space-y-3">
-        <p className="text-sm font-semibold uppercase tracking-widest text-primary">Your FiRM portfolio</p>
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Dashboard</h1>
-      </section>
-
-      <section className="relative">
-        <DashboardView />
-      </section>
+      {/* renders the title row too, which carries the live portfolio totals */}
+      <DashboardView />
     </div>
   );
 }

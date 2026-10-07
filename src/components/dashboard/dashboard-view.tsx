@@ -1,11 +1,26 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { HandCoins, Landmark, Wallet } from "lucide-react";
+import { useAccount } from "wagmi";
+import { HandCoins, Landmark, Vault, Wallet } from "lucide-react";
 import { usePortfolio } from "@/hooks/use-portfolio";
+import { useAccountDbr } from "@/hooks/use-account-position";
+import { useDbrPrice } from "@/hooks/use-markets";
+import { useRewardsPortfolio } from "@/hooks/use-rewards";
+import { useStakingPositions } from "@/hooks/use-staking-positions";
 import { PositionsPie, type PieSlice } from "@/components/dashboard/positions-pie";
 import { MyRewards } from "@/components/dashboard/my-rewards";
+import { MyStaking } from "@/components/dashboard/my-staking";
+import { PortfolioTotals } from "@/components/dashboard/portfolio-totals";
+import { SectionTitle } from "@/components/dashboard/section-title";
+import { DbrRunwayCard } from "@/components/markets/dbr-runway-card";
+import { YieldPill } from "@/components/markets/yield-pill";
+import {
+  YieldBreakdownDialog,
+  buildYieldRows,
+  useDbrRefPrice,
+} from "@/components/markets/yield-breakdown-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,7 +43,14 @@ function EmptyState({ title, body, cta }: { title: string; body: string; cta?: b
 }
 
 export function DashboardView() {
-  const { positions, isConnected, isLoading } = usePortfolio();
+  const { address } = useAccount();
+  const { positions, totals, isConnected, isLoading } = usePortfolio();
+  const accountDbr = useAccountDbr();
+  const staking = useStakingPositions();
+  const rewards = useRewardsPortfolio(positions);
+  const dbrPriceUsd = useDbrPrice()?.priceUsd ?? 0;
+  const { dbrRefPrice, saveDbrRefPrice } = useDbrRefPrice(address);
+  const [yieldDialogOpen, setYieldDialogOpen] = useState(false);
 
   const { depositSlices, debtSlices } = useMemo(() => {
     const sorted = (slices: PieSlice[]) => slices.sort((a, b) => b.value - a.value);
@@ -47,57 +69,133 @@ export function DashboardView() {
     };
   }, [positions]);
 
+  // same dust floor and yield math as My Isolated Positions on /markets, so the two pages agree
+  const yieldPositions = useMemo(() => positions.filter((p) => p.depositsUsd >= 1), [positions]);
+  const firmYield = useMemo(() => {
+    const rows = buildYieldRows(yieldPositions, dbrRefPrice);
+    return {
+      gross: rows.reduce((s, r) => s + r.monthlyUsdYield, 0),
+      net: rows.reduce((s, r) => s + r.monthlyNetUsdYield, 0),
+    };
+  }, [yieldPositions, dbrRefPrice]);
+  const hasYield = firmYield.gross > 0;
+  // with a DBR ref price the pill turns into the net yield, and the headline total follows it
+  const isNet = hasYield && !!dbrRefPrice;
+  const firmMonthlyYield = !hasYield ? 0 : isNet ? firmYield.net : firmYield.gross;
+
+  const hasFirm = positions.length > 0;
+  // a wallet without FiRM positions may still hold vault shares, so wait for those before calling it empty
+  const loading = isLoading || (!hasFirm && staking.isLoading);
+  const isEmpty = !loading && !hasFirm && staking.positions.length === 0;
+
+  let body: React.ReactNode;
   if (!isConnected) {
-    return (
+    body = (
       <EmptyState
         title="Connect your wallet"
         body="Connect to see your FiRM deposits, debt and claimable rewards in one place."
       />
     );
-  }
-
-  if (isLoading) {
-    return (
+  } else if (loading) {
+    body = (
       <div className="grid gap-4 lg:grid-cols-2">
         <Skeleton className="h-96 w-full rounded-xl" />
         <Skeleton className="h-96 w-full rounded-xl" />
       </div>
     );
-  }
-
-  if (positions.length === 0) {
-    return (
+  } else if (isEmpty) {
+    body = (
       <EmptyState
         title="No positions yet"
         body="Deposit collateral in a FiRM market to start borrowing DOLA at a fixed rate."
         cta
       />
     );
+  } else {
+    body = (
+      <div className="space-y-10">
+        {hasFirm && (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SectionTitle icon={Vault}>My FiRM Positions</SectionTitle>
+              {hasYield && (
+                <YieldPill
+                  net={isNet}
+                  label={isNet ? "Net Yield:" : "Yield:"}
+                  value={firmMonthlyYield}
+                  onClick={() => setYieldDialogOpen(true)}
+                />
+              )}
+            </div>
+
+            <DbrRunwayCard dbr={accountDbr} />
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <PositionsPie
+                title="My Deposits"
+                slices={depositSlices}
+                isLoading={false}
+                icon={Landmark}
+                emptyLabel="You have no collateral deposited."
+                valueLabel="Deposited value"
+              />
+              <PositionsPie
+                title="My Debt"
+                slices={debtSlices}
+                isLoading={false}
+                icon={HandCoins}
+                emptyLabel="You have no debt."
+                valueLabel="DOLA borrowed"
+                isUsd={false}
+              />
+            </div>
+
+            <YieldBreakdownDialog
+              open={yieldDialogOpen}
+              onOpenChange={setYieldDialogOpen}
+              positions={yieldPositions}
+              dbrRefPrice={dbrRefPrice}
+              liveDbrPrice={dbrPriceUsd}
+              onSaveDbrRefPrice={saveDbrRefPrice}
+            />
+          </section>
+        )}
+
+        <MyStaking positions={staking.positions} />
+
+        {hasFirm ? (
+          <MyRewards positions={positions} />
+        ) : (
+          <EmptyState
+            title="No FiRM positions yet"
+            body="Deposit collateral in a FiRM market to start borrowing DOLA at a fixed rate."
+            cta
+          />
+        )}
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-10">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <PositionsPie
-          title="My Deposits"
-          slices={depositSlices}
-          isLoading={false}
-          icon={Landmark}
-          emptyLabel="You have no collateral deposited."
-          valueLabel="Deposited value"
-        />
-        <PositionsPie
-          title="My Debt"
-          slices={debtSlices}
-          isLoading={false}
-          icon={HandCoins}
-          emptyLabel="You have no debt."
-          valueLabel="DOLA borrowed"
-          isUsd={false}
-        />
-      </div>
+    <>
+      {/* the title row carries the portfolio totals, so it lives here rather than in the page */}
+      <section className="relative mb-10 flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+        <div className="space-y-3">
+          <p className="text-sm font-semibold uppercase tracking-widest text-primary">Your FiRM portfolio</p>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Dashboard</h1>
+        </div>
+        {isConnected && !isEmpty && (
+          <PortfolioTotals
+            // debt is DOLA-denominated and counted at $1, same as the debt pie and the equity math
+            netValue={totals.deposited - totals.borrowed + staking.totalUsd + rewards.totalUsd}
+            monthlyYield={firmMonthlyYield + staking.totalMonthlyYieldUsd}
+            isNet={isNet}
+            isLoading={loading || staking.isLoading || rewards.isLoading}
+          />
+        )}
+      </section>
 
-      <MyRewards positions={positions} />
-    </div>
+      <section className="relative">{body}</section>
+    </>
   );
 }
