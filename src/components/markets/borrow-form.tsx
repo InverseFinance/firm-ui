@@ -33,7 +33,15 @@ import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
 import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
 import { useMultisig } from "@/hooks/use-multisig";
-import { calcMaxBorrow, calcNewHealth, calculateNetApy, estimatedLeverage } from "@/lib/firm-math";
+import {
+  activeMerklBorrowApr,
+  calcMaxBorrow,
+  calcNewHealth,
+  calculateNetApy,
+  estimatedLeverage,
+  marketNetApy,
+  marketSupplyApy,
+} from "@/lib/firm-math";
 import { formatNumber, shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -580,14 +588,19 @@ export function BorrowForm({
   const estDolaFromDbr = dbrSellNum * dbrPriceInDola;
   const minDolaFromDbr = minDolaForDbrSale(dbrSellNum, dbrPriceInDola);
 
-  // net APY at the chosen leverage level (supply APY compounded minus borrow cost)
-  const leverageApy = market.supplyApy + (market.extraApy || 0);
-  const leverageNetApy = calculateNetApy(
-    leverageApy,
+  // net APY at the chosen leverage level (supply APY compounded minus borrow
+  // cost, net of any Merkl borrow rebate)
+  const leverageApy = marketSupplyApy(market);
+  const leverageNetApy = marketNetApy(market, dbrPriceData?.priceUsd ?? 0, leverageLevel);
+  // the same figure with the Merkl rebate taken out, so a borrower can see what
+  // the position earns once the campaign stops paying
+  const leverageNetApyExclRewards = calculateNetApy(
+    marketSupplyApy(market),
     market.collateralFactor,
     dbrPriceData?.priceUsd ?? 0,
     leverageLevel,
   );
+  const hasBorrowRewards = activeMerklBorrowApr(market) > 0;
 
   // --- DBR auto-buy --------------------------------------------------------
   const effectiveBorrowNum = leverageUpActive ? effectiveLevDola : debtNum;
@@ -1196,17 +1209,30 @@ export function BorrowForm({
               />
               }
               {
-                leverageNetApy > 0 && <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
-                  <span className="font-medium">Net equity APY at {leverageLevel.toFixed(2)}x</span>
-                  <span
-                    className={cn(
-                      "font-semibold tabular-nums",
-                      leverageNetApy >= 0 ? "text-success" : "text-destructive",
-                    )}
-                  >
-                    {leverageNetApy >= 0 ? "+" : ""}
-                    {leverageNetApy.toFixed(2)}%
-                  </span>
+                leverageNetApy > 0 && <div className="border-t border-border/60 pt-2">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-medium">Net equity APY at {leverageLevel.toFixed(2)}x</span>
+                    <span
+                      className={cn(
+                        "font-semibold tabular-nums",
+                        leverageNetApy >= 0 ? "text-success" : "text-destructive",
+                      )}
+                    >
+                      {leverageNetApy >= 0 ? "+" : ""}
+                      {leverageNetApy.toFixed(2)}%
+                    </span>
+                  </div>
+                  {/* only worth a line while a campaign is running — without one
+                      the two figures are the same number twice */}
+                  {hasBorrowRewards && (
+                    <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+                      <span>Net equity APY excl. borrow rewards</span>
+                      <span className="tabular-nums">
+                        {leverageNetApyExclRewards >= 0 ? "+" : ""}
+                        {leverageNetApyExclRewards.toFixed(2)}%
+                      </span>
+                    </div>
+                  )}
                 </div>
               }
             </div>

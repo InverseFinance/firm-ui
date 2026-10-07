@@ -16,7 +16,9 @@ import {
   isStableMarket,
 } from "@/lib/markets";
 import {
-  calculateNetApy,
+  activeMerklBorrowApr,
+  marketNetApy,
+  marketSupplyApy,
   theoreticalMaxLeverage,
   estimatedLeverage,
   getRiskLevel,
@@ -26,6 +28,7 @@ import type { FirmMarket } from "@/types/firm";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { InfoTip } from "@/components/markets/info-tip";
 import { PointsBadge } from "@/components/markets/points-badge";
+import { MerklBadge } from "@/components/markets/merkl-badge";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,6 +47,7 @@ type CategoryKey =
   | "stables"
   | "compounding"
   | "claimable"
+  | "merkl"
   | "crvcvx";
 
 // "stable side" = stablecoins + any LP (the lower-volatility collateral)
@@ -58,6 +62,7 @@ const CATEGORIES: { key: CategoryKey; label: string; match: (m: FirmMarket) => b
   { key: "stables", label: "Stables / LPs", match: isStableSide },
   { key: "compounding", label: "Compounding", match: (m) => !m.hasClaimableRewards && m.supplyApy > 0 },
   { key: "claimable", label: "Claimable Yield", match: (m) => !!m.hasClaimableRewards },
+  { key: "merkl", label: "Borrow Rewards", match: (m) => activeMerklBorrowApr(m) > 0 },
   { key: "crvcvx", label: "Curve / Convex", match: isCurveConvex },
 ];
 
@@ -219,10 +224,38 @@ function WalletBalancePill({ market, balance }: { market: FirmMarket; balance: n
   return (
     <span
       title={`You hold ${balance} ${symbol}${usd > 0 ? ` (${formatDollar(usd, 2)})` : ""} in your wallet`}
-      className="absolute -top-2 right-3 z-10 inline-flex items-center gap-1 rounded-full bg-foreground px-2 py-0.5 text-[11px] font-semibold text-background shadow-sm ring-1 ring-background/10"
+      className="pointer-events-auto ml-auto inline-flex min-w-0 items-center gap-1 rounded-full bg-foreground px-2 py-0.5 text-[11px] font-semibold text-background shadow-sm ring-1 ring-background/10"
     >
-      <Wallet className="size-3" />
-      {shortenNumber(balance, 2)} {symbol}
+      <Wallet className="size-3 shrink-0" />
+      <span className="truncate">
+        {shortenNumber(balance, 2)} {symbol}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Pills that straddle a row's top edge: the borrow-reward pill on the left, the
+ * wallet balance on the right.
+ *
+ * One flex row rather than two absolutes — side by side they overflowed into
+ * each other on a phone once the collateral symbol was long, and here the wallet
+ * pill truncates instead. `ml-auto` on that pill keeps it right-aligned when the
+ * reward pill isn't there.
+ */
+function RowTopPills({
+  market,
+  walletBalance,
+  dbrPriceUsd,
+}: {
+  market: FirmMarket;
+  walletBalance: number;
+  dbrPriceUsd: number;
+}) {
+  return (
+    <span className="pointer-events-none absolute -top-2 left-3 right-3 z-10 flex items-center gap-2">
+      <MerklBadge market={market} dbrPriceUsd={dbrPriceUsd} className="pointer-events-auto shrink-0" />
+      <WalletBalancePill market={market} balance={walletBalance} />
     </span>
   );
 }
@@ -236,7 +269,7 @@ const marketGrid = (lev: boolean) =>
 
 /** Underlying APY as a single value or a low–high range (supplyApyLow–supplyApy). */
 function underlyingApyText(market: FirmMarket): string {
-  const apy = market.supplyApy + (market.extraApy || 0);
+  const apy = marketSupplyApy(market);
   const apyLow = market.supplyApyLow > 0 ? market.supplyApyLow + (market.extraApy || 0) : 0;
   if (apy <= 0) return "—";
   return apyLow > 0 && apyLow < apy ? `${formatPercent(apyLow)} - ${formatPercent(apy)}` : formatPercent(apy);
@@ -255,11 +288,11 @@ function MarketRow({
   isLeverageView: boolean;
   dbrPriceUsd: number;
 }) {
-  const apy = market.supplyApy + (market.extraApy || 0);
+  const apy = marketSupplyApy(market);
   const apyText = underlyingApyText(market);
   const hasPoints = !!(market.points && market.points > 0);
   const maxLev = theoreticalMaxLeverage(market.collateralFactor);
-  const netApy = calculateNetApy(apy, market.collateralFactor, dbrPriceUsd);
+  const netApy = marketNetApy(market, dbrPriceUsd);
   const hasLiquidity = market.leftToBorrow >= 1;
   return (
     <Link
@@ -269,7 +302,7 @@ function MarketRow({
         marketGrid(isLeverageView),
       )}
     >
-      <WalletBalancePill market={market} balance={walletBalance} />
+      <RowTopPills market={market} walletBalance={walletBalance} dbrPriceUsd={dbrPriceUsd} />
       <div className="flex items-center gap-3">
         <AssetIcon market={market} size={36} />
         <div className="min-w-0">
@@ -366,6 +399,11 @@ function MarketRow({
               </span>
             )
           }
+          {/* the figure above is already net of the borrow rebate — without this
+              it reads as pure collateral yield and looks unaccountably high */}
+          {netApy > 0 && activeMerklBorrowApr(market) > 0 && (
+            <span className="truncate text-xs text-muted-foreground">Incl. borrow reward</span>
+          )}
           {/* leveraged points belong with the net yield */}
           <PointsBadge market={market} leverage={maxLev} />
         </div>
@@ -494,7 +532,9 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
 
           {/* ── column labels ── */}
           <TooltipProvider delayDuration={200}>
-            <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 border-t border-primary/15 bg-primary/[0.02] px-4 pt-4 pb-0 md:grid">
+            {/* pb leaves room for the first row's top-edge pills, which hang 8px
+                above it — with pb-0 they sat on top of the column labels */}
+            <div className="hidden grid-cols-[2fr_1fr_1fr_1fr_1fr_1.2fr_auto] gap-2 border-t border-primary/15 bg-primary/[0.02] px-4 pt-4 pb-3 md:grid">
               <PositionHeader
                 label="Market"
                 hint="The isolated market this collateral is deposited in. Each position stands alone, its debt and liquidation are independent of your others."
@@ -533,7 +573,7 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
               />
               <PositionHeader
                 label="Net equity APY"
-                hint="The collateral's yield minus your DBR borrowing cost, annualised over your equity rather than your deposits, so leverage is reflected in it. Needs a DBR reference price to compute."
+                hint="The collateral's yield minus your DBR borrowing cost, plus any Merkl borrow rewards, annualised over your equity rather than your deposits, so leverage is reflected in it. Needs a DBR reference price to compute."
                 sortKey="netEquityApy"
                 sort={posSort}
                 onSort={onPosSort}
@@ -557,7 +597,11 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
                   !isLast && "border-b border-primary/15",
                 )}
               >
-                <WalletBalancePill market={p.market} balance={walletBalances[p.market.address.toLowerCase()] ?? 0} />
+                <RowTopPills
+                  market={p.market}
+                  walletBalance={walletBalances[p.market.address.toLowerCase()] ?? 0}
+                  dbrPriceUsd={dbrPriceUsd}
+                />
                 <div className="flex items-center gap-3">
                   <AssetIcon market={p.market} size={36} />
                   <div className="min-w-0">
@@ -622,6 +666,13 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
                             {formatPercent(netApy)}
                           </span>
                         )}
+                        {/* the figure above is already net of the borrow rebate — only
+                            worth saying once there's a figure to qualify */}
+                        {netApy != null && activeMerklBorrowApr(p.market) > 0 && (
+                          <span className="truncate text-xs text-muted-foreground">
+                            Incl. borrow reward
+                          </span>
+                        )}
                         {/* points scale with the position, so show them at its leverage */}
                         <PointsBadge market={p.market} leverage={row?.leverage ?? 1} leverageDecimals={2} />
                       </>
@@ -663,8 +714,7 @@ export function MarketsExplorer() {
   const onSort = (k: MarketSortKey) =>
     setSort((prev) => (prev?.key === k ? { key: k, dir: prev.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "desc" }));
 
-  const netApyOf = (m: FirmMarket) =>
-    calculateNetApy(m.supplyApy + (m.extraApy || 0), m.collateralFactor, dbrPriceUsd);
+  const netApyOf = (m: FirmMarket) => marketNetApy(m, dbrPriceUsd);
 
   const filtered = useMemo(() => {
     const matcher = CATEGORIES.find((c) => c.key === category)!.match;
@@ -687,8 +737,8 @@ export function MarketsExplorer() {
           case "debt": return m.totalDebt;
           case "available": return m.leftToBorrow;
           case "dolaLiquidity": return m.dolaLiquidity;
-          case "underlyingApy": return m.supplyApy + (m.extraApy || 0);
-          case "yield": return isLeverageView ? netApyOf(m) : m.supplyApy + (m.extraApy || 0);
+          case "underlyingApy": return marketSupplyApy(m);
+          case "yield": return isLeverageView ? netApyOf(m) : marketSupplyApy(m);
         }
       };
       return [...list].sort((a, b) => {
