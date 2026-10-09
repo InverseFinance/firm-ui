@@ -879,6 +879,21 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
         isAleWithoutSwap: true,
         isInv: false,
     },
+{
+      name: 'sinvUSD',
+      collateral: '0x3FF361197036Ae1d24B939146D8a449A80F8427d',
+      address: '0x3542b39DCedC01f82c6e7af0EEC424726d019EaA',
+      escrowImplementation: FIRM_ESCROWS.simple,
+      helper: true,
+      oracleType: "custom",
+      badgeInfo: 'Monolith vault',
+      rewardTypeLabel: 'Yield-bearing',
+      underlyingSymbol: 'invUSD',
+      badgeProps: { bgColor: 'success', color: 'contrastMainTextColor' },
+      isERC4626Collateral: true,
+      startingBlock: 26157005,
+      isInv: false,
+  },
 ];
 
 export const FIRM_MARKETS_BY_ADDRESS: Record<string, FirmMarketConfig> = Object.fromEntries(
