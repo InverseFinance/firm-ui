@@ -40,7 +40,7 @@ const DOCS_URL =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
 const SDOLA_URL = "https://earn.inverse.finance";
 const DAO_URL = "https://www.inverse.finance/governance";
-const MONOLITH_URL = "https://app.monolith.market/1/coin/0";
+const MONOLITH_URL = "https://app.monolith.market/1/coin/v1-0";
 const SDOLA_LOGO = "https://www.inverse.finance/assets/sDOLAx128.png";
 const JRDOLA_LOGO = "https://www.inverse.finance/assets/jrDOLA.png";
 const SINV_LOGO = "https://www.inverse.finance/assets/sINVx128.png";

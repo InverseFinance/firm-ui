@@ -14,7 +14,7 @@ import { formatDollar, formatPercent } from "@/lib/format";
 
 const INV_LOGO = "https://www.inverse.finance/assets/inv-square-dark.jpeg";
 const SDOLA_LOGO = "https://www.inverse.finance/assets/sDOLAx128.png";
-const MONOLITH_URL = "https://app.monolith.market/1/coin/0";
+const MONOLITH_URL = "https://app.monolith.market/1/coin/v1-0";
 const EARN_URL = "https://earn.inverse.finance";
 const STABLE_YIELDS_URL = "https://stableyields.info";
 const JRDOLA_DOCS_URL =

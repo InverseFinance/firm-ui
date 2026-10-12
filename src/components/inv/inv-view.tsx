@@ -21,7 +21,7 @@ import { usePrices } from "@/hooks/use-rewards";
 import { formatDollar, formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const MONOLITH_URL = "https://app.monolith.market/1/coin/0";
+const MONOLITH_URL = "https://app.monolith.market/1/coin/v1-0";
 const SINV_URL = "https://www.inverse.finance/sINV";
 const INV_DOCS = "https://docs.inverse.finance/inverse-finance/inverse-finance/products/tokens/inv";
 const SINV_LOGO = "https://www.inverse.finance/assets/sINVx128.png";
@@ -130,7 +130,7 @@ export function InvView() {
         </li>
       </ul>
 
-     
+
 
       {/* the three ways to hold it, and the trade-off each one makes */}
       <div className="space-y-3 border-t border-border/60 pt-5">
