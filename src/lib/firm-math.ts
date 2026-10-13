@@ -205,5 +205,5 @@ export function effectiveBorrowApr(
   dbrPriceUsd: number,
   merklBorrowApr = 0,
 ): number {
-  return Math.max(0, dbrPriceUsd * 100 - merklBorrowApr);
+  return dbrPriceUsd * 100 - merklBorrowApr;
 }
