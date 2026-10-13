@@ -165,7 +165,7 @@ function getMarketInfos(market: FirmMarket) {
   const isPT = symbol.startsWith("PT-");
   const isLP = market.underlying?.isLP;
   const prefix = isPT ? "Pendle - " : "";
-  const suffix = isLP ? "" : " LP";
+  const suffix = isLP ? " LP" : "";
   return {
     name: market.name,
     fullname: `${prefix}${market.underlying.name}${suffix}`,
