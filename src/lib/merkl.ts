@@ -131,7 +131,7 @@ export type MerklCampaign = {
  */
 export async function fetchMerklCampaigns(): Promise<Record<string, MerklCampaign>> {
   const opportunities = await merklGet<MerklOpportunity[]>(
-    `/opportunities?mainProtocolId=${MERKL_PROTOCOL_ID}&chainId=${MAINNET_CHAIN_ID}`,
+    `/opportunities?type=FIRM_DEBT`,
   );
   const byMarket: Record<string, MerklCampaign> = {};
   for (const o of opportunities || []) {
