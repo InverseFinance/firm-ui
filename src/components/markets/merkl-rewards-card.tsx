@@ -39,7 +39,7 @@ function RewardRow({ reward }: { reward: MerklReward }) {
   return (
     <div className="flex items-center justify-between py-2 text-sm">
       <span className="flex items-center gap-2 font-medium">
-        <TokenIcon icon={reward.icon} symbol={reward.symbol} />
+        <TokenIcon icon={reward.icon || ICONS[reward.symbol]} symbol={reward.symbol} />
         {reward.symbol}
       </span>
       <span className="text-right tabular-nums">
@@ -59,6 +59,10 @@ function RewardRow({ reward }: { reward: MerklReward }) {
       </span>
     </div>
   );
+}
+
+const ICONS = {
+  BOLD: 'https://assets.coingecko.com/coins/images/56069/standard/BOLD_logo.png?1748265087',
 }
 
 /**
