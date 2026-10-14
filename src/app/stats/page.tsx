@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { getAddress, isAddress } from "viem";
 import {
   CircleDollarSign,
   DollarSign,
@@ -26,35 +27,47 @@ import {
   monthlyBuckets,
 } from "@/hooks/use-firm-stats";
 import { AssetIcon } from "@/components/markets/asset-icon";
+import { AccountLink } from "@/components/stats/account-link";
 import { MarketsDistribution } from "@/components/stats/markets-distribution";
 import { FirmUsersTable } from "@/components/stats/firm-users-table";
 import { FeesRevenues } from "@/components/stats/fees-revenues";
 import { MonthlyBars } from "@/components/stats/monthly-bars";
+import { MultiSelectFilter, type FilterOption } from "@/components/stats/multi-select-filter";
 import { SortableTable, type Column } from "@/components/stats/sortable-table";
 import type { JoinedFirmPosition, Replenishment, Liquidation } from "@/hooks/use-firm-stats";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
+import { formatDollar, formatPercent, namedAddress, shortenNumber } from "@/lib/format";
 import { getRiskLevel, RISK_COLORS } from "@/lib/firm-math";
+import { STATS_CATEGORIES, type StatsCategoryKey } from "@/lib/markets";
 import type { FirmMarket } from "@/types/firm";
 
 const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-function AddressLink({ address }: { address: string }) {
-  return (
-    <a
-      href={`https://etherscan.io/address/${address}`}
-      target="_blank"
-      rel="noreferrer"
-      className="font-mono text-xs text-primary hover:underline"
-    >
-      {shortAddr(address)}
-    </a>
-  );
+/** An address as a filter option: under its known name when there is one. */
+function addressOption(address: string): FilterOption {
+  const name = namedAddress(address);
+  // picks are stored lowercased, so display the checksummed form whatever came in
+  const shown = shortAddr(isAddress(address) ? getAddress(address) : address);
+  return {
+    value: address.toLowerCase(),
+    label: name || shown,
+    hint: name ? shown : undefined,
+    searchText: `${address} ${name}`,
+    mono: !name,
+  };
 }
+
+/** Lets a full address be filtered on even when the table has no row for it yet. */
+const pastedAddressOption = (query: string) => (isAddress(query) ? addressOption(query) : null);
+
+const marketOption = (m: FirmMarket): FilterOption => ({
+  value: m.address.toLowerCase(),
+  label: m.name,
+  icon: <AssetIcon market={m} size={14} />,
+});
 
 function TxLink({ hash }: { hash: string }) {
   return (
@@ -124,9 +137,8 @@ function MarketCell({ market }: { market?: FirmMarket }) {
 }
 
 const TABS = [
-  { key: "markets", label: "Markets" },
+  { key: "markets", label: "Markets & Positions" },
   { key: "fees", label: "Fees & Revenues" },
-  { key: "positions", label: "Positions" },
   { key: "users", label: "FiRM Users" },
   { key: "spenders", label: "Spenders" },
   { key: "replenishments", label: "Replenishments" },
@@ -157,13 +169,17 @@ export default function StatsPage() {
   const annualRevenueUsd = issuance.total * dbrPriceUsd;
 
   const [tab, setTab] = useState<TabKey>("markets");
-  const [search, setSearch] = useState("");
+  // picked addresses and markets, lowercased; nothing picked means no filter
+  const [addressFilter, setAddressFilter] = useState<string[]>([]);
+  const [marketFilter, setMarketFilter] = useState<string[]>([]);
 
   // sync the active tab with the URL hash (deep-linkable: /stats#fees etc.)
   useEffect(() => {
     const applyHash = () => {
       const h = window.location.hash.replace("#", "");
-      if (TABS.some((t) => t.key === h)) setTab(h as TabKey);
+      // positions had a tab of their own before joining the markets one
+      if (h === "positions") setTab("markets");
+      else if (TABS.some((t) => t.key === h)) setTab(h as TabKey);
     };
     applyHash();
     window.addEventListener("hashchange", applyHash);
@@ -181,22 +197,38 @@ export default function StatsPage() {
     return map;
   }, [markets]);
 
-  const [marketFilter, setMarketFilter] = useState("all");
+  // one category for the markets tab's charts and its positions table alike
+  const [category, setCategory] = useState<StatsCategoryKey>("all");
+  const matchCategory = STATS_CATEGORIES.find((c) => c.key === category)!.match;
+  const selectCategory = (key: StatsCategoryKey) => {
+    setCategory(key);
+    // picked markets the new category leaves out could only empty the table
+    const match = STATS_CATEGORIES.find((c) => c.key === key)!.match;
+    setMarketFilter((picked) =>
+      picked.filter((address) => {
+        const m = marketByAddress.get(address);
+        return !!m && match(m);
+      }),
+    );
+  };
 
-  const q = search.trim().toLowerCase();
-  const matchUser = (addr: string) => !q || addr.toLowerCase().includes(q);
+  // any pick matches: the filters narrow to the union of what's picked
+  const matchUser = (addr: string) => !addressFilter.length || addressFilter.includes(addr.toLowerCase());
   const matchMarketAddr = (addr?: string) =>
-    marketFilter === "all" || addr?.toLowerCase() === marketFilter.toLowerCase();
+    !marketFilter.length || (!!addr && marketFilter.includes(addr.toLowerCase()));
 
   const positionsView = useMemo(
-    () => positions.filter((p) => matchUser(p.user) && matchMarketAddr(p.market.address)),
+    () =>
+      positions.filter(
+        (p) => matchUser(p.user) && matchMarketAddr(p.market.address) && matchCategory(p.market),
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [positions, q, marketFilter],
+    [positions, addressFilter, marketFilter, category],
   );
   const spendersView = useMemo(
     () => spenders.filter((s) => matchUser(s.user)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [spenders, q],
+    [spenders, addressFilter],
   );
   const replenishmentsView = useMemo(
     () =>
@@ -204,7 +236,7 @@ export default function StatsPage() {
         (e) => (matchUser(e.account) || matchUser(e.replenisher)) && matchMarketAddr(e.marketAddress),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [replenishments, q, marketFilter],
+    [replenishments, addressFilter, marketFilter],
   );
   const liquidationsView = useMemo(
     () =>
@@ -212,7 +244,7 @@ export default function StatsPage() {
         (e) => (matchUser(e.borrower) || matchUser(e.liquidator)) && matchMarketAddr(e.marketAddress),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liquidations, q, marketFilter],
+    [liquidations, addressFilter, marketFilter],
   );
 
   // monthly replenishment income (DAO DOLA reward), last 12 months
@@ -249,14 +281,99 @@ export default function StatsPage() {
     () => [...markets].sort((a, b) => a.name.localeCompare(b.name)),
     [markets],
   );
-  const showMarketFilter = tab === "positions" || tab === "replenishments" || tab === "liquidations";
+  const showMarketFilter = tab === "markets" || tab === "replenishments" || tab === "liquidations";
+  const marketsWithPositions = useMemo(
+    () => new Set(positions.map((p) => p.market.address.toLowerCase())),
+    [positions],
+  );
+  // on the markets tab the market filter only offers markets in the chosen
+  // category that hold at least one position, the rest would only empty the table
+  const marketFilterOptions = useMemo<FilterOption[]>(
+    () =>
+      (tab === "markets"
+        ? marketsSorted.filter(
+            (m) => matchCategory(m) && marketsWithPositions.has(m.address.toLowerCase()),
+          )
+        : marketsSorted
+      ).map(marketOption),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tab, marketsSorted, category, marketsWithPositions],
+  );
+  // a market picked under another tab keeps its name here even when not offered
+  const describeMarket = (value: string) => {
+    const m = marketByAddress.get(value);
+    return m ? marketOption(m) : null;
+  };
+  // address suggestions: whoever the current table can show, the biggest first
+  // (positions by size, events by how often the address appears)
+  const addressFilterOptions = useMemo<FilterOption[]>(() => {
+    const weights = new Map<string, { address: string; weight: number }>();
+    const add = (address: string | undefined, weight: number) => {
+      if (!address) return;
+      const key = address.toLowerCase();
+      const entry = weights.get(key);
+      if (entry) entry.weight += weight;
+      else weights.set(key, { address, weight });
+    };
+    if (tab === "markets" || tab === "users") {
+      positions
+        .filter((p) => tab === "users" || (matchMarketAddr(p.market.address) && matchCategory(p.market)))
+        .forEach((p) => add(p.user, p.debt + p.depositsUsd));
+    } else if (tab === "spenders") {
+      spenders.forEach((s) => add(s.user, s.debt));
+    } else if (tab === "replenishments") {
+      replenishments
+        .filter((e) => matchMarketAddr(e.marketAddress))
+        .forEach((e) => {
+          add(e.account, 1);
+          add(e.replenisher, 1);
+        });
+    } else if (tab === "liquidations") {
+      liquidations
+        .filter((e) => matchMarketAddr(e.marketAddress))
+        .forEach((e) => {
+          add(e.borrower, 1);
+          add(e.liquidator, 1);
+        });
+    }
+    return [...weights.values()].sort((a, b) => b.weight - a.weight).map((e) => addressOption(e.address));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, positions, spenders, replenishments, liquidations, marketFilter, category]);
+
+  // they only narrow the tables, so on the markets tab they sit by the positions
+  // table rather than above charts they don't touch
+  const tableFilters = (
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start">
+      {showMarketFilter && (
+        <MultiSelectFilter
+          className="sm:w-60"
+          options={marketFilterOptions}
+          selected={marketFilter}
+          onChange={setMarketFilter}
+          placeholder="Filter by market…"
+          noun="markets"
+          describe={describeMarket}
+        />
+      )}
+      <MultiSelectFilter
+        className="sm:w-72"
+        mono
+        options={addressFilterOptions}
+        selected={addressFilter}
+        onChange={setAddressFilter}
+        placeholder="Filter by address…"
+        noun="addresses"
+        customOption={pastedAddressOption}
+      />
+    </div>
+  );
 
   // --- column definitions for the sortable tables --------------------------
   type SpenderRow = (typeof spenders)[number];
   const lookupMarket = (addr: string) => marketByAddress.get(addr.toLowerCase());
 
   const positionColumns: Column<JoinedFirmPosition>[] = [
-    { key: "user", header: "User", cell: (p) => <AddressLink address={p.user} />, sortValue: (p) => p.user },
+    { key: "user", header: "User", cell: (p) => <AccountLink address={p.user} />, sortValue: (p) => p.user },
     { key: "market", header: "Market", cell: (p) => <MarketCell market={p.market} />, sortValue: (p) => p.market.name },
     {
       key: "deposits",
@@ -297,7 +414,7 @@ export default function StatsPage() {
   ];
 
   const spenderColumns: Column<SpenderRow>[] = [
-    { key: "user", header: "User", cell: (s) => <AddressLink address={s.user} />, sortValue: (s) => s.user },
+    { key: "user", header: "User", cell: (s) => <AccountLink address={s.user} />, sortValue: (s) => s.user },
     { key: "debt", header: "Debt", cell: (s) => `${shortenNumber(s.debt, 2)} DOLA`, sortValue: (s) => s.debt },
     { key: "bal", header: "DBR Balance", cell: (s) => shortenNumber(s.signedBalance, 2), sortValue: (s) => s.signedBalance },
     { key: "burn", header: "Monthly burn", cell: (s) => shortenNumber(s.monthlyBurn, 2), sortValue: (s) => s.monthlyBurn },
@@ -311,7 +428,7 @@ export default function StatsPage() {
 
   const replenishmentColumns: Column<Replenishment>[] = [
     { key: "date", header: "Date", cell: (e) => new Date(e.timestamp).toLocaleDateString(), sortValue: (e) => e.timestamp },
-    { key: "account", header: "Account", cell: (e) => <AddressLink address={e.account} />, sortValue: (e) => e.account },
+    { key: "account", header: "Account", cell: (e) => <AccountLink address={e.account} />, sortValue: (e) => e.account },
     { key: "market", header: "Market", cell: (e) => <MarketCell market={lookupMarket(e.marketAddress)} />, sortValue: (e) => lookupMarket(e.marketAddress)?.name ?? "" },
     { key: "deficit", header: "Deficit", cell: (e) => shortenNumber(e.deficit, 4), sortValue: (e) => e.deficit },
     { key: "cost", header: "Cost", cell: (e) => `${shortenNumber(e.replenishmentCost, 2)} DOLA`, sortValue: (e) => e.replenishmentCost },
@@ -321,8 +438,8 @@ export default function StatsPage() {
 
   const liquidationColumns: Column<Liquidation>[] = [
     { key: "date", header: "Date", cell: (e) => new Date(e.timestamp).toLocaleDateString(), sortValue: (e) => e.timestamp },
-    { key: "borrower", header: "Borrower", cell: (e) => <AddressLink address={e.borrower} />, sortValue: (e) => e.borrower },
-    { key: "liquidator", header: "Liquidator", cell: (e) => <AddressLink address={e.liquidator} />, sortValue: (e) => e.liquidator },
+    { key: "borrower", header: "Borrower", cell: (e) => <AccountLink address={e.borrower} />, sortValue: (e) => e.borrower },
+    { key: "liquidator", header: "Liquidator", cell: (e) => <AccountLink address={e.liquidator} />, sortValue: (e) => e.liquidator },
     { key: "market", header: "Market", cell: (e) => <MarketCell market={lookupMarket(e.marketAddress)} />, sortValue: (e) => lookupMarket(e.marketAddress)?.name ?? "" },
     { key: "repaid", header: "Repaid", cell: (e) => `${shortenNumber(e.repaidDebt, 2)} DOLA`, sortValue: (e) => e.repaidDebt },
     { key: "reward", header: "Reward", cell: (e) => `${shortenNumber(e.liquidatorReward, 2)} DOLA`, sortValue: (e) => e.liquidatorReward },
@@ -368,7 +485,7 @@ export default function StatsPage() {
         />
       </div>
 
-      <div className="relative mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="relative mb-5 flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <Tabs value={tab} onValueChange={(v) => selectTab(v as TabKey)}>
           <TabsList className="h-auto flex-wrap gap-1 bg-muted/60 p-1">
             {TABS.map((t) => (
@@ -378,44 +495,29 @@ export default function StatsPage() {
             ))}
           </TabsList>
         </Tabs>
-        {tab !== "markets" && tab !== "fees" && (
-          <div className="flex items-center gap-2">
-            {showMarketFilter && (
-              <select
-                value={marketFilter}
-                onChange={(e) => setMarketFilter(e.target.value)}
-                className="h-9 rounded-full border border-input bg-background px-3 text-xs text-foreground outline-none focus:border-primary"
-              >
-                <option value="all">All markets</option>
-                {marketsSorted.map((m) => (
-                  <option key={m.address} value={m.address}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <Input
-              placeholder="Filter by address…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className={cn("max-w-xs rounded-full font-mono text-xs")}
-            />
-          </div>
-        )}
+        {tab !== "markets" && tab !== "fees" && tableFilters}
       </div>
 
-      {tab === "markets" && <MarketsDistribution />}
-      {tab === "fees" && <FeesRevenues />}
-      {tab === "positions" && (
-        <SortableTable
-          columns={positionColumns}
-          rows={positionsView}
-          isLoading={posLoading}
-          defaultSort={{ key: "debt", dir: "desc" }}
-          maxRows={MAX_ROWS}
-        />
+      {tab === "markets" && (
+        <div className="space-y-8">
+          <MarketsDistribution category={category} onCategoryChange={selectCategory} />
+          <div className="space-y-4">
+            <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-foreground md:pt-2">Positions</h2>
+              {tableFilters}
+            </div>
+            <SortableTable
+              columns={positionColumns}
+              rows={positionsView}
+              isLoading={posLoading}
+              defaultSort={{ key: "debt", dir: "desc" }}
+              maxRows={MAX_ROWS}
+            />
+          </div>
+        </div>
       )}
-      {tab === "users" && <FirmUsersTable search={search} />}
+      {tab === "fees" && <FeesRevenues />}
+      {tab === "users" && <FirmUsersTable addresses={addressFilter} />}
       {tab === "spenders" && (
         <SortableTable
           columns={spenderColumns}
@@ -505,7 +607,7 @@ export default function StatsPage() {
         </div>
       )}
 
-      {tab !== "markets" && tab !== "fees" && (
+      {tab !== "fees" && (
         <p className="mt-3 text-xs text-muted-foreground">
           Showing up to {MAX_ROWS} rows, sort by clicking a column header, or filter to narrow down.
         </p>

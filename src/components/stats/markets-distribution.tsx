@@ -5,30 +5,18 @@ import { PieChart as PieIcon, Receipt, type LucideIcon } from "lucide-react";
 import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { useMarkets } from "@/hooks/use-markets";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
-import { isBtcOrEth, isLpMarket } from "@/lib/markets";
+import { STATS_CATEGORIES, isStableCollateral, type StatsCategoryKey } from "@/lib/markets";
 import type { FirmMarket } from "@/types/firm";
+import { StatsCategoryChips } from "@/components/stats/category-chips";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
-import { formatDollar, shortenNumber } from "@/lib/format";
+import { formatDollar } from "@/lib/format";
 
 const PALETTE = [
   "#34d399", "#60a5fa", "#f472b6", "#fbbf24", "#a78bfa",
   "#f87171", "#2dd4bf", "#fb923c", "#a3e635", "#22d3ee",
   "#e879f9", "#94a3b8",
 ];
-
-type CategoryKey = "all" | "btceth" | "stable" | "stableLp" | "nonstable";
-
-const CATEGORIES: { key: CategoryKey; label: string; match: (m: FirmMarket) => boolean }[] = [
-  { key: "all", label: "All", match: () => true },
-  { key: "btceth", label: "BTC / ETH", match: isBtcOrEth },
-  { key: "stable", label: "Stablecoins", match: (m) => !!m.underlying?.isStable && !isLpMarket(m) },
-  { key: "stableLp", label: "Stable LPs", match: isLpMarket },
-  { key: "nonstable", label: "Non-stable", match: (m) => !m.underlying?.isStable },
-];
-
-const isStableCollateral = (m: FirmMarket) => !!m.underlying?.isStable || isLpMarket(m);
 
 type Slice = { name: string; value: number };
 
@@ -143,10 +131,17 @@ function DistributionPie({
   );
 }
 
-export function MarketsDistribution() {
+/** TVL and debt pies by market. The category is the caller's, since on the stats
+ *  page it also filters the positions table below the charts. */
+export function MarketsDistribution({
+  category,
+  onCategoryChange,
+}: {
+  category: StatsCategoryKey;
+  onCategoryChange: (key: StatsCategoryKey) => void;
+}) {
   const { markets, isLoading: marketsLoading } = useMarkets();
   const { tvls, isLoading: tvlLoading } = useFirmTvl();
-  const [category, setCategory] = useState<CategoryKey>("all");
   const [groupByType, setGroupByType] = useState(true);
 
   const tvlByAddress = useMemo(() => {
@@ -156,7 +151,7 @@ export function MarketsDistribution() {
   }, [tvls]);
 
   const { tvlSlices, debtSlices } = useMemo(() => {
-    const matcher = CATEGORIES.find((c) => c.key === category)!.match;
+    const matcher = STATS_CATEGORIES.find((c) => c.key === category)!.match;
     const included = markets.filter(matcher);
 
     const entry = (m: FirmMarket, value: number) => ({
@@ -181,22 +176,7 @@ export function MarketsDistribution() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {CATEGORIES.map((c) => (
-            <button
-              key={c.key}
-              onClick={() => setCategory(c.key)}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                category === c.key
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
-              )}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
+        <StatsCategoryChips value={category} onChange={onCategoryChange} />
         <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
           <input
             type="checkbox"
@@ -204,7 +184,7 @@ export function MarketsDistribution() {
             onChange={(e) => setGroupByType(e.target.checked)}
             className="size-4 accent-[var(--color-primary)]"
           />
-          Group by collateral type
+          Group into stable and non-stable
         </label>
       </div>
 

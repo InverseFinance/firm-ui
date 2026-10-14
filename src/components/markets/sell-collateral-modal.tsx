@@ -16,7 +16,7 @@ import { PositionSummary } from "@/components/markets/position-summary";
 import { useCoverDebtSale, useLeverageDownImpact } from "@/hooks/use-ale";
 import { useDolaPrice } from "@/hooks/use-markets";
 import { useFirmAction } from "@/hooks/use-firm-actions";
-import { COVER_DEBT_MARGIN, txLeverageDown, defaultAleSlippage, type AleData } from "@/lib/firm-ale";
+import { coverDebtMarginText, txLeverageDown, defaultAleSlippage, type AleData } from "@/lib/firm-ale";
 import { formatNumber } from "@/lib/format";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 
@@ -125,7 +125,7 @@ export function SellCollateralModal({
           <DialogDescription>
             {isExit
               ? `Sell all your ${market.name} deposits for DOLA, repay your debt, and receive any remaining DOLA in a single transaction.`
-              : `Sell just enough ${market.name} for DOLA to repay all your debt, with a ${(COVER_DEBT_MARGIN * 100).toFixed(1)}% margin, and keep the rest of your collateral deposited. Any DOLA left over is sent to your wallet.`}
+              : `Sell just enough ${market.name} for DOLA to repay all your debt, with a ${coverDebtMarginText(market)} margin, and keep the rest of your collateral deposited. Any DOLA left over is sent to your wallet.`}
           </DialogDescription>
         </DialogHeader>
 

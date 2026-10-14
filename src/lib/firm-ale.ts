@@ -30,6 +30,7 @@ import { approxDbrAndDolaNeeded, ensureAllowance, DEFAULT_DBR_BUY_SLIPPAGE } fro
 import { emitTxHash } from "@/lib/tx-events";
 import { API_BASE } from "@/lib/api";
 import { calcNewHealth, theoreticalMaxLeverage } from "@/lib/firm-math";
+import { isStableCollateral } from "@/lib/markets";
 
 /** Surface a submitted tx hash (for the pending toast's Etherscan link), then await its receipt. */
 async function confirmTx(hash: Hash): Promise<void> {
@@ -369,8 +370,15 @@ export async function getLeverageDownImpact(
  * Headroom over the debt when sizing a sale to repay all of it: the form
  * re-quotes while the user reviews and the tx swaps on a fresh quote, so an
  * amount that only just covers could drift short and leave a sliver of debt.
+ * Stable and LP collateral barely moves in that time, so it gets the thinner one.
  */
-export const COVER_DEBT_MARGIN = 0.005;
+export function coverDebtMargin(market: FirmMarket): number {
+  return isStableCollateral(market) ? 0.0007 : 0.001;
+}
+
+/** `coverDebtMargin` as a percent label, e.g. "0.07%". */
+export const coverDebtMarginText = (market: FirmMarket) =>
+  `${+(coverDebtMargin(market) * 100).toFixed(2)}%`;
 
 export type CoverDebtSale = {
   /** collateral to sell, as the exact decimal string the deleverage tx takes */
@@ -386,12 +394,12 @@ export type CoverDebtSale = {
 
 /**
  * How much collateral to sell for the sale's minimum DOLA out (quote less
- * slippage) to repay `debt` in full, with COVER_DEBT_MARGIN to spare.
+ * slippage) to repay `debt` in full, with `coverDebtMargin` to spare.
  *
  * The oracle price gives a first guess, then real quotes calibrate it: bigger
  * trades price a little worse, so each pass rescales on the rate the last size
- * actually got, nudged up, until a re-quote confirms it covers. Capped at the
- * deposits, which then go in as their exact balance.
+ * actually got, nudged up a hair, until a re-quote confirms it covers. Capped at
+ * the deposits, which then go in as their exact balance.
  */
 export async function getCollateralToCoverDebt(
   market: FirmMarket,
@@ -404,7 +412,7 @@ export async function getCollateralToCoverDebt(
   const decimals = market.decimals ?? 18;
   const deposits = Number(formatUnits(depositsRaw, decimals));
   const slipFactor = 1 - (parseFloat(slippagePerc) || 0) / 100;
-  const target = debt * (1 + COVER_DEBT_MARGIN);
+  const target = debt * (1 + coverDebtMargin(market));
   // rounded up at 8 places at most; everything goes in as the exact balance so
   // rounding can't ask the escrow for more than it holds
   const sale = (collateral: number, dolaOut: number, covers: boolean): CoverDebtSale => {
@@ -434,7 +442,8 @@ export async function getCollateralToCoverDebt(
     // for exactly that size confirms it
     if (round > 0 && minOut >= target) return sale(collateral, impact.dolaAmount, true);
     if (collateral >= deposits) return sale(deposits, impact.dolaAmount, minOut >= debt);
-    collateral = Math.min(deposits, collateral * (target / minOut) * 1.001);
+    // the nudge stays well under the margin, or it would be the real overshoot
+    collateral = Math.min(deposits, collateral * (target / minOut) * 1.0001);
   }
   return { amount: "", collateral: 0, dolaOut: 0, covers: false, errorMsg: "Quotes kept moving, try again" };
 }

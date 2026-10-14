@@ -3,13 +3,12 @@
 import { useMemo, useState } from "react";
 import { useFirmPositions, useDbrHolders, type JoinedFirmPosition } from "@/hooks/use-firm-stats";
 import { AssetIcon } from "@/components/markets/asset-icon";
+import { AccountLink } from "@/components/stats/account-link";
 import { SortableTable, type Column } from "@/components/stats/sortable-table";
 import { formatDollar, shortenNumber } from "@/lib/format";
 
 const SMALL_SPENDER_DEBT = 1000;
 const MAX_ROWS = 100;
-
-const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 type FirmUser = {
   user: string;
@@ -21,7 +20,8 @@ type FirmUser = {
   topMarkets: JoinedFirmPosition[];
 };
 
-export function FirmUsersTable({ search }: { search: string }) {
+/** `addresses`: the address filter's picks, lowercased (none picked = everyone). */
+export function FirmUsersTable({ addresses }: { addresses: string[] }) {
   const { positions, isLoading: posLoading } = useFirmPositions();
   const { holders, isLoading: holdersLoading } = useDbrHolders();
   const [hideSmall, setHideSmall] = useState(true);
@@ -53,29 +53,20 @@ export function FirmUsersTable({ search }: { search: string }) {
     });
   }, [positions, holders]);
 
-  const q = search.trim().toLowerCase();
   const filtered = useMemo(
     () =>
-      users
-        .filter((u) => !q || u.user.toLowerCase().includes(q))
-        .filter((u) => !hideSmall || u.debt >= SMALL_SPENDER_DEBT),
-    [users, q, hideSmall],
+      addresses.length
+        ? // an address picked by name is wanted whatever its size
+          users.filter((u) => addresses.includes(u.user.toLowerCase()))
+        : users.filter((u) => !hideSmall || u.debt >= SMALL_SPENDER_DEBT),
+    [users, addresses, hideSmall],
   );
 
   const columns: Column<FirmUser>[] = [
     {
       key: "user",
       header: "User",
-      cell: (u) => (
-        <a
-          href={`https://etherscan.io/address/${u.user}`}
-          target="_blank"
-          rel="noreferrer"
-          className="font-mono text-xs text-primary hover:underline"
-        >
-          {shortAddr(u.user)}
-        </a>
-      ),
+      cell: (u) => <AccountLink address={u.user} />,
       sortValue: (u) => u.user,
     },
     { key: "inv", header: "INV staked", cell: (u) => (u.invStaked > 0 ? shortenNumber(u.invStaked, 2) : "—"), sortValue: (u) => u.invStaked },

@@ -67,7 +67,7 @@ import {
   defaultAleSlippage,
   maxLeverage,
   getCollateralToCoverDebt,
-  COVER_DEBT_MARGIN,
+  coverDebtMarginText,
 } from "@/lib/firm-ale";
 
 type Mode = "d&b" | "deposit" | "borrow" | "r&w" | "repay" | "withdraw";
@@ -595,7 +595,7 @@ export function BorrowForm({
   const debtReducedByDeleverage = Math.min(minDolaOut, position.debt);
 
   // pre-fill a deleverage that repays the whole debt: just enough collateral for
-  // the sale's minimum out to cover it, with COVER_DEBT_MARGIN to spare
+  // the sale's minimum out to cover it, with `coverDebtMargin` to spare
   async function fillCoverDebt() {
     if (!aleData) return;
     const req = ++coverDebtReq.current;
@@ -1058,7 +1058,7 @@ export function BorrowForm({
                   onClick={fillCoverDebt}
                   disabled={coverDebt.pending}
                   className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
-                  title={`Fill in just enough ${market.name} to sell to repay all your debt, with a ${(COVER_DEBT_MARGIN * 100).toFixed(1)}% margin`}
+                  title={`Fill in just enough ${market.name} to sell to repay all your debt, with a ${coverDebtMarginText(market)} margin`}
                 >
                   {coverDebt.pending ? (
                     <Loader2 className="size-3 animate-spin" />

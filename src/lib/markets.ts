@@ -53,6 +53,21 @@ export function isBtcOrEth(m: FirmMarket): boolean {
 export function isCurveConvex(m: FirmMarket): boolean {
   return /crv|cvx/i.test(m.name) && !/crvusd/i.test(m.name);
 }
+/** Stablecoins and stable LPs, the stable side of FiRM's collateral. */
+export function isStableCollateral(m: FirmMarket): boolean {
+  return isStableMarket(m) || isLpMarket(m);
+}
+
+export type StatsCategoryKey = "all" | "btceth" | "stables" | "nonstable";
+
+/** Collateral categories the stats tabs filter by. Stables and Non-stable split
+ *  the markets between them, so nothing lands in both. */
+export const STATS_CATEGORIES: { key: StatsCategoryKey; label: string; match: (m: FirmMarket) => boolean }[] = [
+  { key: "all", label: "All", match: () => true },
+  { key: "btceth", label: "BTC / ETH", match: isBtcOrEth },
+  { key: "stables", label: "Stables", match: isStableCollateral },
+  { key: "nonstable", label: "Non-stable", match: (m) => !isStableCollateral(m) },
+];
 
 // Logos for LP pool tokens (address → image), used to render dual-logo LP icons.
 // Sourced from the legacy variables/images.ts.
