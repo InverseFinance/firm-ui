@@ -135,6 +135,9 @@ export type FirmMarketLive = {
    *  spellings of the logo field. The UI falls back to asking Merkl directly
    *  when this is absent, as it was before this field shipped. */
   merklRewardTokens?: MerklRewardTokenEntry[] | null;
+  /** The campaign's page on Merkl, linked from the borrow-reward tooltips and
+   *  the Merkl rewards card. Optional: the links only show once it's set. */
+  merklUrl?: string | null;
   /** When the live Merkl campaign stops paying, in milliseconds since epoch.
    *  Null on markets without one. Note the unit: Merkl's own API reports this
    *  in seconds. */

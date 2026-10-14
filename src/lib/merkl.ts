@@ -53,23 +53,31 @@ async function merklGet<T>(path: string): Promise<T> {
 
 // ---------- reward tokens ----------
 
-/** What the UI needs to show a reward token: a logo and a name. */
-export type MerklRewardTokenDisplay = { symbol?: string; icon?: string };
+/** What the UI needs to show a reward token: a logo and a name, plus the address
+ *  when known, so a claimable reward can be matched back to its entry. */
+export type MerklRewardTokenDisplay = { address?: string; symbol?: string; icon?: string };
 
 /**
- * Reward tokens for a market, from the Inverse API's `merklRewardTokens`.
+ * Logos by symbol for reward tokens that arrive without one. Only a fallback:
+ * the icon in the markets API's `merklRewardTokens` wins whenever it's set.
+ */
+export const MERKL_REWARD_ICONS: Record<string, string> = {
+  BOLD: "https://assets.coingecko.com/coins/images/56069/standard/BOLD_logo.png?1748265087",
+};
+
+export const merklFallbackIcon = (symbol?: string) =>
+  symbol ? MERKL_REWARD_ICONS[symbol] : undefined;
+
+/**
+ * Parse a market's `merklRewardTokens` from the Inverse API, live campaign or not.
  *
  * Deliberately permissive. The field may carry bare addresses or objects, and
  * the logo key is spelled differently by different producers, so anything
- * recognisable is accepted and anything else is skipped rather than throwing. An
- * empty result means "ask Merkl instead", which is what `useMerklRewardTokens`
- * does — so this quietly takes over the moment the API carries the field.
+ * recognisable is accepted and anything else is skipped rather than throwing.
  */
-export function merklRewardTokensOf(
-  market: Pick<FirmMarket, "hasMerklRewards" | "merklRewardTokens"> | undefined,
+export function parseMerklRewardTokens(
+  raw: FirmMarket["merklRewardTokens"],
 ): MerklRewardTokenDisplay[] {
-  if (!market?.hasMerklRewards) return [];
-  const raw = market.merklRewardTokens;
   if (!Array.isArray(raw)) return [];
 
   const out: MerklRewardTokenDisplay[] = [];
@@ -77,21 +85,41 @@ export function merklRewardTokensOf(
     if (typeof entry === "string") {
       // an address resolves through the shared reward-token map; anything else
       // is taken as a symbol
-      const known = REWARD_TOKENS[entry.trim().toLowerCase()];
-      if (known) out.push({ symbol: known.symbol, icon: known.image });
-      else if (entry.trim() && !/^0x[0-9a-f]{40}$/i.test(entry.trim()))
-        out.push({ symbol: entry.trim() });
+      const value = entry.trim();
+      const known = REWARD_TOKENS[value.toLowerCase()];
+      if (known)
+        out.push({
+          address: value.toLowerCase(),
+          symbol: known.symbol,
+          icon: known.image || merklFallbackIcon(known.symbol),
+        });
+      else if (value && !/^0x[0-9a-f]{40}$/i.test(value))
+        out.push({ symbol: value, icon: merklFallbackIcon(value) });
       continue;
     }
     if (!entry || typeof entry !== "object") continue;
     const known = entry.address ? REWARD_TOKENS[entry.address.toLowerCase()] : undefined;
     const symbol = entry.symbol || known?.symbol;
-    const icon = entry.image || entry.icon || entry.logo || entry.logoURI || known?.image;
-    if (symbol || icon) out.push({ symbol, icon });
+    const icon =
+      entry.image || entry.icon || entry.logo || entry.logoURI || known?.image || merklFallbackIcon(symbol);
+    if (symbol || icon) out.push({ address: entry.address?.toLowerCase(), symbol, icon });
   }
   // an entry that carries neither a name nor a logo is worse than none: it would
   // count as "the API answered" and suppress the Merkl fallback
   return out.filter((t) => t.symbol || t.icon);
+}
+
+/**
+ * Reward tokens of a market's live campaign, from the Inverse API's
+ * `merklRewardTokens`. An empty result means "ask Merkl instead", which is what
+ * `useMerklRewardTokens` does — so this quietly takes over the moment the API
+ * carries the field.
+ */
+export function merklRewardTokensOf(
+  market: Pick<FirmMarket, "hasMerklRewards" | "merklRewardTokens"> | undefined,
+): MerklRewardTokenDisplay[] {
+  if (!market?.hasMerklRewards) return [];
+  return parseMerklRewardTokens(market.merklRewardTokens);
 }
 
 // ---------- campaigns ----------
@@ -185,6 +213,21 @@ export type MerklReward = {
    *  campaign, used when the reason string doesn't carry a market address */
   opportunityIds: string[];
 };
+
+/**
+ * Whether a reward was earned on a market's campaign: by the market address when
+ * Merkl's `reason` names one, else by the opportunity id, which the market's
+ * `merklUrl` page carries as a path segment.
+ */
+export function isMerklRewardForMarket(
+  reward: Pick<MerklReward, "markets" | "opportunityIds">,
+  market: Pick<FirmMarket, "address" | "merklUrl">,
+): boolean {
+  if (reward.markets.includes(market.address.toLowerCase())) return true;
+  if (!market.merklUrl || reward.opportunityIds.length === 0) return false;
+  const segments = market.merklUrl.split(/[/?#]/);
+  return reward.opportunityIds.some((id) => segments.includes(id));
+}
 
 /** Pull the market address out of a reason like `FIRM_DEBT_0xabc…`. */
 function marketsFromBreakdowns(reward: MerklUserReward): string[] {

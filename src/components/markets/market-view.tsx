@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { BorrowForm } from "@/components/markets/borrow-form";
 import { RewardsCard } from "@/components/markets/rewards-card";
-import { merklEndsText } from "@/components/markets/merkl-badge";
+import { MerklLink, merklEndsText } from "@/components/markets/merkl-badge";
 import { useMerklRewardTokens } from "@/hooks/use-merkl";
 import { MerklRewardsCard } from "@/components/markets/merkl-rewards-card";
 import { GovCard } from "@/components/markets/gov-card";
@@ -158,7 +158,10 @@ export function MarketView({ marketName }: { marketName: string }) {
           </div>
         </div>
         <div className="text-right">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">Fixed rate</div>
+          {/* the rewards float with total borrowing, so the rate net of them isn't fixed */}
+          <div className="text-xs uppercase tracking-wide text-muted-foreground">
+            {merklBorrowApr > 0 ? "Rate" : "Fixed rate"}
+          </div>
           {hasBorrowRebate ? (
             <TooltipProvider delayDuration={200}>
               <Tooltip>
@@ -186,6 +189,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                     {merklEndsAt ? ` until the campaign ${merklEndsAt}` : ""}. Rewards are claimed
                     from Merkl, so they don&apos;t pay down your debt on their own.
                   </p>
+                  <MerklLink url={market.merklUrl} className="mt-1.5 text-sm" />
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
@@ -308,6 +312,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                   your borrowing cost and a more levered position earns more of it. The rate floats
                   as total borrowing changes. Claim them from the Merkl rewards card below.
                 </p>
+                <MerklLink url={market.merklUrl} className="mt-1.5 text-sm" />
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>

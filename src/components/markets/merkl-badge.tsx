@@ -1,5 +1,6 @@
 "use client";
 
+import { ExternalLink } from "lucide-react";
 import {
   Tooltip,
   TooltipContent,
@@ -27,6 +28,41 @@ export function merklEndsText(endsAt: number | null | undefined): string | null 
   if (days < 2) return "ends tomorrow";
   if (days < 14) return `ends in ${Math.round(days)} days`;
   return `ends ${formatDate(endsAt)}`;
+}
+
+/**
+ * Link out to the campaign's page on Merkl (`merklUrl` from the markets API);
+ * renders nothing until the API sends one.
+ *
+ * Stops propagation because it sits in tooltips over rows that are links
+ * themselves: React bubbles through the tooltip's portal, so the row would
+ * otherwise swallow the click and open the market instead.
+ */
+export function MerklLink({
+  url,
+  className,
+  children = "View campaign on Merkl",
+}: {
+  url?: string | null;
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      className={cn(
+        "inline-flex items-center gap-1 font-medium text-primary underline underline-offset-2 hover:opacity-80",
+        className,
+      )}
+    >
+      {children}
+      <ExternalLink className="size-3 shrink-0" />
+    </a>
+  );
 }
 
 /**
@@ -119,6 +155,7 @@ export function MerklBadge({
             The rate floats as total borrowing changes, and rewards are claimed from Merkl rather
             than accruing to your position.
           </p>
+          <MerklLink url={market.merklUrl} className="mt-1.5 text-xs" />
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

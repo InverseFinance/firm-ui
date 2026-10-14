@@ -6,6 +6,8 @@ import { useAccount } from "wagmi";
 import {
   fetchMerklCampaigns,
   fetchMerklRewards,
+  isMerklRewardForMarket,
+  merklFallbackIcon,
   merklRewardTokensOf,
   type MerklReward,
   type MerklRewardTokenDisplay,
@@ -54,7 +56,12 @@ export function useMerklRewardTokens(
   if (fromApi.length > 0) return fromApi;
   const campaign = campaigns[market.address?.toLowerCase()];
   if (!campaign?.rewardSymbol && !campaign?.rewardIcon) return [];
-  return [{ symbol: campaign.rewardSymbol, icon: campaign.rewardIcon }];
+  return [
+    {
+      symbol: campaign.rewardSymbol,
+      icon: campaign.rewardIcon || merklFallbackIcon(campaign.rewardSymbol),
+    },
+  ];
 }
 
 export type MerklRewardsResult = {
@@ -108,14 +115,15 @@ export function filterMerklRewardsByMarket(
   rewards: MerklReward[],
   market: FirmMarket | undefined,
 ): { rewards: MerklReward[]; sharedWithOtherMarkets: boolean } {
-  const address = market?.address?.toLowerCase();
-  if (!address) return { rewards: [], sharedWithOtherMarkets: false };
+  if (!market?.address) return { rewards: [], sharedWithOtherMarkets: false };
 
-  const matching = rewards.filter((r) => r.markets.includes(address));
-  // Merkl's `reason` format isn't contractual, so a campaign whose reason omits
-  // the market address would otherwise make this card claim the account has
-  // nothing — a worse error than showing a figure that's slightly too broad.
-  // Fall back to the account's whole FiRM balance, labelled as shared.
+  // by the market address in Merkl's reason, or the opportunity id in `merklUrl`
+  const matching = rewards.filter((r) => isMerklRewardForMarket(r, market));
+  // Merkl's `reason` format isn't contractual, so a reward that names no market,
+  // on a market without a `merklUrl` to match it by, would otherwise make this
+  // card claim the account has nothing — a worse error than showing a figure
+  // that's slightly too broad. Fall back to the account's whole FiRM balance,
+  // labelled as shared.
   const unattributable = matching.length === 0 && rewards.length > 0;
   const shown = unattributable ? rewards : matching;
 

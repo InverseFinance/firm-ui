@@ -8,14 +8,24 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFirmAction } from "@/hooks/use-firm-actions";
+import { useMarkets } from "@/hooks/use-markets";
 import { useMerklRewards, filterMerklRewardsByMarket } from "@/hooks/use-merkl";
-import { txClaimMerklRewards } from "@/lib/merkl";
-import type { MerklReward } from "@/lib/merkl";
+import { MerklLink } from "@/components/markets/merkl-badge";
+import {
+  isMerklRewardForMarket,
+  merklFallbackIcon,
+  parseMerklRewardTokens,
+  txClaimMerklRewards,
+} from "@/lib/merkl";
+import type { MerklReward, MerklRewardTokenDisplay } from "@/lib/merkl";
 import { formatDollar, shortenNumber } from "@/lib/format";
 
-function TokenIcon({ icon, symbol }: { icon?: string; symbol: string }) {
-  const [errored, setErrored] = useState(false);
-  if (!icon || errored) {
+/** Logo from a list of candidates, best first: moves to the next one when an image
+ *  fails to load, and to the symbol's initials once none is left. */
+function TokenIcon({ icons, symbol }: { icons: string[]; symbol: string }) {
+  const [failed, setFailed] = useState(0);
+  const icon = icons[failed];
+  if (!icon) {
     return (
       <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-[9px] font-semibold text-secondary-foreground">
         {symbol.slice(0, 3).toUpperCase()}
@@ -29,17 +39,31 @@ function TokenIcon({ icon, symbol }: { icon?: string; symbol: string }) {
       alt={symbol}
       width={24}
       height={24}
-      onError={() => setErrored(true)}
+      onError={() => setFailed((n) => n + 1)}
       className="size-6 shrink-0 rounded-full bg-secondary object-contain"
     />
   );
 }
 
-function RewardRow({ reward }: { reward: MerklReward }) {
+/**
+ * A reward's logo candidates: its entry in the markets API's `merklRewardTokens`
+ * first, then MERKL_REWARD_ICONS, and Merkl's own icon only as a last resort.
+ */
+function rewardIcons(reward: MerklReward, tokens: MerklRewardTokenDisplay[]): string[] {
+  const token = reward.token.toLowerCase();
+  const fromApi =
+    tokens.find((t) => t.address === token) ?? tokens.find((t) => t.symbol === reward.symbol);
+  const candidates = [fromApi?.icon, merklFallbackIcon(reward.symbol), reward.icon];
+  return [...new Set(candidates.filter((icon): icon is string => !!icon))];
+}
+
+function RewardRow({ reward, tokens }: { reward: MerklReward; tokens: MerklRewardTokenDisplay[] }) {
+  const icons = rewardIcons(reward, tokens);
   return (
     <div className="flex items-center justify-between py-2 text-sm">
       <span className="flex items-center gap-2 font-medium">
-        <TokenIcon icon={reward.icon || ICONS[reward.symbol]} symbol={reward.symbol} />
+        {/* keyed on the candidates so a late-loading API icon restarts the fallback walk */}
+        <TokenIcon key={icons.join("|")} icons={icons} symbol={reward.symbol} />
         {reward.symbol}
       </span>
       <span className="text-right tabular-nums">
@@ -59,10 +83,6 @@ function RewardRow({ reward }: { reward: MerklReward }) {
       </span>
     </div>
   );
-}
-
-const ICONS = {
-  BOLD: 'https://assets.coingecko.com/coins/images/56069/standard/BOLD_logo.png?1748265087',
 }
 
 /**
@@ -86,6 +106,7 @@ export function MerklRewardsCard({
   const { isConnected } = useAccount();
   const { rewards: allRewards, isLoading, refetch } = useMerklRewards(isConnected);
   const { run, isPending } = useFirmAction(refetch);
+  const { markets } = useMarkets();
 
   const scoped = market
     ? filterMerklRewardsByMarket(allRewards, market)
@@ -95,6 +116,19 @@ export function MerklRewardsCard({
   // Only render where a campaign is actually live: on a market page that's the
   // market's own flag, on the dashboard it's having something to show.
   if (market ? !market.hasMerklRewards : rewards.length === 0 && !isLoading) return null;
+
+  // a logo follows its token, so any market's `merklRewardTokens` entry can supply
+  // it — this card's own market first
+  const tokens = (market ? [market, ...markets] : markets).flatMap((m) =>
+    parseMerklRewardTokens(m.merklRewardTokens),
+  );
+  // the campaign pages behind what's shown: this market's, or on the dashboard
+  // each market a listed reward was earned on
+  const campaignMarkets = (
+    market
+      ? [market]
+      : markets.filter((m) => rewards.some((r) => isMerklRewardForMarket(r, m)))
+  ).filter((m) => !!m.merklUrl);
 
   const claimable = rewards.filter((r) => r.claimable > 0 && r.proofs.length > 0);
   const totalUsd = claimable.reduce((s, r) => s + r.claimableUsd, 0);
@@ -133,7 +167,7 @@ export function MerklRewardsCard({
           <>
             <div className="divide-y divide-border/60">
               {rewards.map((r) => (
-                <RewardRow key={r.token} reward={r} />
+                <RewardRow key={r.token} reward={r} tokens={tokens} />
               ))}
             </div>
 
@@ -163,6 +197,16 @@ export function MerklRewardsCard({
                   : "Nothing to claim yet"}
             </Button>
           </>
+        )}
+
+        {campaignMarkets.length > 0 && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            {campaignMarkets.map((m) => (
+              <MerklLink key={m.address} url={m.merklUrl}>
+                {campaignMarkets.length > 1 ? `${m.name} campaign on Merkl` : "View campaign on Merkl"}
+              </MerklLink>
+            ))}
+          </div>
         )}
       </CardContent>
     </Card>
