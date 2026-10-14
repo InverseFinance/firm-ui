@@ -365,6 +365,80 @@ export async function getLeverageDownImpact(
   return { dolaAmount: Number(formatUnits(BigInt(q.buyAmount), 18)), collateralAmount: collateralToWithdraw };
 }
 
+/**
+ * Headroom over the debt when sizing a sale to repay all of it: the form
+ * re-quotes while the user reviews and the tx swaps on a fresh quote, so an
+ * amount that only just covers could drift short and leave a sliver of debt.
+ */
+export const COVER_DEBT_MARGIN = 0.005;
+
+export type CoverDebtSale = {
+  /** collateral to sell, as the exact decimal string the deleverage tx takes */
+  amount: string;
+  collateral: number;
+  /** DOLA the sale is quoted at (before slippage), from the quote that sized it */
+  dolaOut: number;
+  /** whether the sale's minimum out repays the whole debt — false only when even
+   *  selling every last unit of collateral falls short */
+  covers: boolean;
+  errorMsg?: string;
+};
+
+/**
+ * How much collateral to sell for the sale's minimum DOLA out (quote less
+ * slippage) to repay `debt` in full, with COVER_DEBT_MARGIN to spare.
+ *
+ * The oracle price gives a first guess, then real quotes calibrate it: bigger
+ * trades price a little worse, so each pass rescales on the rate the last size
+ * actually got, nudged up, until a re-quote confirms it covers. Capped at the
+ * deposits, which then go in as their exact balance.
+ */
+export async function getCollateralToCoverDebt(
+  market: FirmMarket,
+  aleData: AleData,
+  debt: number,
+  depositsRaw: bigint,
+  slippagePerc: string,
+  dolaPrice = 1,
+): Promise<CoverDebtSale> {
+  const decimals = market.decimals ?? 18;
+  const deposits = Number(formatUnits(depositsRaw, decimals));
+  const slipFactor = 1 - (parseFloat(slippagePerc) || 0) / 100;
+  const target = debt * (1 + COVER_DEBT_MARGIN);
+  // rounded up at 8 places at most; everything goes in as the exact balance so
+  // rounding can't ask the escrow for more than it holds
+  const sale = (collateral: number, dolaOut: number, covers: boolean): CoverDebtSale => {
+    const places = Math.min(decimals, 8);
+    const rounded = (Math.ceil(collateral * 10 ** places) / 10 ** places).toFixed(places);
+    const sellsAll = parseFloat(rounded) >= deposits;
+    return {
+      amount: sellsAll
+        ? formatUnits(depositsRaw, decimals)
+        : places > 0
+          ? rounded.replace(/\.?0+$/, "")
+          : rounded,
+      collateral: sellsAll ? deposits : collateral,
+      dolaOut,
+      covers,
+    };
+  };
+
+  let collateral = Math.min(deposits, (target * dolaPrice) / ((market.price || 1) * slipFactor));
+  for (let round = 0; round < 4; round++) {
+    const impact = await getLeverageDownImpact(market, aleData, collateral, slippagePerc, dolaPrice);
+    if (impact.errorMsg || !(impact.dolaAmount > 0)) {
+      return { amount: "", collateral: 0, dolaOut: 0, covers: false, errorMsg: impact.errorMsg || "Quote failed" };
+    }
+    const minOut = impact.dolaAmount * slipFactor;
+    // the oracle guess is only a starting point, an amount counts once a quote
+    // for exactly that size confirms it
+    if (round > 0 && minOut >= target) return sale(collateral, impact.dolaAmount, true);
+    if (collateral >= deposits) return sale(deposits, impact.dolaAmount, minOut >= debt);
+    collateral = Math.min(deposits, collateral * (target / minOut) * 1.001);
+  }
+  return { amount: "", collateral: 0, dolaOut: 0, covers: false, errorMsg: "Quotes kept moving, try again" };
+}
+
 /** Vault share → underlying exchange rate for yv-/ERC4626 collaterals (1 if n/a). */
 export async function fetchUnderlyingExRate(market: FirmMarket): Promise<number> {
   if (!market.underlyingWithPricePerShare) return 1;

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { AlertTriangle, Info, Loader2, Settings2, TrendingDown, TrendingUp, Zap } from "lucide-react";
+import { AlertTriangle, Calculator, Info, Loader2, Settings2, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -61,7 +61,14 @@ import {
   txDepositNativeAndBorrowWithDbr,
   txRepayAndWithdrawNative,
 } from "@/lib/firm-tx";
-import { txLeverageUp, txLeverageDown, defaultAleSlippage, maxLeverage } from "@/lib/firm-ale";
+import {
+  txLeverageUp,
+  txLeverageDown,
+  defaultAleSlippage,
+  maxLeverage,
+  getCollateralToCoverDebt,
+  COVER_DEBT_MARGIN,
+} from "@/lib/firm-ale";
 
 type Mode = "d&b" | "deposit" | "borrow" | "r&w" | "repay" | "withdraw";
 
@@ -407,7 +414,16 @@ export function BorrowForm({
   const [useLeverage, setUseLeverage] = useState(false);
   const [levModalOpen, setLevModalOpen] = useState(false);
   const levWasEnabled = useRef(false);
+  // "Cover full debt" sizes a deleverage sale by quoting, so it runs async;
+  // `shortfallAt` is the amount it filled when even selling everything falls short
+  const [coverDebt, setCoverDebt] = useState<{ pending: boolean; error?: string; shortfallAt?: string }>({
+    pending: false,
+  });
+  const coverDebtReq = useRef(0);
   const handleLeverageToggle = (v: boolean, isUp: boolean) => {
+    // a sizing still in flight belongs to the mode being left
+    coverDebtReq.current++;
+    setCoverDebt({ pending: false });
     setUseLeverage(v);
     // only open the modal on first enable for leverage-up
     if (v && isUp && !levWasEnabled.current) {
@@ -577,6 +593,29 @@ export function BorrowForm({
   const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;
   const minDolaOut = downDolaOut * slipFactor;
   const debtReducedByDeleverage = Math.min(minDolaOut, position.debt);
+
+  // pre-fill a deleverage that repays the whole debt: just enough collateral for
+  // the sale's minimum out to cover it, with COVER_DEBT_MARGIN to spare
+  async function fillCoverDebt() {
+    if (!aleData) return;
+    const req = ++coverDebtReq.current;
+    setCoverDebt({ pending: true });
+    const res = await getCollateralToCoverDebt(
+      market,
+      aleData,
+      position.debt,
+      position.depositsRaw,
+      aleSlippage,
+      dolaPrice,
+    ).catch(() => ({ amount: "", covers: false, errorMsg: "Quote failed" }));
+    if (req !== coverDebtReq.current) return;
+    if (res.errorMsg) return setCoverDebt({ pending: false, error: res.errorMsg });
+
+    setCol(res.amount);
+    // the sale repays everything: wallet DOLA on top would repay more than the debt, which reverts
+    setDebt("");
+    setCoverDebt({ pending: false, shortfallAt: res.covers ? undefined : res.amount });
+  }
 
   // --- sell DBR while repaying ----------------------------------------------
   const dbrPriceData = useDbrPrice();
@@ -1013,6 +1052,21 @@ export function BorrowForm({
                 >
                   <Zap className="size-3" /> Zap in
                 </button>
+              ) : leverageDownActive && position.debt > 0 && position.deposits > 0 ? (
+                <button
+                  type="button"
+                  onClick={fillCoverDebt}
+                  disabled={coverDebt.pending}
+                  className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
+                  title={`Fill in just enough ${market.name} to sell to repay all your debt, with a ${(COVER_DEBT_MARGIN * 100).toFixed(1)}% margin`}
+                >
+                  {coverDebt.pending ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : (
+                    <Calculator className="size-3" />
+                  )}
+                  {coverDebt.pending ? "Calculating…" : "Cover full debt"}
+                </button>
               ) : undefined
             }
           />
@@ -1046,6 +1100,17 @@ export function BorrowForm({
           />
         )}
       </div>
+
+      {leverageDownActive && coverDebt.error && (
+        <Msg tone="error">Couldn&apos;t size a sale that covers your debt: {coverDebt.error}</Msg>
+      )}
+      {/* only while the filled amount is untouched — once edited it's the user's call */}
+      {leverageDownActive && coverDebt.shortfallAt === col && (
+        <Msg tone="warn">
+          Selling all your {market.name} wouldn&apos;t repay your whole debt at the current quote. Repay
+          part of it from your wallet first (Repay tab), then close the rest here.
+        </Msg>
+      )}
 
       {/* contract / multisig borrowing on FiRM is gated by a whitelist — flag it right under the borrow input */}
       {(isDebtBorrow(mode) || leverageUpActive) && isNotWhitelistedContract && (

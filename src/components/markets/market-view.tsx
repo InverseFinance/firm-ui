@@ -8,6 +8,7 @@ import {
   BarChart3,
   ChevronDown,
   ChevronUp,
+  Eraser,
   ExternalLink,
   Flame,
   Info,
@@ -18,7 +19,7 @@ import {
 import { useMarket, useDbrPrice } from "@/hooks/use-markets";
 import { useAccountPosition, useAccountDbr } from "@/hooks/use-account-position";
 import { useAleData } from "@/hooks/use-ale";
-import { ExitPositionModal } from "@/components/markets/exit-position-modal";
+import { SellCollateralModal, type SellCollateralMode } from "@/components/markets/sell-collateral-modal";
 import {
   activeMerklBorrowApr,
   effectiveBorrowApr,
@@ -62,7 +63,13 @@ export function MarketView({ marketName }: { marketName: string }) {
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
   const { aleData } = useAleData(market);
   const merklRewardTokens = useMerklRewardTokens(market);
-  const [exitOpen, setExitOpen] = useState(false);
+  // the mode outlives the dialog closing, so its content doesn't swap mid-animation
+  const [sellMode, setSellMode] = useState<SellCollateralMode>("exit");
+  const [sellOpen, setSellOpen] = useState(false);
+  const openSellModal = (mode: SellCollateralMode) => {
+    setSellMode(mode);
+    setSellOpen(true);
+  };
   const [showMore, setShowMore] = useState(false);
 
   if (isLoading) {
@@ -404,13 +411,14 @@ export function MarketView({ marketName }: { marketName: string }) {
           </CardHeader>
           <CardContent className="space-y-4">
             {canExit && (
-              <Button
-                variant="outline"
-                className="w-full gap-1.5"
-                onClick={() => setExitOpen(true)}
-              >
-                <LogOut className="size-4" /> Sell collateral &amp; exit position
-              </Button>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Button variant="outline" className="w-full gap-1.5" onClick={() => openSellModal("clearDebt")}>
+                  <Eraser className="size-4" /> Sell &amp; clear debt
+                </Button>
+                <Button variant="outline" className="w-full gap-1.5" onClick={() => openSellModal("exit")}>
+                  <LogOut className="size-4" /> Sell &amp; exit position
+                </Button>
+              </div>
             )}
             <BorrowForm market={market} position={position} accountDbr={accountDbr} onDone={refetch} />
           </CardContent>
@@ -554,13 +562,14 @@ export function MarketView({ marketName }: { marketName: string }) {
       </div>
 
       {canExit && aleData && (
-        <ExitPositionModal
+        <SellCollateralModal
+          mode={sellMode}
           market={market}
           position={position}
           accountDbr={accountDbr}
           aleData={aleData}
-          open={exitOpen}
-          onOpenChange={setExitOpen}
+          open={sellOpen}
+          onOpenChange={setSellOpen}
           onDone={refetch}
         />
       )}

@@ -3,9 +3,11 @@
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   fetchAleData,
+  getCollateralToCoverDebt,
   getLeverageUpImpact,
   getLeverageDownImpact,
   type AleData,
+  type CoverDebtSale,
   type LeverageImpact,
 } from "@/lib/firm-ale";
 import type { FirmMarket } from "@/types/firm";
@@ -92,4 +94,31 @@ export function useLeverageDownImpact(
   // "loading" while first-fetching OR while showing stale data for changed inputs
   // (keepPreviousData) — but NOT during a same-key background refetch (no flicker)
   return { impact: query.data, isLoading: (query.isFetching && !query.data) || query.isPlaceholderData };
+}
+
+/**
+ * The sale that repays a position's whole debt (see `getCollateralToCoverDebt`),
+ * re-sized on the same cadence as the deleverage quote so the amount keeps
+ * covering while it's on screen.
+ */
+export function useCoverDebtSale(
+  market: FirmMarket | undefined,
+  aleData: AleData | undefined,
+  debt: number,
+  depositsRaw: bigint,
+  slippagePerc: string,
+  dolaPrice: number,
+  enabled: boolean,
+): { sale: CoverDebtSale | undefined; isLoading: boolean } {
+  const query = useQuery({
+    // bigint doesn't survive the key hash, hence the string
+    queryKey: ["firm", "cover-debt", market?.address, debt.toFixed(6), depositsRaw.toString(), slippagePerc],
+    enabled: enabled && !!market && !!aleData && debt > 0 && depositsRaw > 0n,
+    queryFn: () =>
+      getCollateralToCoverDebt(market!, aleData!, debt, depositsRaw, slippagePerc, dolaPrice),
+    staleTime: 20_000,
+    refetchInterval: 30_000,
+    placeholderData: keepPreviousData,
+  });
+  return { sale: query.data, isLoading: (query.isFetching && !query.data) || query.isPlaceholderData };
 }
