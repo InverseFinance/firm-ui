@@ -416,7 +416,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                   <Eraser className="size-4" /> Sell &amp; clear debt
                 </Button>
                 <Button variant="outline" className="w-full gap-1.5" onClick={() => openSellModal("exit")}>
-                  <LogOut className="size-4" /> Sell &amp; exit position
+                  <LogOut className="size-4" /> Sell all &amp; exit position
                 </Button>
               </div>
             )}
