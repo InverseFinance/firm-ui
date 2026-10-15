@@ -422,9 +422,15 @@ export function BorrowForm({
   const [levModalOpen, setLevModalOpen] = useState(false);
   const [delevModalOpen, setDelevModalOpen] = useState(false);
   const levWasEnabled = useRef(false);
-  // "Cover full debt" sizes a deleverage sale by quoting, so it runs async;
-  // `shortfallAt` is the amount it filled when even selling everything falls short
-  const [coverDebt, setCoverDebt] = useState<{ pending: boolean; error?: string; shortfallAt?: string }>({
+  // "Cover full debt" sizes a deleverage sale by quoting, so it runs async. It
+  // records the amount it filled: `coveredAt` when that repays the whole debt,
+  // `shortfallAt` when even selling everything falls short
+  const [coverDebt, setCoverDebt] = useState<{
+    pending: boolean;
+    error?: string;
+    coveredAt?: string;
+    shortfallAt?: string;
+  }>({
     pending: false,
   });
   const coverDebtReq = useRef(0);
@@ -626,7 +632,11 @@ export function BorrowForm({
     setCol(res.amount);
     // the sale repays everything: wallet DOLA on top would repay more than the debt, which reverts
     setDebt("");
-    setCoverDebt({ pending: false, shortfallAt: res.covers ? undefined : res.amount });
+    setCoverDebt(
+      res.covers
+        ? { pending: false, coveredAt: res.amount }
+        : { pending: false, shortfallAt: res.amount },
+    );
   }
 
   // the "Cover full debt" control and its notes, shared by the form and the deleverage modal
@@ -669,12 +679,22 @@ export function BorrowForm({
   const positionEquityUsd = positionWorthUsd - position.debt;
   const positionLevel = estimatedLeverage(positionWorthUsd, position.debt);
   const canSlideDeleverage = position.debt > 0 && positionLevel !== null && positionLevel > 1.005;
-  const deleverageLevel = canSlideDeleverage
-    ? Math.min(
-        positionLevel!,
-        Math.max(1, ((position.deposits - colNum) * market.price) / positionEquityUsd),
-      )
-    : 1;
+  // A sale that repays the whole debt leaves exactly 1x. Read off the oracle
+  // price instead, an amount sized on a better-than-oracle quote would sit a
+  // hair above it (1.01x), so say it outright: while the cover sizing runs (so a
+  // slider dropped at 1x doesn't spring back meanwhile), for the amount it
+  // filled (until edited), and whenever the quote shows the debt cleared.
+  const clearsDebt =
+    coverDebt.pending ||
+    (!!coverDebt.coveredAt && col === coverDebt.coveredAt) ||
+    (leverageDownActive && colNum > 0 && !!downImpact && !downLoading && minDolaOut >= position.debt);
+  const deleverageLevel =
+    canSlideDeleverage && !clearsDebt
+      ? Math.min(
+          positionLevel!,
+          Math.max(1, ((position.deposits - colNum) * market.price) / positionEquityUsd),
+        )
+      : 1;
   const setDeleverageFromSlider = (level: number) => {
     // the slider snaps to 0.01, so its top can sit a hair under the current level:
     // half a step of tolerance keeps that from selling anything
