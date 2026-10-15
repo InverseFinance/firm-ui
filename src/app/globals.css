@@ -282,8 +282,11 @@
   --success: #00e08a; --warning: #f5d90a;
   --border: #1f3a30; --input: #1f3a30; --ring: #00e08a;
 }
-:root[data-skin="terminal"] :is(.rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) {
+/*:root[data-skin="terminal"] :is(.rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) {
   border-radius: 0 !important;
+}*/
+:root :is(.rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl) {
+  border-radius: 7.5px !important;
 }
 :root[data-skin="terminal"] h1,
 :root[data-skin="terminal"] h2 { letter-spacing: -0.01em; }
