@@ -42,7 +42,7 @@ import {
   marketNetApy,
   marketSupplyApy,
 } from "@/lib/firm-math";
-import { formatNumber, shortenNumber } from "@/lib/format";
+import { formatLeverage, formatNumber, shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   txDeposit,
@@ -116,6 +116,13 @@ function Msg({ tone, children }: { tone: "error" | "warn" | "info"; children: Re
       <div>{children}</div>
     </div>
   );
+}
+
+/** A collateral amount as an input string, at 6 places at most. */
+function toAmountInput(value: number, decimals: number): string {
+  const places = Math.min(decimals, 6);
+  const fixed = value.toFixed(places);
+  return places > 0 ? fixed.replace(/\.?0+$/, "") : fixed;
 }
 
 /** Round down to the nearest `precision` (100 or 1000). */
@@ -413,6 +420,7 @@ export function BorrowForm({
   // leverage
   const [useLeverage, setUseLeverage] = useState(false);
   const [levModalOpen, setLevModalOpen] = useState(false);
+  const [delevModalOpen, setDelevModalOpen] = useState(false);
   const levWasEnabled = useRef(false);
   // "Cover full debt" sizes a deleverage sale by quoting, so it runs async;
   // `shortfallAt` is the amount it filled when even selling everything falls short
@@ -425,13 +433,17 @@ export function BorrowForm({
     coverDebtReq.current++;
     setCoverDebt({ pending: false });
     setUseLeverage(v);
-    // only open the modal on first enable for leverage-up
+    // the settings modal opens on first enable only
     if (v && isUp && !levWasEnabled.current) {
       // default to DOLA if user has DOLA but no collateral
       if (canDepositDola && dolaBalance > 0 && position.collateralBalance <= 0) {
         setDepositAsset("dola");
       }
       setLevModalOpen(true);
+    }
+    // without debt there's no level to bring down, the plain sale fields do
+    if (v && !isUp && !levWasEnabled.current && position.debt > 0 && position.deposits > 0) {
+      setDelevModalOpen(true);
     }
     levWasEnabled.current = v;
   };
@@ -617,6 +629,63 @@ export function BorrowForm({
     setCoverDebt({ pending: false, shortfallAt: res.covers ? undefined : res.amount });
   }
 
+  // the "Cover full debt" control and its notes, shared by the form and the deleverage modal
+  const coverDebtButton =
+    position.debt > 0 && position.deposits > 0 ? (
+      <button
+        type="button"
+        onClick={fillCoverDebt}
+        disabled={coverDebt.pending}
+        className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
+        title={`Fill in just enough ${market.name} to sell to repay all your debt, with a ${coverDebtMarginText(market)} margin`}
+      >
+        {coverDebt.pending ? <Loader2 className="size-3 animate-spin" /> : <Calculator className="size-3" />}
+        {coverDebt.pending ? "Calculating…" : "Cover full debt"}
+      </button>
+    ) : undefined;
+  const coverDebtNotes = leverageDownActive && (
+    <>
+      {coverDebt.error && (
+        <Msg tone="error">Couldn&apos;t size a sale that covers your debt: {coverDebt.error}</Msg>
+      )}
+      {/* only while the filled amount is untouched — once edited it's the user's call */}
+      {coverDebt.shortfallAt === col && (
+        <Msg tone="warn">
+          Selling all your {market.name} wouldn&apos;t repay your whole debt at the current quote. Repay
+          part of it from your wallet first (Repay tab), then close the rest here.
+        </Msg>
+      )}
+    </>
+  );
+
+  // --- deleverage level -------------------------------------------------------
+  // The slider works on the same leveraged level as leverage-up (deposits ÷
+  // equity, DOLA counted at $1 as everywhere else). Selling collateral to repay
+  // debt takes the same value off both sides, so equity holds and the level falls
+  // with the deposits: selling x leaves (deposits − x) × price ÷ equity, and 1x is
+  // debt-free. The level is read off the amount to sell, so the slider and the
+  // typed amount can't disagree.
+  const positionWorthUsd = position.deposits * (market.price || 0);
+  const positionEquityUsd = positionWorthUsd - position.debt;
+  const positionLevel = estimatedLeverage(positionWorthUsd, position.debt);
+  const canSlideDeleverage = position.debt > 0 && positionLevel !== null && positionLevel > 1.005;
+  const deleverageLevel = canSlideDeleverage
+    ? Math.min(
+        positionLevel!,
+        Math.max(1, ((position.deposits - colNum) * market.price) / positionEquityUsd),
+      )
+    : 1;
+  const setDeleverageFromSlider = (level: number) => {
+    // the slider snaps to 0.01, so its top can sit a hair under the current level:
+    // half a step of tolerance keeps that from selling anything
+    if (level >= positionLevel! - 0.005) return setCol("");
+    // debt-free is the one level the oracle price can't size: the sale has to
+    // cover the debt at the real quote, so the floor runs the quoted sizing
+    if (level <= 1.005) return void fillCoverDebt();
+    const sell = position.deposits - (level * positionEquityUsd) / market.price;
+    setCol(sell > 0 ? toAmountInput(sell, market.decimals ?? 18) : "");
+  };
+
   // --- sell DBR while repaying ----------------------------------------------
   const dbrPriceData = useDbrPrice();
   const dbrPriceInDola = dbrPriceData?.priceDola ?? 0;
@@ -675,6 +744,13 @@ export function BorrowForm({
           ? debtNum + dbrCostNum
           : -debtNum
         : 0;
+  // where a deleverage actually lands, from the quoted sale rather than the slider
+  const delevAfterLevel = leverageDownActive
+    ? estimatedLeverage(
+        Math.max(0, position.deposits + depositsDelta) * market.price,
+        Math.max(0, position.debt + debtDelta),
+      )
+    : null;
 
   // --- max values -----------------------------------------------------------
   const maxBorrow = useMemo(
@@ -901,10 +977,10 @@ export function BorrowForm({
                 </span>
               </label>
 
-              {useLeverage && isUp && !disabled && (
+              {useLeverage && !disabled && (
                 <button
                   type="button"
-                  onClick={() => setLevModalOpen(true)}
+                  onClick={() => (isUp ? setLevModalOpen(true) : setDelevModalOpen(true))}
                   className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                 >
                   <Settings2 className="size-3" />
@@ -939,6 +1015,29 @@ export function BorrowForm({
                       )}
                     </p>
                   </>
+                )}
+              </div>
+            )}
+
+            {useLeverage && !isUp && leverageDownActive && colNum > 0 && (
+              <div className="mt-1.5 text-xs tabular-nums text-muted-foreground">
+                {downLoading ? (
+                  <p>Fetching quote…</p>
+                ) : (
+                  <p className="flex items-center justify-between">
+                    <span>
+                      {/* where the sale actually lands, from the quote rather than the slider's estimate */}
+                      <span className="font-bold text-primary">
+                        {formatLeverage(positionLevel)} → {formatLeverage(delevAfterLevel)}
+                      </span>
+                      {" · "}
+                      <span className="font-bold text-foreground">
+                        {formatNumber(debtReducedByDeleverage + debtNum, 2)}
+                      </span>{" "}
+                      DOLA repaid
+                    </span>
+                    <span>Max slippage <span className="font-bold text-foreground">{aleSlippage}%</span></span>
+                  </p>
                 )}
               </div>
             )}
@@ -1052,21 +1151,8 @@ export function BorrowForm({
                 >
                   <Zap className="size-3" /> Zap in
                 </button>
-              ) : leverageDownActive && position.debt > 0 && position.deposits > 0 ? (
-                <button
-                  type="button"
-                  onClick={fillCoverDebt}
-                  disabled={coverDebt.pending}
-                  className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
-                  title={`Fill in just enough ${market.name} to sell to repay all your debt, with a ${coverDebtMarginText(market)} margin`}
-                >
-                  {coverDebt.pending ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : (
-                    <Calculator className="size-3" />
-                  )}
-                  {coverDebt.pending ? "Calculating…" : "Cover full debt"}
-                </button>
+              ) : leverageDownActive ? (
+                coverDebtButton
               ) : undefined
             }
           />
@@ -1101,16 +1187,7 @@ export function BorrowForm({
         )}
       </div>
 
-      {leverageDownActive && coverDebt.error && (
-        <Msg tone="error">Couldn&apos;t size a sale that covers your debt: {coverDebt.error}</Msg>
-      )}
-      {/* only while the filled amount is untouched — once edited it's the user's call */}
-      {leverageDownActive && coverDebt.shortfallAt === col && (
-        <Msg tone="warn">
-          Selling all your {market.name} wouldn&apos;t repay your whole debt at the current quote. Repay
-          part of it from your wallet first (Repay tab), then close the rest here.
-        </Msg>
-      )}
+      {coverDebtNotes}
 
       {/* contract / multisig borrowing on FiRM is gated by a whitelist — flag it right under the borrow input */}
       {(isDebtBorrow(mode) || leverageUpActive) && isNotWhitelistedContract && (
@@ -1331,6 +1408,133 @@ export function BorrowForm({
                 handleLeverageToggle(false, true);
               }
               setLevModalOpen(false);
+            }}>
+              OK
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={delevModalOpen} onOpenChange={(open) => {
+        // closed without an amount, there's nothing to deleverage
+        if (!open && colNum <= 0) handleLeverageToggle(false, false);
+        setDelevModalOpen(open);
+      }}>
+        <DialogContent
+          className="max-w-xl max-h-[90vh] overflow-y-auto"
+          // the first focusable is the level's ⓘ, and focus would pop its tooltip open
+          onOpenAutoFocus={(e) => e.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <TrendingDown className="size-5 text-primary" /> Deleverage settings
+            </DialogTitle>
+            <DialogDescription>
+              Lower the leveraged level of your position by selling collateral to repay debt, and set the
+              slippage tolerance.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {canSlideDeleverage ? (
+              <div className="space-y-1">
+                <TooltipProvider delayDuration={200}>
+                  <span className="flex items-center gap-1 text-xs font-bold text-foreground">
+                    Leverage level on equity:
+                    <InfoTip
+                      label="Leverage level on equity"
+                      hint="The level you are bringing your position down to, on your Equity (TVL - debt). 1x is debt-free: at that end the sale is sized on real quotes so the whole debt is repaid. Other levels are a pre-estimation, the summary at the bottom shows where it actually ends up after quoting."
+                    />
+                  </span>
+                </TooltipProvider>
+                <LeverageSlider
+                  level={deleverageLevel}
+                  min={1}
+                  max={positionLevel!}
+                  onChange={setDeleverageFromSlider}
+                />
+              </div>
+            ) : (
+              <Msg tone="info">
+                {position.debt <= 0
+                  ? "There's no debt to repay, so selling collateral here just sends its DOLA to your wallet."
+                  : "There's no leverage left to slide down, use Cover full debt to repay what remains."}
+              </Msg>
+            )}
+
+            <AmountInput
+              label={<span className="font-bold text-foreground">Collateral sold:</span>}
+              symbol={market.name}
+              value={col}
+              onChange={setCol}
+              max={position.deposits}
+              maxRaw={position.depositsRaw}
+              decimals={market.decimals ?? 18}
+              balanceLabel={`Deposited: ${shortenNumber(position.deposits, 4)}`}
+              unitPriceUsd={market.price}
+              labelAction={coverDebtButton}
+            />
+            {coverDebtNotes}
+
+            <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
+
+            {colNum > 0 && (
+              <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-sm">
+                <ImpactRow
+                  label="Quote:"
+                  value={`${formatNumber(downDolaOut / colNum, 4)} DOLA per ${market.underlying.symbol}`}
+                  loading={downLoading}
+                />
+                <ImpactRow
+                  label="DOLA from collateral sale:"
+                  value={`≈ ${formatNumber(downDolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
+                  loading={downLoading}
+                />
+                <ImpactRow
+                  label="Debt repaid:"
+                  value={`≈ ${formatNumber(debtReducedByDeleverage + debtNum, 2)} DOLA`}
+                  loading={downLoading}
+                />
+                {minDolaOut > position.debt && (
+                  <ImpactRow
+                    label="DOLA sent to your wallet:"
+                    value={`≈ ${formatNumber(minDolaOut - position.debt, 2)} DOLA`}
+                    loading={downLoading}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* e.g. a level that leaves less than the minimum debt — worth knowing before OK */}
+            {colNum > 0 && error && <Msg tone="error">{error}</Msg>}
+          </div>
+
+          <div className="border-t border-border/60 pt-4">
+            <PositionSummary
+              isLoading={isWaitingResults}
+              market={market}
+              position={position}
+              depositsDelta={depositsDelta}
+              debtDelta={debtDelta}
+              accountDbr={accountDbr}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-border/60 pt-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setCol("");
+                handleLeverageToggle(false, false);
+                setDelevModalOpen(false);
+              }}
+            >
+              Cancel deleverage
+            </Button>
+            <Button size="sm" onClick={() => {
+              if (colNum <= 0) handleLeverageToggle(false, false);
+              setDelevModalOpen(false);
             }}>
               OK
             </Button>
