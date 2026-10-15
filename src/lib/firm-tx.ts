@@ -65,11 +65,12 @@ async function send(market: FirmMarket, functionName: string, args: readonly unk
 const col = (m: FirmMarket, amount: string) => parseUnits(amount || "0", m.decimals ?? 18);
 const dola = (amount: string) => parseUnits(amount || "0", 18);
 
-export async function txDeposit(market: FirmMarket, amount: string): Promise<Hash> {
+/** Deposit collateral from the wallet into `recipient`'s position, the connected account's by default. */
+export async function txDeposit(market: FirmMarket, amount: string, recipient?: Address): Promise<Hash> {
   const account = requireAccount();
   const amt = col(market, amount);
   await ensureAllowance(market.collateral as Address, market.address as Address, amt);
-  return send(market, "deposit", [account, amt]);
+  return send(market, "deposit", [recipient ?? account, amt]);
 }
 
 export async function txWithdraw(market: FirmMarket, amount: string): Promise<Hash> {

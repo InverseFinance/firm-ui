@@ -22,6 +22,7 @@ import { InfoTip } from "@/components/markets/info-tip";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ZapInModal } from "@/components/markets/zap-in-modal";
 import { PositionSummary } from "@/components/markets/position-summary";
+import { DepositOnBehalf, useRecipient } from "@/components/markets/deposit-on-behalf";
 import {
   LeverageSlider,
   SlippageInput,
@@ -388,7 +389,7 @@ export function BorrowForm({
   accountDbr: AccountDBR;
   onDone: () => void;
 }) {
-  const { isConnected } = useAccount();
+  const { address, isConnected } = useAccount();
   const dolaBalance = useDolaBalance();
   const dolaRaw = useDolaBalanceRaw();
   const dolaPrice = useDolaPrice();
@@ -405,12 +406,22 @@ export function BorrowForm({
     setUseLeverage(false);
     levWasEnabled.current = false;
     setAutoBuyChoice(false);
+    // the next deposit shouldn't land in someone else's position by default
+    setOnBehalf(false);
+    setRecipientInput("");
     onDone();
   }, { market });
 
   const [mode, setMode] = useState<Mode>("d&b");
   const [col, setCol] = useState("");
   const [debt, setDebt] = useState("");
+  // Deposit tab only: send the deposit to another account's position instead
+  const [onBehalf, setOnBehalf] = useState(false);
+  const [recipientInput, setRecipientInput] = useState("");
+  const onBehalfActive = mode === "deposit" && onBehalf;
+  const recipient = useRecipient(onBehalfActive ? recipientInput : "", address);
+  // your own position stays as it is unless the "recipient" turns out to be you
+  const depositingForOther = onBehalfActive && !(recipient.status === "ok" && recipient.isSelf);
   const [durationDays, setDurationDays] = useState(90);
   const [zapOpen, setZapOpen] = useState(false);
   const [autoBuyChoice, setAutoBuyChoice] = useState(false);
@@ -487,8 +498,9 @@ export function BorrowForm({
   const noDolaToBorrow = (market.leftToBorrow ?? 0) < 1;
   const leverageUpAllowed =
     leverageAvailable && !market.borrowPaused && !market.isPhasingOut && !noDolaToBorrow;
-  // native mode and leverage are mutually exclusive (like the legacy app)
-  const nativeActive = isWethMarket && useNativeEth && !useLeverage;
+  // native mode and leverage are mutually exclusive (like the legacy app); a deposit
+  // on behalf also needs WETH, the native-ETH helper only deposits for the sender
+  const nativeActive = isWethMarket && useNativeEth && !useLeverage && !onBehalfActive;
   const leverageUpActive = useLeverage && leverageUpAllowed && mode === "d&b" && !nativeActive;
   const leverageDownActive = useLeverage && leverageAvailable && mode === "r&w" && !nativeActive;
 
@@ -549,6 +561,8 @@ export function BorrowForm({
 
   useEffect(() => {
     handleLeverageToggle(false, false);
+    setOnBehalf(false);
+    setRecipientInput("");
   }, [mode])
 
   const { impact: upImpact, isLoading: upLoading } = useLeverageUpImpact(
@@ -752,7 +766,9 @@ export function BorrowForm({
       ? -colNum
       : usesCollateral(mode)
         ? isCollateralDeposit(mode)
-          ? colNum
+          ? depositingForOther
+            ? 0
+            : colNum
           : -colNum
         : 0;
   const debtDelta = leverageUpActive
@@ -829,6 +845,10 @@ export function BorrowForm({
         return `Not enough ${nativeActive ? "ETH" : market.name} in your wallet.`;
     }
     if (depositIsDola && colNum > dolaBalance + 1e-9) return "Not enough DOLA in your wallet.";
+    // your own position doesn't change, so its limits don't apply; the recipient's
+    // own feedback sits under its input, only a missing one is called out here
+    if (depositingForOther)
+      return recipient.status === "empty" && colNum > 0 ? "Enter the recipient's address or ENS name." : null;
     if (mode === "withdraw" || mode === "r&w") {
       if (colNum > maxWithdraw + 1e-9) {
         return leverageDownActive
@@ -853,7 +873,7 @@ export function BorrowForm({
     mode, colNum, debtNum, dbrCostNum, depositsDelta, debtDelta, position, market, dolaBalance,
     maxWithdraw, leverageUpActive, leverageDownActive, canLeverageUp, upImpact, downImpact, effectiveLevDola,
     effectiveBorrowNum, minCollateralOut, depositIsDola, sellDbrActive, dbrSellNum, minDolaFromDbr,
-    accountDbr.balance, nativeActive, ethBalance,
+    accountDbr.balance, nativeActive, ethBalance, depositingForOther, recipient.status,
   ]);
 
   const needsDbrWarning = borrowingNow && !autoBuyDbr && accountDbr.balance <= 0;
@@ -870,9 +890,10 @@ export function BorrowForm({
   const sellDbrIncomplete = sellDbrActive && dbrSellNum <= 0;
   // contracts can't borrow on FiRM unless whitelisted
   const blockedContractBorrow = borrowingNow && isNotWhitelistedContract;
+  const recipientMissing = onBehalfActive && recipient.status !== "ok";
   const canSubmit =
     isConnected && hasInput && !error && !needsDbrWarning && !isPending && !waitingForEstimate &&
-    !waitingForLeverage && !sellDbrIncomplete && !blockedContractBorrow;
+    !waitingForLeverage && !sellDbrIncomplete && !blockedContractBorrow && !recipientMissing;
 
   async function submit() {
     const label = MODES.find((m) => m.key === mode)!.label;
@@ -902,6 +923,11 @@ export function BorrowForm({
     const nativeCol = nativeActive && colNum > 0;
     switch (mode) {
       case "deposit":
+        if (onBehalfActive) {
+          if (recipient.status !== "ok") return;
+          const to = recipient.address;
+          return run(recipient.isSelf ? label : "Deposit on behalf", () => txDeposit(market, col, to));
+        }
         return nativeCol
           ? run("Deposit ETH", () => txDepositNative(market, col))
           : run(label, () => txDeposit(market, col));
@@ -955,7 +981,9 @@ export function BorrowForm({
           ? "Leverage up"
           : leverageDownActive
             ? "Deleverage"
-            : MODES.find((m) => m.key === mode)!.label;
+            : depositingForOther
+              ? "Deposit on behalf"
+              : MODES.find((m) => m.key === mode)!.label;
 
   return (
     <div className="space-y-5">
@@ -1071,7 +1099,7 @@ export function BorrowForm({
         );
       })()}
 
-      {isWethMarket && !useLeverage && usesCollateral(mode) && (
+      {isWethMarket && !useLeverage && usesCollateral(mode) && !onBehalfActive && (
         <div className="flex items-center gap-2 text-xs">
           <span className="text-muted-foreground">Asset:</span>
           {([true, false] as const).map((n) => (
@@ -1206,6 +1234,17 @@ export function BorrowForm({
           />
         )}
       </div>
+
+      {mode === "deposit" && (
+        <DepositOnBehalf
+          enabled={onBehalf}
+          onToggle={setOnBehalf}
+          input={recipientInput}
+          onInput={setRecipientInput}
+          recipient={recipient}
+          isWethMarket={isWethMarket}
+        />
+      )}
 
       {coverDebtNotes}
 

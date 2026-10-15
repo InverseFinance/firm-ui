@@ -19,7 +19,7 @@ const CONTROLLER_ABI = [
 ] as const;
 
 // Gnosis-Safe-like multisigs expose getOwners().
-const MULTISIG_ABI = [
+export const MULTISIG_ABI = [
   { type: "function", name: "getOwners", stateMutability: "view", inputs: [], outputs: [{ type: "address[]" }] },
 ] as const;
 
