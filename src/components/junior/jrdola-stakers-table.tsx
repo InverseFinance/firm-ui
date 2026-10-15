@@ -5,13 +5,14 @@
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { SortableTable, type Column } from "@/components/stats/sortable-table";
+import { AccountLink } from "@/components/stats/account-link";
 import {
   useJdolaStaking,
   useJrDolaStakers,
   type JrDolaStakerPosition,
   type JrDolaWithdrawStatus,
 } from "@/hooks/use-jdola";
-import { formatDateTime, formatPercent, shortAddress, shortenNumber } from "@/lib/format";
+import { formatDateTime, formatPercent, shortenNumber } from "@/lib/format";
 
 type StatusMeta = {
   label: string;
@@ -55,17 +56,7 @@ const columns: Column<JrDolaStakerPosition>[] = [
   {
     key: "account",
     header: "Staker",
-    cell: (p) => (
-      <a
-        href={`https://etherscan.io/address/${p.account}`}
-        target="_blank"
-        rel="noreferrer"
-        title={p.account}
-        className="font-mono text-xs text-primary hover:underline"
-      >
-        {shortAddress(p.account)}
-      </a>
-    ),
+    cell: (p) => <AccountLink address={p.account} />,
     sortValue: (p) => p.account.toLowerCase(),
   },
   {
