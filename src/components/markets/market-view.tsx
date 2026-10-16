@@ -39,6 +39,7 @@ import { ExtendLoanCard } from "@/components/markets/extend-loan-card";
 import { CvxCrvPreferencesCard } from "@/components/markets/cvxcrv-preferences-card";
 import { PriceChart } from "@/components/markets/price-chart";
 import { ActivityCard } from "@/components/markets/activity-card";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -420,7 +421,9 @@ export function MarketView({ marketName }: { marketName: string }) {
                 </Button>
               </div>
             )}
-            <BorrowForm market={market} position={position} accountDbr={accountDbr} onDone={refetch} />
+            <ErrorBoundary name="The position form" resetKeys={[market.address]}>
+              <BorrowForm market={market} position={position} accountDbr={accountDbr} onDone={refetch} />
+            </ErrorBoundary>
           </CardContent>
         </Card>
 
@@ -454,13 +457,31 @@ export function MarketView({ marketName }: { marketName: string }) {
             </Card>
           )}
 
-          <ExtendLoanCard market={market} position={position} onDone={refetch} />
-          {market.hasClaimableRewards && <RewardsCard market={market} escrow={position.escrow} />}
+          <ErrorBoundary name="Extend your loan" resetKeys={[market.address]}>
+            <ExtendLoanCard market={market} position={position} onDone={refetch} />
+          </ErrorBoundary>
+          {market.hasClaimableRewards && (
+            <ErrorBoundary name="Claimable rewards" resetKeys={[market.address]}>
+              <RewardsCard market={market} escrow={position.escrow} />
+            </ErrorBoundary>
+          )}
           {/* stays up after a campaign ends: rewards earned during it remain
               claimable long after the rate stops accruing */}
-          {market.hasMerklRewards && <MerklRewardsCard market={market} />}
-          {market.name === "cvxCRV" && <CvxCrvPreferencesCard market={market} escrow={position.escrow} />}
-          {market.isGovTokenCollateral && <GovCard market={market} escrow={position.escrow} />}
+          {market.hasMerklRewards && (
+            <ErrorBoundary name="Merkl borrow rewards" resetKeys={[market.address]}>
+              <MerklRewardsCard market={market} />
+            </ErrorBoundary>
+          )}
+          {market.name === "cvxCRV" && (
+            <ErrorBoundary name="Reward preferences" resetKeys={[market.address]}>
+              <CvxCrvPreferencesCard market={market} escrow={position.escrow} />
+            </ErrorBoundary>
+          )}
+          {market.isGovTokenCollateral && (
+            <ErrorBoundary name="Governance rights" resetKeys={[market.address]}>
+              <GovCard market={market} escrow={position.escrow} />
+            </ErrorBoundary>
+          )}
 
           <Card>
             <CardHeader>
@@ -562,21 +583,28 @@ export function MarketView({ marketName }: { marketName: string }) {
       </div>
 
       {canExit && aleData && (
-        <SellCollateralModal
-          mode={sellMode}
-          market={market}
-          position={position}
-          accountDbr={accountDbr}
-          aleData={aleData}
-          open={sellOpen}
-          onOpenChange={setSellOpen}
-          onDone={refetch}
-        />
+        // the dialog has a boundary of its own inside, this one covers its setup
+        <ErrorBoundary name="Sell collateral" variant="inline" resetKeys={[market.address]} className="mt-6">
+          <SellCollateralModal
+            mode={sellMode}
+            market={market}
+            position={position}
+            accountDbr={accountDbr}
+            aleData={aleData}
+            open={sellOpen}
+            onOpenChange={setSellOpen}
+            onDone={refetch}
+          />
+        </ErrorBoundary>
       )}
 
       <div className="mt-6 space-y-6">
-        <PriceChart market={market} />
-        <ActivityCard market={market} />
+        <ErrorBoundary name="Price chart" resetKeys={[market.address]}>
+          <PriceChart market={market} />
+        </ErrorBoundary>
+        <ErrorBoundary name="My activity" resetKeys={[market.address]}>
+          <ActivityCard market={market} />
+        </ErrorBoundary>
       </div>
     </div>
   );

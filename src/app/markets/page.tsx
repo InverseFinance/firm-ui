@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { ProtocolStats } from "@/components/markets/protocol-stats";
 import { JrDolaBanner } from "@/components/markets/jrdola-banner";
 import { MarketsExplorer } from "@/components/markets/markets-explorer";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 
 export const metadata: Metadata = {
   title: "Markets — Borrow DOLA at a fixed rate | FiRM",
@@ -35,16 +36,23 @@ export default function MarketsPage() {
         </p>
       </section>
 
+      {/* each section fails on its own instead of taking the page down */}
       <section className="relative mb-4">
-        <JrDolaBanner />
+        <ErrorBoundary name="jrDOLA banner" variant="hidden">
+          <JrDolaBanner />
+        </ErrorBoundary>
       </section>
 
       <section className="mb-8">
-        <ProtocolStats />
+        <ErrorBoundary name="Protocol stats" variant="inline">
+          <ProtocolStats />
+        </ErrorBoundary>
       </section>
 
       <section>
-        <MarketsExplorer />
+        <ErrorBoundary name="Markets">
+          <MarketsExplorer />
+        </ErrorBoundary>
       </section>
     </div>
   );

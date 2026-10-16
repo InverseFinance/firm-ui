@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useTheme } from "next-themes";
-import { Moon, Sun, ExternalLink, Menu, X, ChevronDown } from "lucide-react";
+import { Moon, Sun, ExternalLink, Menu, X, ChevronDown, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FirmLogo } from "@/components/brand/firm-logo";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 import {
   DashboardIcon,
   MarketsIcon,
@@ -139,12 +140,17 @@ function SInvApy() {
   return <ApyPill value={apy > 0 ? apy : projectedApy} />;
 }
 
-/** Live APY for the token entries in the Earn menu. */
+const APY_PILLS = { sdola: SDolaApy, jrdola: JrDolaApy, sinv: SInvApy };
+
+/** Live APY for the token entries in the Earn menu: an extra, so a failure just hides it. */
 function NavApy({ item }: { item: NavLink }) {
-  if (item.apy === "sdola") return <SDolaApy />;
-  if (item.apy === "jrdola") return <JrDolaApy />;
-  if (item.apy === "sinv") return <SInvApy />;
-  return null;
+  const Pill = item.apy && APY_PILLS[item.apy];
+  if (!Pill) return null;
+  return (
+    <ErrorBoundary name={`${item.label} APY`} variant="hidden">
+      <Pill />
+    </ErrorBoundary>
+  );
 }
 
 /** Leading glyph for a nav entry: a token logo when it has one, else its animated icon. */
@@ -430,24 +436,40 @@ export function SiteHeader() {
         <div className="ml-auto flex items-center gap-0 2xl:gap-2">
           <SkinSwitcher />
           <ThemeToggle />
-          {/* RainbowKit's connect label is a plain string, so swap it by breakpoint:
-              "Connect" on mobile, "Connect Wallet" on sm+ */}
-          <div className="sm:hidden">
-            <ConnectButton
-              label="Connect"
-              showBalance={false}
-              accountStatus={{ smallScreen: "avatar", largeScreen: "full" }}
-              chainStatus="icon"
-            />
-          </div>
-          <div className="hidden sm:block">
-            <ConnectButton
-              label="Connect Wallet"
-              showBalance={false}
-              accountStatus={{ smallScreen: "avatar", largeScreen: "full" }}
-              chainStatus="icon"
-            />
-          </div>
+          {/* the wallet state lives outside the button, so a reload is the reliable way back */}
+          <ErrorBoundary
+            name="Wallet button"
+            fallback={
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                title="The wallet button hit an error, reload the page to bring it back"
+                onClick={() => window.location.reload()}
+              >
+                <AlertTriangle /> Reload
+              </Button>
+            }
+          >
+            {/* RainbowKit's connect label is a plain string, so swap it by breakpoint:
+                "Connect" on mobile, "Connect Wallet" on sm+ */}
+            <div className="sm:hidden">
+              <ConnectButton
+                label="Connect"
+                showBalance={false}
+                accountStatus={{ smallScreen: "avatar", largeScreen: "full" }}
+                chainStatus="icon"
+              />
+            </div>
+            <div className="hidden sm:block">
+              <ConnectButton
+                label="Connect Wallet"
+                showBalance={false}
+                accountStatus={{ smallScreen: "avatar", largeScreen: "full" }}
+                chainStatus="icon"
+              />
+            </div>
+          </ErrorBoundary>
           <Button
             variant="ghost"
             size="icon"

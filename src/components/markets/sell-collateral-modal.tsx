@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { SlippageInput, ImpactRow } from "@/components/markets/leverage-controls";
 import { PositionSummary } from "@/components/markets/position-summary";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 import { useCoverDebtSale, useLeverageDownImpact } from "@/hooks/use-ale";
 import { useDolaPrice } from "@/hooks/use-markets";
 import { useFirmAction } from "@/hooks/use-firm-actions";
@@ -129,70 +130,73 @@ export function SellCollateralModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <SlippageInput value={slippage} onChange={setSlippage} />
+        {/* a crash in the quote details stays inside the dialog, which can still be closed */}
+        <ErrorBoundary name={copy.title}>
+          <div className="space-y-4">
+            <SlippageInput value={slippage} onChange={setSlippage} />
 
-          <div className="space-y-1 rounded-xl border border-border/70 bg-muted/30 p-4">
-            {!isExit && (
+            <div className="space-y-1 rounded-xl border border-border/70 bg-muted/30 p-4">
+              {!isExit && (
+                <ImpactRow
+                  label="Collateral sold"
+                  value={`≈ ${formatNumber(collateral, 4)} ${market.name}`}
+                  loading={quoting}
+                />
+              )}
               <ImpactRow
-                label="Collateral sold"
-                value={`≈ ${formatNumber(collateral, 4)} ${market.name}`}
+                label="Quote"
+                value={`≈ ${collateral ? formatNumber(dolaOut / collateral, 4) : "n/a"} DOLA per ${market.underlying.symbol}`}
                 loading={quoting}
               />
+              <ImpactRow
+                label="DOLA from collateral sale"
+                value={`≈ ${formatNumber(dolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
+                loading={quoting}
+              />
+              <ImpactRow label="Debt repaid" value={`≈ ${formatNumber(debtRepaid, 2)}`} loading={quoting} />
+              <ImpactRow
+                label="DOLA sent to your wallet"
+                value={`≈ ${formatNumber(toWallet, 2)}`}
+                loading={quoting}
+              />
+            </div>
+
+            <PositionSummary
+              market={market}
+              position={position}
+              depositsDelta={-collateral}
+              debtDelta={-debtRepaid}
+              accountDbr={accountDbr}
+            />
+
+            {error && (
+              <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
             )}
-            <ImpactRow
-              label="Quote"
-              value={`≈ ${collateral ? formatNumber(dolaOut / collateral, 4) : "n/a"} DOLA per ${market.underlying.symbol}`}
-              loading={quoting}
-            />
-            <ImpactRow
-              label="DOLA from collateral sale"
-              value={`≈ ${formatNumber(dolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
-              loading={quoting}
-            />
-            <ImpactRow label="Debt repaid" value={`≈ ${formatNumber(debtRepaid, 2)}`} loading={quoting} />
-            <ImpactRow
-              label="DOLA sent to your wallet"
-              value={`≈ ${formatNumber(toWallet, 2)}`}
-              loading={quoting}
-            />
+            {shortfall && (
+              <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
+                Selling all your {market.name} wouldn&apos;t repay your whole debt at the current quote.
+                Repay part of it from your wallet first, then clear the rest.
+              </p>
+            )}
+
+            <Button
+              className="w-full"
+              size="lg"
+              disabled={quoting || !!error || isPending || minDolaOut <= 0 || shortfall}
+              onClick={submit}
+            >
+              {isPending ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" /> {copy.pending}
+                </>
+              ) : quoting ? (
+                "Fetching quote…"
+              ) : (
+                copy.action
+              )}
+            </Button>
           </div>
-
-          <PositionSummary
-            market={market}
-            position={position}
-            depositsDelta={-collateral}
-            debtDelta={-debtRepaid}
-            accountDbr={accountDbr}
-          />
-
-          {error && (
-            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
-          )}
-          {shortfall && (
-            <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
-              Selling all your {market.name} wouldn&apos;t repay your whole debt at the current quote.
-              Repay part of it from your wallet first, then clear the rest.
-            </p>
-          )}
-
-          <Button
-            className="w-full"
-            size="lg"
-            disabled={quoting || !!error || isPending || minDolaOut <= 0 || shortfall}
-            onClick={submit}
-          >
-            {isPending ? (
-              <>
-                <Loader2 className="size-4 animate-spin" /> {copy.pending}
-              </>
-            ) : quoting ? (
-              "Fetching quote…"
-            ) : (
-              copy.action
-            )}
-          </Button>
-        </div>
+        </ErrorBoundary>
       </DialogContent>
     </Dialog>
   );

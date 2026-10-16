@@ -38,6 +38,7 @@ import { formatDollar, formatLeverage, formatPercent, shortenNumber } from "@/li
 import { YieldBreakdownDialog, DbrRefPriceDialog, buildYieldRows, useDbrRefPrice } from "@/components/markets/yield-breakdown-dialog";
 import { YieldPill } from "@/components/markets/yield-pill";
 import { DbrRunwayCard } from "@/components/markets/dbr-runway-card";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 
 type CategoryKey =
   | "stableLev"
@@ -755,7 +756,11 @@ export function MarketsExplorer() {
 
   return (
     <div className="space-y-6">
-      {isConnected && <MyPositions dbrPriceUsd={dbrPriceUsd} />}
+      {isConnected && (
+        <ErrorBoundary name="My isolated positions">
+          <MyPositions dbrPriceUsd={dbrPriceUsd} />
+        </ErrorBoundary>
+      )}
 
       <div className="space-y-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -816,14 +821,16 @@ export function MarketsExplorer() {
           {isLoading
             ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)
             : filtered.map((m) => (
-              <MarketRow
-                key={market_key(m)}
-                market={m}
-                tvl={tvlOf(m)}
-                walletBalance={collateralBalances[m.address.toLowerCase()] ?? 0}
-                isLeverageView={isLeverageView}
-                dbrPriceUsd={dbrPriceUsd}
-              />
+              // one market with bad data costs its own row, not the whole list
+              <ErrorBoundary key={market_key(m)} name={m.name || "A market"} variant="inline">
+                <MarketRow
+                  market={m}
+                  tvl={tvlOf(m)}
+                  walletBalance={collateralBalances[m.address.toLowerCase()] ?? 0}
+                  isLeverageView={isLeverageView}
+                  dbrPriceUsd={dbrPriceUsd}
+                />
+              </ErrorBoundary>
             ))}
           {!isLoading && filtered.length === 0 && (
             <div className="rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
