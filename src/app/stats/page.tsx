@@ -34,6 +34,7 @@ import { FeesRevenues } from "@/components/stats/fees-revenues";
 import { MonthlyBars } from "@/components/stats/monthly-bars";
 import { MultiSelectFilter, type FilterOption } from "@/components/stats/multi-select-filter";
 import { SortableTable, type Column } from "@/components/stats/sortable-table";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 import type { JoinedFirmPosition, Replenishment, Liquidation } from "@/hooks/use-firm-stats";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -343,29 +344,31 @@ export default function StatsPage() {
   // they only narrow the tables, so on the markets tab they sit by the positions
   // table rather than above charts they don't touch
   const tableFilters = (
-    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start">
-      {showMarketFilter && (
+    <ErrorBoundary name="The filters" variant="inline">
+      <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start">
+        {showMarketFilter && (
+          <MultiSelectFilter
+            className="sm:w-60"
+            options={marketFilterOptions}
+            selected={marketFilter}
+            onChange={setMarketFilter}
+            placeholder="Filter by market…"
+            noun="markets"
+            describe={describeMarket}
+          />
+        )}
         <MultiSelectFilter
-          className="sm:w-60"
-          options={marketFilterOptions}
-          selected={marketFilter}
-          onChange={setMarketFilter}
-          placeholder="Filter by market…"
-          noun="markets"
-          describe={describeMarket}
+          className="sm:w-72"
+          mono
+          options={addressFilterOptions}
+          selected={addressFilter}
+          onChange={setAddressFilter}
+          placeholder="Filter by address…"
+          noun="addresses"
+          customOption={pastedAddressOption}
         />
-      )}
-      <MultiSelectFilter
-        className="sm:w-72"
-        mono
-        options={addressFilterOptions}
-        selected={addressFilter}
-        onChange={setAddressFilter}
-        placeholder="Filter by address…"
-        noun="addresses"
-        customOption={pastedAddressOption}
-      />
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 
   // --- column definitions for the sortable tables --------------------------
@@ -500,66 +503,84 @@ export default function StatsPage() {
 
       {tab === "markets" && (
         <div className="space-y-8">
-          <MarketsDistribution category={category} onCategoryChange={selectCategory} />
+          <ErrorBoundary name="Market distribution">
+            <MarketsDistribution category={category} onCategoryChange={selectCategory} />
+          </ErrorBoundary>
           <div className="space-y-4">
             <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-foreground md:pt-2">Positions</h2>
               {tableFilters}
             </div>
-            <SortableTable
-              columns={positionColumns}
-              rows={positionsView}
-              isLoading={posLoading}
-              defaultSort={{ key: "debt", dir: "desc" }}
-              maxRows={MAX_ROWS}
-            />
+            <ErrorBoundary name="Positions" resetKeys={[positionsView]}>
+              <SortableTable
+                columns={positionColumns}
+                rows={positionsView}
+                isLoading={posLoading}
+                defaultSort={{ key: "debt", dir: "desc" }}
+                maxRows={MAX_ROWS}
+              />
+            </ErrorBoundary>
           </div>
         </div>
       )}
-      {tab === "fees" && <FeesRevenues />}
-      {tab === "users" && <FirmUsersTable addresses={addressFilter} />}
+      {tab === "fees" && (
+        <ErrorBoundary name="Fees & revenues">
+          <FeesRevenues />
+        </ErrorBoundary>
+      )}
+      {tab === "users" && (
+        <ErrorBoundary name="FiRM users" resetKeys={[addressFilter]}>
+          <FirmUsersTable addresses={addressFilter} />
+        </ErrorBoundary>
+      )}
       {tab === "spenders" && (
-        <SortableTable
-          columns={spenderColumns}
-          rows={spendersView}
-          isLoading={holdersLoading}
-          defaultSort={{ key: "debt", dir: "desc" }}
-          maxRows={MAX_ROWS}
-        />
+        <ErrorBoundary name="Spenders" resetKeys={[spendersView]}>
+          <SortableTable
+            columns={spenderColumns}
+            rows={spendersView}
+            isLoading={holdersLoading}
+            defaultSort={{ key: "debt", dir: "desc" }}
+            maxRows={MAX_ROWS}
+          />
+        </ErrorBoundary>
       )}
       {tab === "replenishments" && (
         <div className="space-y-5">
-          <Card>
-            <CardHeader className="flex-row items-center justify-between space-y-0">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <PaintBucket className="size-4" />
-                </span>
-                Replenishment income
-              </CardTitle>
-              <div className="text-right">
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">Total to DAO</div>
-                <div className="text-lg font-semibold tabular-nums text-success">
-                  {repEvoLoading ? "…" : `${shortenNumber(totalDaoIncome, 2)} DOLA`}
+          <ErrorBoundary name="Replenishment income">
+            <Card>
+              <CardHeader className="flex-row items-center justify-between space-y-0">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <PaintBucket className="size-4" />
+                  </span>
+                  Replenishment income
+                </CardTitle>
+                <div className="text-right">
+                  <div className="text-xs uppercase tracking-wide text-muted-foreground">Total to DAO</div>
+                  <div className="text-lg font-semibold tabular-nums text-success">
+                    {repEvoLoading ? "…" : `${shortenNumber(totalDaoIncome, 2)} DOLA`}
+                  </div>
                 </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <MonthlyBars
-                data={replenishmentMonthly}
-                isLoading={repEvoLoading}
-                valueFormatter={(v) => `${shortenNumber(v, 1)}`}
-              />
-            </CardContent>
-          </Card>
-          <SortableTable
-            columns={replenishmentColumns}
-            rows={replenishmentsView}
-            isLoading={repLoading}
-            defaultSort={{ key: "date", dir: "desc" }}
-            maxRows={MAX_ROWS}
-            minWidth={760}
-          />
+              </CardHeader>
+              <CardContent>
+                <MonthlyBars
+                  data={replenishmentMonthly}
+                  isLoading={repEvoLoading}
+                  valueFormatter={(v) => `${shortenNumber(v, 1)}`}
+                />
+              </CardContent>
+            </Card>
+          </ErrorBoundary>
+          <ErrorBoundary name="Replenishments" resetKeys={[replenishmentsView]}>
+            <SortableTable
+              columns={replenishmentColumns}
+              rows={replenishmentsView}
+              isLoading={repLoading}
+              defaultSort={{ key: "date", dir: "desc" }}
+              maxRows={MAX_ROWS}
+              minWidth={760}
+            />
+          </ErrorBoundary>
         </div>
       )}
       {tab === "liquidations" && (
@@ -578,32 +599,36 @@ export default function StatsPage() {
               icon={Flame}
             />
           </div>
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <span className="flex size-7 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
-                  <Target className="size-4" />
-                </span>
-                DOLA repaid via liquidations (monthly)
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <MonthlyBars
-                data={liquidationMonthly}
-                isLoading={liqLoading}
-                color="var(--color-destructive)"
-                valueFormatter={(v) => `${shortenNumber(v, 1)}`}
-              />
-            </CardContent>
-          </Card>
-          <SortableTable
-            columns={liquidationColumns}
-            rows={liquidationsView}
-            isLoading={liqLoading}
-            defaultSort={{ key: "date", dir: "desc" }}
-            maxRows={MAX_ROWS}
-            minWidth={760}
-          />
+          <ErrorBoundary name="DOLA repaid via liquidations">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <span className="flex size-7 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+                    <Target className="size-4" />
+                  </span>
+                  DOLA repaid via liquidations (monthly)
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <MonthlyBars
+                  data={liquidationMonthly}
+                  isLoading={liqLoading}
+                  color="var(--color-destructive)"
+                  valueFormatter={(v) => `${shortenNumber(v, 1)}`}
+                />
+              </CardContent>
+            </Card>
+          </ErrorBoundary>
+          <ErrorBoundary name="Liquidations" resetKeys={[liquidationsView]}>
+            <SortableTable
+              columns={liquidationColumns}
+              rows={liquidationsView}
+              isLoading={liqLoading}
+              defaultSort={{ key: "date", dir: "desc" }}
+              maxRows={MAX_ROWS}
+              minWidth={760}
+            />
+          </ErrorBoundary>
         </div>
       )}
 

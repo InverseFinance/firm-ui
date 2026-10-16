@@ -8,7 +8,7 @@ const JRDOLA_DOCS =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/tokens/dola/jrdola";
 
 export const metadata: Metadata = {
-  title: "jrDOLA — the DOLA Junior Tranche | FiRM",
+  title: "jrDOLA — the DOLA Junior Tranche",
   description:
     "jrDOLA is the junior tranche of the DOLA savings system: a boosted yield in exchange for standing first in line to absorb bad debt. Stake and unstake here.",
   alternates: { canonical: "/jrdola" },

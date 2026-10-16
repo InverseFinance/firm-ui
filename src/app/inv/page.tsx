@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { InvView } from "@/components/inv/inv-view";
 
 export const metadata: Metadata = {
-  title: "INV — the Inverse Finance governance token | FiRM",
+  title: "INV — the Inverse Finance governance token",
   description:
     "Buy INV, stake it into sINV for auto-compounding rewards, or deposit it in FiRM to earn claimable DBR.",
   alternates: { canonical: "/inv" },

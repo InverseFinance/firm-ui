@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { JrDolaStakersTable } from "@/components/junior/jrdola-stakers-table";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 
 export const metadata: Metadata = {
-  title: "jrDOLA stakers | FiRM",
+  title: "jrDOLA stakers",
   description:
     "Every jrDOLA position: balance, queued withdrawal and where it sits in the exit-window cycle.",
   alternates: { canonical: "/jrdola/stakers" },
@@ -35,7 +36,9 @@ export default function JrDolaStakersPage() {
       </section>
 
       <section className="relative">
-        <JrDolaStakersTable />
+        <ErrorBoundary name="jrDOLA stakers">
+          <JrDolaStakersTable />
+        </ErrorBoundary>
       </section>
     </div>
   );

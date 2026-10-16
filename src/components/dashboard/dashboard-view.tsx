@@ -21,6 +21,7 @@ import {
   buildYieldRows,
   useDbrRefPrice,
 } from "@/components/markets/yield-breakdown-dialog";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -128,43 +129,56 @@ export function DashboardView() {
               )}
             </div>
 
-            <DbrRunwayCard dbr={accountDbr} />
+            <ErrorBoundary name="My DBR Runway">
+              <DbrRunwayCard dbr={accountDbr} />
+            </ErrorBoundary>
 
             <div className="grid gap-4 lg:grid-cols-2">
-              <PositionsPie
-                title="My Deposits"
-                slices={depositSlices}
-                isLoading={false}
-                icon={Landmark}
-                emptyLabel="You have no collateral deposited."
-                valueLabel="Deposited value"
-              />
-              <PositionsPie
-                title="My Debt"
-                slices={debtSlices}
-                isLoading={false}
-                icon={HandCoins}
-                emptyLabel="You have no debt."
-                valueLabel="DOLA borrowed"
-                isUsd={false}
-              />
+              <ErrorBoundary name="My Deposits">
+                <PositionsPie
+                  title="My Deposits"
+                  slices={depositSlices}
+                  isLoading={false}
+                  icon={Landmark}
+                  emptyLabel="You have no collateral deposited."
+                  valueLabel="Deposited value"
+                />
+              </ErrorBoundary>
+              <ErrorBoundary name="My Debt">
+                <PositionsPie
+                  title="My Debt"
+                  slices={debtSlices}
+                  isLoading={false}
+                  icon={HandCoins}
+                  emptyLabel="You have no debt."
+                  valueLabel="DOLA borrowed"
+                  isUsd={false}
+                />
+              </ErrorBoundary>
             </div>
 
-            <YieldBreakdownDialog
-              open={yieldDialogOpen}
-              onOpenChange={setYieldDialogOpen}
-              positions={yieldPositions}
-              dbrRefPrice={dbrRefPrice}
-              liveDbrPrice={dbrPriceUsd}
-              onSaveDbrRefPrice={saveDbrRefPrice}
-            />
+            {/* its rows are computed even while closed, so a crash shows up here */}
+            <ErrorBoundary name="The yield breakdown" variant="inline">
+              <YieldBreakdownDialog
+                open={yieldDialogOpen}
+                onOpenChange={setYieldDialogOpen}
+                positions={yieldPositions}
+                dbrRefPrice={dbrRefPrice}
+                liveDbrPrice={dbrPriceUsd}
+                onSaveDbrRefPrice={saveDbrRefPrice}
+              />
+            </ErrorBoundary>
           </section>
         )}
 
-        <MyStaking positions={staking.positions} />
+        <ErrorBoundary name="My Staking">
+          <MyStaking positions={staking.positions} />
+        </ErrorBoundary>
 
         {hasFirm ? (
-          <MyRewards positions={positions} />
+          <ErrorBoundary name="My Claimable Rewards">
+            <MyRewards positions={positions} />
+          </ErrorBoundary>
         ) : (
           <EmptyState
             title="No FiRM positions yet"
@@ -185,13 +199,15 @@ export function DashboardView() {
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Dashboard</h1>
         </div>
         {isConnected && !isEmpty && (
-          <PortfolioTotals
-            // debt is DOLA-denominated and counted at $1, same as the debt pie and the equity math
-            netValue={totals.deposited - totals.borrowed + staking.totalUsd + rewards.totalUsd}
-            monthlyYield={firmMonthlyYield + staking.totalMonthlyYieldUsd}
-            isNet={isNet}
-            isLoading={loading || staking.isLoading || rewards.isLoading}
-          />
+          <ErrorBoundary name="Portfolio totals" variant="inline">
+            <PortfolioTotals
+              // debt is DOLA-denominated and counted at $1, same as the debt pie and the equity math
+              netValue={totals.deposited - totals.borrowed + staking.totalUsd + rewards.totalUsd}
+              monthlyYield={firmMonthlyYield + staking.totalMonthlyYieldUsd}
+              isNet={isNet}
+              isLoading={loading || staking.isLoading || rewards.isLoading}
+            />
+          </ErrorBoundary>
         )}
       </section>
 

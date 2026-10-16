@@ -2,6 +2,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { JrDolaStakePanel } from "@/components/community/jrdola-stake-panel";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 
 const JRDOLA_LOGO = "https://www.inverse.finance/assets/jrDOLA.png";
 
@@ -28,7 +29,9 @@ export function JrDolaStakeCard() {
         </p>
       </CardHeader>
       <CardContent>
-        <JrDolaStakePanel />
+        <ErrorBoundary name="The staking form">
+          <JrDolaStakePanel />
+        </ErrorBoundary>
       </CardContent>
     </Card>
   );

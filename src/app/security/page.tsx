@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SecurityView } from "@/components/security/security-view";
 
 export const metadata: Metadata = {
-  title: "Security — FiRM by Inverse Finance",
+  title: { absolute: "Security — FiRM by Inverse Finance" },
   description: "FiRM's safety features, third-party audits, bug bounty programs and safety scores.",
 };
 

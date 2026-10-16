@@ -5,6 +5,7 @@ import { DbrOverview } from "@/components/dashboard/dbr-overview";
 import { DbrExplainer } from "@/components/dashboard/dbr-explainer";
 import { DbrCalculator } from "@/components/dashboard/dbr-calculator";
 import { BuyDbrCard } from "@/components/dashboard/buy-dbr-card";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 
 export default function DashboardPage() {
   const { isConnected } = useAccount();
@@ -29,13 +30,23 @@ export default function DashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {isConnected && <DbrOverview />}
-          <DbrExplainer />
-          <DbrCalculator />
+          {isConnected && (
+            <ErrorBoundary name="Your DBR position">
+              <DbrOverview />
+            </ErrorBoundary>
+          )}
+          <ErrorBoundary name="What is DBR?">
+            <DbrExplainer />
+          </ErrorBoundary>
+          <ErrorBoundary name="DBR calculators">
+            <DbrCalculator />
+          </ErrorBoundary>
         </div>
         <div className="lg:col-span-1">
           <div className="lg:sticky lg:top-24">
-            <BuyDbrCard />
+            <ErrorBoundary name="Get DBR">
+              <BuyDbrCard />
+            </ErrorBoundary>
           </div>
         </div>
       </div>

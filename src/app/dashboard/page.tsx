@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DashboardView } from "@/components/dashboard/dashboard-view";
 
 export const metadata: Metadata = {
-  title: "Dashboard — Your FiRM positions | FiRM",
+  title: "Dashboard — Your FiRM positions",
   description:
     "See your FiRM deposits and debt broken down by market, and claim your rewards from one place.",
   alternates: { canonical: "/dashboard" },

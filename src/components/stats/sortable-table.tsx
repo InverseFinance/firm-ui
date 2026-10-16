@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +16,26 @@ export type Column<T> = {
   align?: "left" | "right";
   className?: string;
 };
+
+/** A body row as its own component, so a cell that throws costs that row and not the table. */
+function BodyRow<T>({ row, columns }: { row: T; columns: Column<T>[] }) {
+  return (
+    <tr className="border-b border-border/40 transition-colors last:border-0 hover:bg-primary/[0.04]">
+      {columns.map((c) => (
+        <td
+          key={c.key}
+          className={cn(
+            "whitespace-nowrap px-4 py-3 tabular-nums",
+            c.align === "right" && "text-right",
+            c.className,
+          )}
+        >
+          {c.cell(row)}
+        </td>
+      ))}
+    </tr>
+  );
+}
 
 export function SortableTable<T>({
   columns,
@@ -111,20 +132,22 @@ export function SortableTable<T>({
             </tr>
           ) : (
             view.map((row, i) => (
-              <tr key={i} className="border-b border-border/40 transition-colors last:border-0 hover:bg-primary/[0.04]">
-                {columns.map((c) => (
-                  <td
-                    key={c.key}
-                    className={cn(
-                      "whitespace-nowrap px-4 py-3 tabular-nums",
-                      c.align === "right" && "text-right",
-                      c.className,
-                    )}
-                  >
-                    {c.cell(row)}
-                  </td>
-                ))}
-              </tr>
+              <ErrorBoundary
+                key={i}
+                name="A table row"
+                resetKeys={[row]}
+                fallback={
+                  <tr className="border-b border-border/40 last:border-0">
+                    <td colSpan={columns.length} className="px-4 py-3 text-xs text-destructive">
+                      <span className="inline-flex items-center gap-1.5">
+                        <AlertTriangle className="size-3.5" /> This row couldn&apos;t be displayed.
+                      </span>
+                    </td>
+                  </tr>
+                }
+              >
+                <BodyRow row={row} columns={columns} />
+              </ErrorBoundary>
             ))
           )}
         </tbody>

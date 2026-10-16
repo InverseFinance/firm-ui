@@ -15,6 +15,7 @@ import {
 } from "@/components/community/buy-inv-panel";
 import { FirmInvPanel } from "@/components/inv/firm-inv-panel";
 import { SInvPanel } from "@/components/inv/sinv-panel";
+import { ErrorBoundary } from "@/components/layout/error-boundary";
 import { useInvStaking } from "@/hooks/use-inv-staking";
 import { useMarkets } from "@/hooks/use-markets";
 import { usePrices } from "@/hooks/use-rewards";
@@ -178,7 +179,9 @@ export function InvView() {
             Swap any supported token into INV or sINV in one transaction, routed by Enso. It lands straight in
             your wallet.
           </p>
-          <BuyInvPanel targets={[INV_TARGET, SINV_TARGET]} />
+          <ErrorBoundary name="Buy INV">
+            <BuyInvPanel targets={[INV_TARGET, SINV_TARGET]} />
+          </ErrorBoundary>
         </TabsContent>
 
         <TabsContent value="sinv" className="mt-4 space-y-4">
@@ -192,7 +195,9 @@ export function InvView() {
             <ApyStat label="Projected APY" value={formatPercent(sInv.projectedApy)} loading={sInv.isLoading} />
             <ApyStat label="TVL" value={formatDollar(sInv.tvlUsd, 2, true)} loading={sInv.isLoading} />
           </div>
-          <SInvPanel />
+          <ErrorBoundary name="sINV staking">
+            <SInvPanel />
+          </ErrorBoundary>
         </TabsContent>
 
         <TabsContent value="firm" className="mt-4 space-y-4">
@@ -207,7 +212,9 @@ export function InvView() {
               loading={!invMarket}
             />
           </div>
-          <FirmInvPanel market={invMarket} dbrApr={dbrApr} />
+          <ErrorBoundary name="FiRM INV staking" resetKeys={[invMarket?.address]}>
+            <FirmInvPanel market={invMarket} dbrApr={dbrApr} />
+          </ErrorBoundary>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" className="gap-1.5" asChild>
               <Link href="/markets/INV">
