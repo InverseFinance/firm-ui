@@ -126,6 +126,12 @@ function toAmountInput(value: number, decimals: number): string {
   return places > 0 ? fixed.replace(/\.?0+$/, "") : fixed;
 }
 
+/** A derived (non-balance) amount as 18-decimal raw units. `BigInt()` throws on a
+ *  fractional number, which `x * 1e18` is whenever x is below ~0.009, so floor it. */
+function toRaw18(value: number): bigint {
+  return Number.isFinite(value) && value > 0 ? BigInt(Math.floor(value * 1e18)) : 0n;
+}
+
 /** Round down to the nearest `precision` (100 or 1000). */
 /** Input that lets the user type a DOLA borrow amount and reverse-calculates the leverage level. */
 function DolaBoostInput({
@@ -812,12 +818,12 @@ export function BorrowForm({
     ? depositIsDola
       ? dolaRaw
       : nativeActive
-        ? BigInt((Math.max(0, ethBalance - 0.01) * 1e18)) // native ETH keeps a gas buffer → number max
+        ? toRaw18(Math.max(0, ethBalance - 0.01)) // native ETH keeps a gas buffer → number max
         : position.collateralBalanceRaw
     : position.depositsRaw
 
   const debtMaxRaw = isDebtBorrow(mode)
-    ? BigInt(maxBorrow * 1e18) // borrow max is a derived limit, not a balance
+    ? toRaw18(maxBorrow) // borrow max is a derived limit, not a balance
     : dolaRaw < position.debtRaw
       ? dolaRaw
       : position.debtRaw;
