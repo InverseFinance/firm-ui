@@ -23,12 +23,12 @@ const DOCS_URL =
   "https://docs.inverse.finance/inverse-finance/inverse-finance/products/firm#navigate-firm-documentation";
 
 export const metadata: Metadata = {
-  title: "FiRM — Borrow DOLA at a Fixed Rate | Inverse Finance",
+  title: "FiRM — Fixed-Rate Borrowing | Inverse Finance",
   description:
     "FiRM is an isolated, safety-first DeFi lending protocol by Inverse Finance. Deposit collateral, hold DBR to lock a fixed borrow rate on the DOLA stablecoin, loop for leverage, and earn real yield with sDOLA.",
   alternates: { canonical: "/" },
   openGraph: {
-    title: "FiRM — Borrow DOLA at a Fixed Rate",
+    title: "FiRM — Fixed-Rate Borrowing",
     description:
       "Isolated, safety-first DeFi lending by Inverse Finance. Fixed-rate borrowing with DBR, leverage looping, and sDOLA real yield.",
     url: "/",

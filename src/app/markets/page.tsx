@@ -5,9 +5,9 @@ import { MarketsExplorer } from "@/components/markets/markets-explorer";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
 
 export const metadata: Metadata = {
-  title: "Markets — Borrow DOLA at a fixed rate",
+  title: "Markets — Fixed-Rate Borrowing",
   description:
-    "Browse FiRM markets: deposit collateral, hold DBR to fix your borrow rate, and borrow the DOLA stablecoin. Isolated, safety-first lending by Inverse Finance.",
+    "Borrow at a fixed rate against your favorite collateral. FiRM is the top DeFi protocol for fixed-rate loans.",
   alternates: { canonical: "/markets" },
 };
 

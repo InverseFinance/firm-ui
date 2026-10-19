@@ -46,16 +46,16 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "FiRM by Inverse Finance",
-    title: "FiRM — Fixed-Rate DeFi Borrowing",
+    title: "FiRM — Fixed-Rate Borrowing",
     description:
-      "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first by Inverse Finance.",
+      "Borrow at a fixed rate and leverage your yield. FiRM is the top DeFi protocol for fixed-rate loans.",
   },
   twitter: {
     card: "summary_large_image",
     site: "@InverseFinance",
-    title: "FiRM — Fixed-Rate DeFi Borrowing",
+    title: "FiRM — Fixed-Rate Borrowing",
     description:
-      "Borrow DOLA at a fixed rate against your favorite collateral. Isolated, safety-first by Inverse Finance.",
+      "Borrow at a fixed rate and leverage your yield. FiRM is the top DeFi protocol for fixed-rate loans.",
   },
 };
 
