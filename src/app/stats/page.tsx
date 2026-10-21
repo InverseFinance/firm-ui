@@ -31,6 +31,7 @@ import { AccountLink } from "@/components/stats/account-link";
 import { MarketsDistribution } from "@/components/stats/markets-distribution";
 import { FirmUsersTable } from "@/components/stats/firm-users-table";
 import { FeesRevenues } from "@/components/stats/fees-revenues";
+import { DolaHolders } from "@/components/stats/dola-holders";
 import { MonthlyBars } from "@/components/stats/monthly-bars";
 import { MultiSelectFilter, type FilterOption } from "@/components/stats/multi-select-filter";
 import { SortableTable, type Column } from "@/components/stats/sortable-table";
@@ -144,6 +145,7 @@ const TABS = [
   { key: "spenders", label: "Spenders" },
   { key: "replenishments", label: "Replenishments" },
   { key: "liquidations", label: "Liquidations" },
+  { key: "dola-holders", label: "DOLA Holders" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -283,6 +285,8 @@ export default function StatsPage() {
     [markets],
   );
   const showMarketFilter = tab === "markets" || tab === "replenishments" || tab === "liquidations";
+  // the fees charts and the DOLA holders list aren't narrowed by the address/market filters
+  const hasTableFilters = tab !== "fees" && tab !== "dola-holders";
   const marketsWithPositions = useMemo(
     () => new Set(positions.map((p) => p.market.address.toLowerCase())),
     [positions],
@@ -498,7 +502,7 @@ export default function StatsPage() {
             ))}
           </TabsList>
         </Tabs>
-        {tab !== "markets" && tab !== "fees" && tableFilters}
+        {tab !== "markets" && hasTableFilters && tableFilters}
       </div>
 
       {tab === "markets" && (
@@ -523,6 +527,7 @@ export default function StatsPage() {
           </div>
         </div>
       )}
+      {tab === "dola-holders" && <DolaHolders />}
       {tab === "fees" && (
         <ErrorBoundary name="Fees & revenues">
           <FeesRevenues />
@@ -632,7 +637,7 @@ export default function StatsPage() {
         </div>
       )}
 
-      {tab !== "fees" && (
+      {hasTableFilters && (
         <p className="mt-3 text-xs text-muted-foreground">
           Showing up to {MAX_ROWS} rows, sort by clicking a column header, or filter to narrow down.
         </p>

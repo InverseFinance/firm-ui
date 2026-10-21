@@ -47,6 +47,7 @@ function useFreshAndCached<T>(
   return {
     data: fresh.data ?? cached.data,
     isLoading: fresh.isLoading && cached.isLoading,
+    isError: fresh.isError && cached.isError,
   };
 }
 
@@ -163,6 +164,41 @@ export function useDolaCirculatingSupply() {
     { staleTime: STALE, refetchInterval: 120_000 },
   );
   return { circulatingSupply: query.data ?? 0, isLoading: query.isLoading };
+}
+
+export type DolaHolder = {
+  /** null for aggregates, e.g. "FiRM markets" */
+  address: string | null;
+  /** the API's name for the holder, with the " clp" that ends Curve pool labels spelled out */
+  label: string | null;
+  balance: number;
+  supplyPercentage: number;
+};
+
+/** The biggest DOLA holders, largest first, and the total supply they're a share of. */
+export function useDolaTopHolders() {
+  const query = useFreshAndCached<{
+    timestamp: number;
+    blockHeight: number;
+    totalSupply: number;
+    holders: DolaHolder[];
+  }>(["dola", "top-holders"], "/dola/top-holders", { staleTime: STALE, refetchInterval: 300_000 });
+
+  const holders = useMemo(
+    () =>
+      (query.data?.holders ?? [])
+        .map((h) => ({ ...h, label: h.label?.replace(/ clp$/i, " Curve LP") || null }))
+        .sort((a, b) => b.balance - a.balance),
+    [query.data],
+  );
+
+  return {
+    holders,
+    totalSupply: query.data?.totalSupply ?? 0,
+    timestamp: query.data?.timestamp ?? 0,
+    isLoading: query.isLoading,
+    isError: query.isError,
+  };
 }
 
 export type MarketTvl = { tvl: number; market: { name: string; address: string } };

@@ -18,6 +18,9 @@ const PALETTE = [
   "#e879f9", "#94a3b8",
 ];
 
+// a remainder, not one more holder or market: kept out of the categorical hues
+const OTHERS_COLOR = "#94a3b8";
+
 type Slice = { name: string; value: number };
 
 function toSlices(entries: { name: string; value: number }[], maxSlices = 10): Slice[] {
@@ -28,16 +31,19 @@ function toSlices(entries: { name: string; value: number }[], maxSlices = 10): S
   return [...top, { name: "Others", value: others }];
 }
 
-function DistributionPie({
+export function DistributionPie({
   title,
   slices,
   isLoading,
   icon: Icon,
+  formatValue = (value) => formatDollar(value, 0),
 }: {
   title: string;
   slices: Slice[];
   isLoading: boolean;
   icon: LucideIcon;
+  /** how amounts read in the title and tooltip, dollars by default */
+  formatValue?: (value: number) => string;
 }) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
 
@@ -61,7 +67,7 @@ function DistributionPie({
   // build color map from original slices so colors stay stable
   const colorByName = useMemo(() => {
     const map = new Map<string, string>();
-    slices.forEach((s, i) => map.set(s.name, PALETTE[i % PALETTE.length]));
+    slices.forEach((s, i) => map.set(s.name, s.name === "Others" ? OTHERS_COLOR : PALETTE[i % PALETTE.length]));
     return map;
   }, [slices]);
 
@@ -73,7 +79,7 @@ function DistributionPie({
             <Icon className="size-4" />
           </span>
           {title}{" "}
-          <span className="text-sm font-normal text-muted-foreground">({formatDollar(total, 0)})</span>
+          <span className="text-sm font-normal text-muted-foreground">({formatValue(total)})</span>
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -97,10 +103,12 @@ function DistributionPie({
                     const name = String(entry.name);
                     const val = Number(entry.value);
                     const color = colorByName.get(name) ?? "var(--color-foreground)";
+                    // the swatch carries the identity, the text stays readable on either theme
                     return (
                       <div style={{ backgroundColor: "var(--color-popover)", border: "1px solid var(--color-border)", borderRadius: 8, fontSize: 12, padding: "8px 12px" }}>
-                        <div style={{ color }}>
-                          {name}: {formatDollar(val, 0)} ({total > 0 ? ((val / total) * 100).toFixed(1) : 0}%)
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--color-popover-foreground)" }}>
+                          <svg width={8} height={8}><circle cx={4} cy={4} r={4} fill={color} /></svg>
+                          {name}: {formatValue(val)} ({total > 0 ? ((val / total) * 100).toFixed(1) : 0}%)
                         </div>
                       </div>
                     );
@@ -109,8 +117,8 @@ function DistributionPie({
                 <Legend
                   content={() => (
                     <ul style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8, padding: 0, margin: "12px 0 0", listStyle: "none" }}>
-                      {slices.map((s, i) => {
-                        const color = PALETTE[i % PALETTE.length];
+                      {slices.map((s) => {
+                        const color = colorByName.get(s.name) ?? PALETTE[0];
                         const isHidden = hidden.has(s.name);
                         return (
                           <li key={s.name} onClick={() => toggleSlice(s.name)} style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", opacity: isHidden ? 0.35 : 1 }}>
