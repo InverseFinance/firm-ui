@@ -6,17 +6,15 @@ import { RouteError } from "@/components/layout/error-boundary";
 
 export default function PageError({
   error,
-  reset,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
-  unstable_retry?: () => void;
+  retry: () => void;
 }) {
   return (
     <RouteError
       error={error}
-      retry={unstable_retry ?? reset}
+      retry={retry}
       title="This page couldn't be displayed"
       back={{ href: "/markets", label: "Go to markets" }}
     />

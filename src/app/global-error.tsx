@@ -7,19 +7,17 @@ import "./globals.css";
 
 export default function GlobalError({
   error,
-  reset,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
-  unstable_retry?: () => void;
+  retry: () => void;
 }) {
   return (
     // dark is the app's default theme
     <html lang="en" className="dark">
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
         <title>FiRM | Something went wrong</title>
-        <RouteError error={error} retry={unstable_retry ?? reset} title="FiRM couldn't be displayed" />
+        <RouteError error={error} retry={retry} title="FiRM couldn't be displayed" />
       </body>
     </html>
   );
