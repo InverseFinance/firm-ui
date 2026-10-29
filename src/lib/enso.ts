@@ -48,7 +48,15 @@ export type BuyToken = {
   isNative?: boolean;
   /** key into the /api/prices map (coingeckoId) for USD value. */
   priceKey?: string;
+  /** full name, read on-chain for a pasted token */
+  name?: string;
+  /** pasted by the user rather than picked from BUY_TOKENS */
+  isCustom?: boolean;
 };
+
+/** DefiLlama's icon for any Ethereum token, by address: the logo of tokens we don't list. */
+export const llamaTokenIcon = (address: string) =>
+  `https://token-icons.llamao.fi/icons/tokens/1/${address.toLowerCase()}?h=48&w=48`;
 
 const INVERSE_ASSETS = "https://www.inverse.finance";
 const CG = "https://assets.coingecko.com/coins/images";

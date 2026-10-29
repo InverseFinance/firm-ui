@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { ArrowDown, ChevronDown, Loader2, Zap } from "lucide-react";
-import { formatUnits, type Address } from "viem";
+import { AlertTriangle, ArrowDown, ChevronDown, Loader2, Zap } from "lucide-react";
+import { formatUnits, getAddress, isAddress, type Address } from "viem";
 import {
   Dialog,
   DialogContent,
@@ -16,94 +16,236 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { AssetIcon } from "@/components/markets/asset-icon";
-import { useEnsoSwapQuote, useBuyTokenBalances } from "@/hooks/use-enso";
+import { useEnsoSwapQuote, useBuyTokenBalances, useCustomToken, type TokenBalance } from "@/hooks/use-enso";
 import { useTokenBalance, useTokenBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
-import { BUY_TOKENS, DEFAULT_DBR_SLIPPAGE_BPS, executeEnsoSwap, type BuyToken } from "@/lib/enso";
+import { BUY_TOKENS, DEFAULT_DBR_SLIPPAGE_BPS, executeEnsoSwap, llamaTokenIcon, type BuyToken } from "@/lib/enso";
 import type { FirmMarket } from "@/types/firm";
 import { cn } from "@/lib/utils";
-import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
+import { formatDollar, formatPercent, shortAddress, shortenNumber } from "@/lib/format";
 
 const SLIPPAGE_PRESETS = [50, 100, 200]; // bps
 
-function TokenLogo({ src, alt, size = 20 }: { src: string; alt: string; size?: number }) {
+/** `amount` cut to at most `decimals` fractional places, so it parses exactly for the token. */
+function fitDecimals(amount: string, decimals: number): string {
+  const [int, frac] = amount.split(".");
+  if (frac === undefined || frac.length <= decimals) return amount;
+  return decimals > 0 ? `${int}.${frac.slice(0, decimals)}` : int;
+}
+
+/** A token's logo, falling back to DefiLlama's icon for its address, then to its initial. */
+function TokenLogo({ src, address, alt, size = 20 }: { src?: string; address?: string; alt: string; size?: number }) {
+  const sources = useMemo(
+    () => [...new Set([src, address ? llamaTokenIcon(address) : undefined].filter((x): x is string => !!x))],
+    [src, address],
+  );
+  const [failed, setFailed] = useState<string[]>([]);
+  const current = sources.find((x) => !failed.includes(x));
+  if (!current) {
+    return (
+      <span
+        className="flex shrink-0 items-center justify-center rounded-full bg-secondary text-[10px] font-bold uppercase text-muted-foreground ring-1 ring-border/60"
+        style={{ width: size, height: size }}
+      >
+        {alt.slice(0, 1)}
+      </span>
+    );
+  }
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={src}
+      src={current}
       alt={alt}
       width={size}
       height={size}
+      onError={() => setFailed((f) => [...f, current])}
       className="shrink-0 rounded-full bg-secondary object-contain ring-1 ring-border/60"
       style={{ width: size, height: size }}
     />
   );
 }
 
+function TokenRow({
+  token,
+  selected,
+  balance,
+  onClick,
+}: {
+  token: BuyToken;
+  selected: boolean;
+  balance?: TokenBalance;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent",
+        selected && "bg-accent/50 font-semibold",
+      )}
+    >
+      <TokenLogo src={token.logo} address={token.isNative ? undefined : token.address} alt={token.symbol} size={20} />
+      <span className="min-w-0 leading-tight">
+        <span className="flex items-center gap-1.5">
+          <span className="truncate">{token.symbol}</span>
+          {token.isCustom && (
+            <span className="shrink-0 rounded bg-warning/15 px-1 text-[10px] font-medium text-warning">Unlisted</span>
+          )}
+        </span>
+        {token.isCustom && (
+          <span className="block truncate text-[11px] font-normal text-muted-foreground">
+            {token.name && token.name !== token.symbol && `${token.name} · `}
+            {shortAddress(token.address, 4, false)}
+          </span>
+        )}
+      </span>
+      {balance && balance.balance > 0 && (
+        <span className="ml-auto shrink-0 text-right leading-tight">
+          <span className="block tabular-nums">{shortenNumber(balance.balance, balance.balance < 1 ? 4 : 2)}</span>
+          {balance.usd > 0 && (
+            <span className="block text-[11px] font-normal text-muted-foreground tabular-nums">
+              {formatDollar(balance.usd, 2)}
+            </span>
+          )}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function Note({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "error" }) {
+  return (
+    <p
+      className={cn(
+        "flex items-center gap-1.5 px-3 py-2.5 text-xs",
+        tone === "error" ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
+/**
+ * The input-token picker. Its box searches the listed tokens and also takes a
+ * pasted address, which is read on-chain as an ERC-20 to zap from any token.
+ */
 function TokenSelect({
   token,
   tokens,
+  collateral,
+  collateralSymbol,
   onSelect,
 }: {
   token: BuyToken;
   tokens: BuyToken[];
+  /** the zap's output, which can't be its input too */
+  collateral: Address;
+  collateralSymbol: string;
   onSelect: (t: BuyToken) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const balances = useBuyTokenBalances();
   useEffect(() => {
     if (!open) return;
     const onClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery("");
+      }
     };
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, [open]);
 
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+  const pick = (t: BuyToken) => {
+    onSelect(t);
+    close();
+  };
+
+  const q = query.trim();
+  const pasted = isAddress(q) ? getAddress(q) : undefined;
+  const listedMatch = pasted ? tokens.find((t) => t.address.toLowerCase() === pasted.toLowerCase()) : undefined;
+  const isCollateral = !!pasted && pasted.toLowerCase() === collateral.toLowerCase();
+  const lookup = useCustomToken(pasted && !listedMatch && !isCollateral ? pasted : undefined);
+  const shown = pasted
+    ? listedMatch
+      ? [listedMatch]
+      : []
+    : tokens.filter((t) => t.symbol.toLowerCase().includes(q.toLowerCase()));
+
   return (
     <div ref={ref} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => (open ? close() : setOpen(true))}
         className="flex h-9 items-center gap-1.5 rounded-full bg-secondary pl-1.5 pr-3 text-sm font-semibold text-secondary-foreground hover:bg-secondary/70"
       >
-        <TokenLogo src={token.logo} alt={token.symbol} size={22} />
-        {token.symbol}
-        <ChevronDown className="size-4 text-muted-foreground" />
+        <TokenLogo src={token.logo} address={token.isNative ? undefined : token.address} alt={token.symbol} size={22} />
+        <span className="max-w-[7rem] truncate">{token.symbol}</span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-1 w-60 overflow-hidden rounded-lg border border-border bg-popover shadow-lg">
-          {tokens.map((t) => {
-            const bal = balances[t.symbol];
-            return (
-              <button
-                key={t.symbol}
-                type="button"
-                onClick={() => {
-                  onSelect(t);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-accent",
-                  t.symbol === token.symbol && "bg-accent/50 font-semibold",
-                )}
-              >
-                <TokenLogo src={t.logo} alt={t.symbol} size={20} />
-                {t.symbol}
-                {bal && bal.balance > 0 && (
-                  <span className="ml-auto text-right leading-tight">
-                    <span className="block tabular-nums">{shortenNumber(bal.balance, bal.balance < 1 ? 4 : 2)}</span>
-                    {bal.usd > 0 && (
-                      <span className="block text-[11px] font-normal text-muted-foreground tabular-nums">
-                        {formatDollar(bal.usd, 2)}
-                      </span>
-                    )}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <div className="absolute right-0 z-20 mt-1 w-72 overflow-hidden rounded-lg border border-border bg-popover shadow-lg">
+          <div className="border-b border-border p-2">
+            <Input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && close()}
+              placeholder="Search or paste a token address"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 text-xs"
+            />
+          </div>
+          <div className="max-h-72 overflow-y-auto">
+            {/* a pasted token stays pickable until another one replaces it */}
+            {token.isCustom && !q && <TokenRow token={token} selected onClick={() => pick(token)} />}
+            {shown.map((t) => (
+              <TokenRow
+                key={t.ensoAddress}
+                token={t}
+                selected={t.ensoAddress === token.ensoAddress}
+                balance={balances[t.symbol]}
+                onClick={() => pick(t)}
+              />
+            ))}
+            {pasted && !listedMatch && (
+              isCollateral ? (
+                <Note>That&apos;s {collateralSymbol}, the token you&apos;re zapping into.</Note>
+              ) : lookup.status === "ok" ? (
+                <TokenRow
+                  token={lookup.token}
+                  selected={lookup.token.ensoAddress === token.ensoAddress}
+                  balance={{ balance: lookup.balance, usd: 0 }}
+                  onClick={() => pick(lookup.token)}
+                />
+              ) : lookup.status === "invalid" ? (
+                <Note tone="error">No ERC-20 token at this address on Ethereum.</Note>
+              ) : (
+                <Note>
+                  <Loader2 className="size-3.5 animate-spin" /> Looking up the token…
+                </Note>
+              )
+            )}
+            {!pasted && q && shown.length === 0 && (
+              <Note>
+                {!/^0x/i.test(q)
+                  ? "No listed token matches. Paste a token's address to zap from it."
+                  : /^0x[0-9a-f]{40}$/i.test(q)
+                    ? "That address fails its checksum, check it was copied in full."
+                    : "Paste the full token address (0x and 40 characters)."}
+              </Note>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -141,10 +283,19 @@ export function ZapInModal({
   const [amount, setAmount] = useState("");
   const [slippageBps, setSlippageBps] = useState(DEFAULT_DBR_SLIPPAGE_BPS);
 
-  // reset selected token when the available list changes (different market)
+  // back to the first listed token when the pick no longer fits (another market's
+  // list, or a pasted token that is this market's collateral); a pasted one stays
   useEffect(() => {
-    if (!tokens.some((t) => t.symbol === token.symbol)) setToken(tokens[0]);
-  }, [tokens, token.symbol]);
+    const isCollateral = token.address.toLowerCase() === collateralAddr.toLowerCase();
+    const listed = tokens.some((t) => t.ensoAddress === token.ensoAddress);
+    if (isCollateral || (!listed && !token.isCustom)) setToken(tokens[0]);
+  }, [tokens, token, collateralAddr]);
+
+  const selectToken = (t: BuyToken) => {
+    setToken(t);
+    // an amount typed for an 18-decimal token can have more places than this one
+    setAmount((a) => fitDecimals(a, t.decimals));
+  };
 
   const nativeBal = useNativeBalance();
   const erc20Bal = useTokenBalance(token.isNative ? undefined : token.address, token.decimals);
@@ -210,7 +361,7 @@ export function ZapInModal({
           </DialogTitle>
           <DialogDescription>
             Convert any token into {collateralSymbol} via Enso routing which includes a 0.1% routing fee. The collateral lands in your wallet — then
-            deposit it below.
+            deposit it below. Pick a listed token or paste any token&apos;s address.
           </DialogDescription>
         </DialogHeader>
 
@@ -229,12 +380,26 @@ export function ZapInModal({
               value={amount}
               onChange={(e) => {
                 const v = e.target.value;
-                if (v === "" || /^\d*\.?\d*$/.test(v)) setAmount(v);
+                if (v === "" || /^\d*\.?\d*$/.test(v)) setAmount(fitDecimals(v, token.decimals));
               }}
               className="h-11 border-0 bg-transparent px-0 text-2xl font-semibold tabular-nums shadow-none focus-visible:ring-0"
             />
-            <TokenSelect token={token} tokens={tokens} onSelect={setToken} />
+            <TokenSelect
+              token={token}
+              tokens={tokens}
+              collateral={collateralAddr}
+              collateralSymbol={collateralSymbol}
+              onSelect={selectToken}
+            />
           </div>
+          {token.isCustom && (
+            <p className="flex items-center gap-1.5 text-xs text-warning">
+
+              <span>
+                Note: self-imported token
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="flex justify-center">
