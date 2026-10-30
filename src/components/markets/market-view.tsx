@@ -520,7 +520,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                     <div className="space-y-2">
                       {[
                         { label: "Market", addr: market.address },
-                        { label: "Oracle", addr: market.oracle },
+                        { label: "Price Feed", addr: market.oracleFeed },
                         { label: "Borrow Controller", addr: market.borrowController },
                         { label: "Collateral", addr: market.collateral },
                         { label: "Escrow Implementation", addr: market.escrowImplementation },
