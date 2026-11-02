@@ -2,7 +2,17 @@
 
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Columns3, EyeOff } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  Columns3,
+  EyeOff,
+  Lock,
+  Scale,
+  TrendingDown,
+  type LucideIcon,
+} from "lucide-react";
 import { FixedVsVariable } from "@/components/landing/fixed-vs-variable";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
 import { AssetIcon } from "@/components/markets/asset-icon";
@@ -41,12 +51,15 @@ import { formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { FirmMarket } from "@/types/firm";
 
-/** The cheapest rate elsewhere for a collateral FiRM also lends against. */
+/** The cheapest variable rate for a collateral FiRM also lends against. */
 type BestRate = { collateral: string; market?: FirmMarket; best: ComparedRate };
 
 // FiRM's row is the reference the others are read against
 const isFirm = (r: ComparedRate) => r.project === FIRM;
 const firmRowClass = (r: ComparedRate) => (isFirm(r) ? "bg-primary/[0.06] hover:bg-primary/[0.09]" : undefined);
+
+/** The collateral the lowest-rate card always reads, whatever the tables are filtered on. */
+const SPOTLIGHT_COLLATERAL = "wstETH";
 
 /** Columns that can be switched off; the protocol and its rate always show. */
 const OPTIONAL_COLUMNS = [
@@ -64,6 +77,63 @@ function updatedAgo(ms: number): string {
 }
 
 const cheapest = (rates: ComparedRate[]) => rates.reduce((a, b) => (b.borrowRate < a.borrowRate ? b : a));
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function Tile({
+  label,
+  value,
+  sub,
+  loading,
+  icon: Icon,
+  highlight,
+}: {
+  label: React.ReactNode;
+  value: string;
+  sub?: React.ReactNode;
+  loading?: boolean;
+  icon: LucideIcon;
+  highlight?: boolean;
+}) {
+  return (
+    <Card
+      className={cn(
+        "p-5 transition-colors",
+        highlight
+          ? "border-primary/40 bg-primary/[0.06] shadow-[0_0_28px_-14px_var(--color-primary)]"
+          : "hover:border-primary/25",
+      )}
+    >
+      <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
+        <span
+          className={cn(
+            "flex size-6 items-center justify-center rounded-md",
+            highlight ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary",
+          )}
+        >
+          <Icon className="size-3.5" />
+        </span>
+        <span>{label}</span>
+      </div>
+      {loading ? (
+        <>
+          <Skeleton className="mt-2 h-7 w-24" />
+          <Skeleton className="mt-2 h-4 w-32" />
+        </>
+      ) : (
+        <>
+          <div className={cn("mt-2 text-2xl font-semibold tabular-nums", highlight && "text-primary")}>{value}</div>
+          {sub && <div className="mt-1 truncate text-xs text-muted-foreground">{sub}</div>}
+        </>
+      )}
+    </Card>
+  );
+}
 
 function Chip({
   active,
@@ -173,16 +243,28 @@ export function ComparatorView() {
     [rates],
   );
 
+  // the rates the protocol picks and hidden rates leave in, then those the collateral filter keeps
+  const compared = useMemo(
+    () => rates.filter((r) => isFirm(r) || (!excluded.includes(r.project) && !hiddenRates.includes(r.key))),
+    [rates, excluded, hiddenRates],
+  );
   const shown = useMemo(
     () =>
-      rates.filter(
-        (r) =>
-          (isFirm(r) || (!excluded.includes(r.project) && !hiddenRates.includes(r.key))) &&
-          (!activeCollateral || acceptsCollateral(r, activeCollateral, projectCollaterals)),
-      ),
-    [rates, excluded, hiddenRates, activeCollateral, projectCollaterals],
+      activeCollateral ? compared.filter((r) => acceptsCollateral(r, activeCollateral, projectCollaterals)) : compared,
+    [compared, activeCollateral, projectCollaterals],
   );
   const variable = useMemo(() => shown.filter((r) => !isFirm(r)), [shown]);
+
+  const summary = useMemo(() => {
+    const spotlight = compared.filter((r) => acceptsCollateral(r, SPOTLIGHT_COLLATERAL, projectCollaterals));
+    return {
+      count: variable.length,
+      median: median(variable.map((r) => r.borrowRate)),
+      // FiRM counts too, once another protocol's rate is there to compare with
+      lowest: spotlight.some((r) => !isFirm(r)) ? cheapest(spotlight) : null,
+      above: variable.filter((r) => r.borrowRate > firmRate).length,
+    };
+  }, [variable, compared, projectCollaterals, firmRate]);
 
   const bestRates = useMemo<BestRate[]>(
     () =>
@@ -302,7 +384,7 @@ export function ComparatorView() {
       },
       {
         key: "best",
-        header: "Lowest rate",
+        header: "Lowest variable",
         cell: (b) => (
           <span className={cn("font-semibold", b.best.borrowRate < firmRate && "text-success")}>
             {formatPercent(b.best.borrowRate)}
@@ -363,7 +445,7 @@ export function ComparatorView() {
         </section>
 
         <ErrorBoundary name="Filters" variant="inline">
-          <Card className="relative mb-10 space-y-3 p-4 sm:p-5">
+          <Card className="relative mb-6 space-y-3 p-4 sm:p-5">
             <FilterRow label="Collateral">
               {isMarketsLoading && !comparableCollaterals.length ? (
                 <Skeleton className="h-8 w-72 rounded-full" />
@@ -407,6 +489,45 @@ export function ComparatorView() {
               )}
             </FilterRow>
           </Card>
+        </ErrorBoundary>
+
+        <ErrorBoundary name="Rate summary" variant="inline">
+          <div className="relative mb-10 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Tile
+              label="FiRM fixed rate"
+              value={firmRate > 0 ? formatPercent(firmRate) : "—"}
+              sub="The same on every market"
+              loading={!firmRate && isLoading}
+              icon={Lock}
+              highlight
+            />
+            <Tile
+              label="Median variable rate"
+              value={summary.median === null ? "—" : formatPercent(summary.median)}
+              sub={summary.count ? `Across ${summary.count} variable rates` : "No variable rate to compare"}
+              loading={isLoading}
+              icon={Activity}
+            />
+            <Tile
+              label={
+                <>
+                  Lowest rate for{" "}
+                  <span className="normal-case">{SPOTLIGHT_COLLATERAL}</span>
+                </>
+              }
+              value={summary.lowest ? formatPercent(summary.lowest.borrowRate) : "—"}
+              sub={summary.lowest && `${protocolName(summary.lowest.project)} · ${summary.lowest.borrowToken}`}
+              loading={isLoading}
+              icon={TrendingDown}
+            />
+            <Tile
+              label="Above FiRM's rate"
+              value={summary.count && firmRate > 0 ? `${summary.above} of ${summary.count}` : "—"}
+              sub="Variable rates costing more today"
+              loading={isLoading}
+              icon={Scale}
+            />
+          </div>
         </ErrorBoundary>
 
         <section className="relative mb-12">
@@ -466,8 +587,8 @@ export function ComparatorView() {
 
         <section className="relative mb-12">
           <SectionHeader
-            title={`FiRM vs. the lowest rate${activeCollateral ? ` for ${activeCollateral}` : ""}`}
-            description="For each collateral FiRM shares with the protocols compared, the cheapest rate on offer today, next to FiRM's fixed rate."
+            title="FiRM vs. the lowest variable rate"
+            description="For each collateral FiRM shares with the protocols compared, the cheapest variable rate on offer today, next to FiRM's fixed rate."
           />
           <ErrorBoundary name="Rates by collateral" resetKeys={[bestRates, firmRate]}>
             <SortableTable
