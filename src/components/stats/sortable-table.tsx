@@ -3,12 +3,15 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
+import { InfoTip } from "@/components/markets/info-tip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 export type Column<T> = {
   key: string;
   header: string;
+  /** what the column means, as an ⓘ beside the header (needs a TooltipProvider above) */
+  hint?: string;
   /** rendered cell content */
   cell: (row: T) => React.ReactNode;
   /** value used for sorting; omit to make the column non-sortable */
@@ -18,9 +21,9 @@ export type Column<T> = {
 };
 
 /** A body row as its own component, so a cell that throws costs that row and not the table. */
-function BodyRow<T>({ row, columns }: { row: T; columns: Column<T>[] }) {
+function BodyRow<T>({ row, columns, className }: { row: T; columns: Column<T>[]; className?: string }) {
   return (
-    <tr className="border-b border-border/40 transition-colors last:border-0 hover:bg-primary/[0.04]">
+    <tr className={cn("border-b border-border/40 transition-colors last:border-0 hover:bg-primary/[0.04]", className)}>
       {columns.map((c) => (
         <td
           key={c.key}
@@ -45,6 +48,8 @@ export function SortableTable<T>({
   defaultSort,
   minWidth = 640,
   maxRows,
+  pinned,
+  rowClassName,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -53,21 +58,26 @@ export function SortableTable<T>({
   defaultSort?: { key: string; dir: "asc" | "desc" };
   minWidth?: number;
   maxRows?: number;
+  /** rows held on top whatever the sort, e.g. a reference row */
+  pinned?: (row: T) => boolean;
+  rowClassName?: (row: T) => string | undefined;
 }) {
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(defaultSort ?? null);
 
   const sorted = useMemo(() => {
-    if (!sort) return rows;
-    const col = columns.find((c) => c.key === sort.key);
-    if (!col?.sortValue) return rows;
-    const dir = sort.dir === "asc" ? 1 : -1;
-    return [...rows].sort((a, b) => {
-      const av = col.sortValue!(a);
-      const bv = col.sortValue!(b);
-      if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
-      return String(av).localeCompare(String(bv)) * dir;
-    });
-  }, [rows, sort, columns]);
+    const col = sort && columns.find((c) => c.key === sort.key);
+    let out = rows;
+    if (sort && col?.sortValue) {
+      const dir = sort.dir === "asc" ? 1 : -1;
+      out = [...rows].sort((a, b) => {
+        const av = col.sortValue!(a);
+        const bv = col.sortValue!(b);
+        if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
+        return String(av).localeCompare(String(bv)) * dir;
+      });
+    }
+    return pinned ? [...out.filter(pinned), ...out.filter((r) => !pinned(r))] : out;
+  }, [rows, sort, columns, pinned]);
 
   const view = maxRows ? sorted.slice(0, maxRows) : sorted;
 
@@ -92,13 +102,19 @@ export function SortableTable<T>({
                   key={c.key}
                   onClick={() => toggle(c.key)}
                   className={cn(
-                    "px-4 py-3 text-xs font-medium uppercase tracking-wide text-muted-foreground",
+                    "whitespace-nowrap px-4 py-3 text-xs font-medium uppercase tracking-wide text-muted-foreground",
                     c.align === "right" ? "text-right" : "text-left",
                     sortable && "cursor-pointer select-none hover:text-foreground",
                   )}
                 >
                   <span className={cn("inline-flex items-center gap-1", c.align === "right" && "flex-row-reverse")}>
                     {c.header}
+                    {c.hint && (
+                      // the ⓘ explains the column without also sorting it
+                      <span className="inline-flex" onClick={(e) => e.stopPropagation()}>
+                        <InfoTip label={c.header} hint={c.hint} />
+                      </span>
+                    )}
                     {sortable &&
                       (active ? (
                         sort!.dir === "asc" ? (
@@ -146,7 +162,7 @@ export function SortableTable<T>({
                   </tr>
                 }
               >
-                <BodyRow row={row} columns={columns} />
+                <BodyRow row={row} columns={columns} className={rowClassName?.(row)} />
               </ErrorBoundary>
             ))
           )}

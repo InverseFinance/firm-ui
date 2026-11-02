@@ -54,7 +54,7 @@ const FEATURES = [
   {
     icon: ShieldCheck,
     title: "Safety-first & audited",
-    body: "Flash-loan attack protection, pessimistic price oracles, daily borrow limits and multiple independent audits keep the protocol resilient.",
+    body: "Flash-loan attack protection, pessimistic price oracles, 24H trailing borrow limits and multiple independent audits keep the protocol resilient.",
   },
   {
     icon: Boxes,
@@ -118,7 +118,7 @@ const FAQ = [
   },
   {
     q: "Is FiRM safe?",
-    a: "FiRM uses isolated markets with personal collateral escrows, pessimistic price oracles, daily borrowing limits and flash-loan protection, and has been reviewed by multiple independent security audits.",
+    a: "FiRM uses isolated markets with personal collateral escrows, pessimistic price oracles, 24H trailing borrowing limits and flash-loan protection, and has been reviewed by multiple independent security audits.",
   },
 ];
 

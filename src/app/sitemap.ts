@@ -11,6 +11,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/jrdola/stakers", priority: 0.4, changeFrequency: "daily" as const },
     { path: "/inv", priority: 0.6, changeFrequency: "daily" as const },
     { path: "/stats", priority: 0.7, changeFrequency: "daily" as const },
+    { path: "/comparator", priority: 0.6, changeFrequency: "daily" as const },
     { path: "/community", priority: 0.6, changeFrequency: "weekly" as const },
     { path: "/faq", priority: 0.5, changeFrequency: "monthly" as const },
     { path: "/security", priority: 0.5, changeFrequency: "monthly" as const },

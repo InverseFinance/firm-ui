@@ -84,8 +84,8 @@ const FEATURES: Feature[] = [
   },
   {
     icon: Timer,
-    title: "Daily borrowing limits",
-    body: "Each market caps how much DOLA can be borrowed per day. This throttles potential attacks and contains the blast radius of any unforeseen issue.",
+    title: "24H trailing borrowing limits",
+    body: "Each market caps how much DOLA can be borrowed over a trailing 24-hour window. This throttles potential attacks and contains the blast radius of any unforeseen issue.",
   },
 
   {

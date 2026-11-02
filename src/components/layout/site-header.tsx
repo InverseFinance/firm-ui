@@ -20,6 +20,7 @@ import {
   MarketsIcon,
   CreditsIcon,
   StatsIcon,
+  ComparatorIcon,
   CommunityIcon,
   FaqIcon,
   SecurityIcon,
@@ -101,6 +102,7 @@ const NAV: NavEntry[] = [
     icon: MoreIcon,
     items: [
       { href: "/stats", label: "Stats", icon: StatsIcon },
+      { href: "/comparator", label: "Rate Comparator", icon: ComparatorIcon },
       { href: "/community", label: "Community", icon: CommunityIcon },
       { href: "/faq", label: "FAQ", icon: FaqIcon },
       { href: "/security", label: "Security", icon: SecurityIcon },

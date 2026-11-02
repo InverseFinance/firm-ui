@@ -225,6 +225,34 @@ export function DaoIcon({ className }: NavIconProps) {
   );
 }
 
+/** Rate Comparator — a balance whose beam tips on hover, its pans riding along. */
+export function ComparatorIcon({ className }: NavIconProps) {
+  const ride = "transition-transform duration-500 ease-out motion-reduce:transition-none motion-reduce:group-hover:[transform:none]";
+  return (
+    <svg {...SVG} className={cn(base, className)}>
+      {/* post and foot */}
+      <path d="M12 4.2v15.8" />
+      <path d="M8 20h8" />
+      {/* beam pivots on the post */}
+      <g
+        className={cn(ride, "group-hover:[transform:rotate(-10deg)]")}
+        style={{ transformBox: "view-box", transformOrigin: "12px 6.5px" }}
+      >
+        <path d="M5 6.5h14" />
+      </g>
+      {/* pans hang from the beam's ends, so they drop and rise with it */}
+      <g className={cn(ride, "group-hover:[transform:translateY(1.2px)]")} style={fillBox}>
+        <path d="m2.6 13.5 2.4-7 2.4 7" />
+        <path d="M2 13.5h6a3 2 0 0 1-6 0Z" />
+      </g>
+      <g className={cn(ride, "group-hover:[transform:translateY(-1.2px)]")} style={fillBox}>
+        <path d="m16.6 13.5 2.4-7 2.4 7" />
+        <path d="M16 13.5h6a3 2 0 0 1-6 0Z" />
+      </g>
+    </svg>
+  );
+}
+
 /** More — an ellipsis whose dots ripple outward on hover. */
 export function MoreIcon({ className }: NavIconProps) {
   const dot = "transition-transform duration-300 ease-out motion-reduce:transition-none motion-reduce:group-hover:[transform:none]";

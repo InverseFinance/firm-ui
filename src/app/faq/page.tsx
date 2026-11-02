@@ -104,7 +104,7 @@ const SECTIONS: FaqSection[] = [
               <B>isolated per collateral but also per user</B>.
             </P>
             <P>
-              Other safety features: <B>flash loan protection</B>, <B>daily borrowing limits</B> and{" "}
+              Other safety features: <B>flash loan protection</B>, <B>24H trailing borrowing limits</B> and{" "}
               <B>Pessimistic Price Oracles</B>.
             </P>
             <P>

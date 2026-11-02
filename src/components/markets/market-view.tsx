@@ -349,7 +349,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/tokens/dola.png" alt="DOLA" width={16} height={16} className="size-4 rounded-full" />
-                  <span className="font-bold text-foreground">{smartShortNumber(market.dailyLimit, 2)}</span> 24H Limit
+                  <span className="font-bold text-foreground">{smartShortNumber(market.dailyLimit, 2)}</span>{" "}24H trailing limit
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs">
@@ -368,7 +368,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs">
-                <p className="text-sm">DOLA currently available to borrow from this market, taking into account liquidity, daily limit, and ceiling.</p>
+                <p className="text-sm">DOLA currently available to borrow from this market, taking into account liquidity, 24H trailing limit, and ceiling.</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
@@ -512,7 +512,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                     <KeyStat label="Liquidation fee" value={formatPercent(market.liquidationFee * 100, 0)} />
                     <KeyStat label="Replenishment incentive" value={formatPercent(market.replenishmentIncentive * 100, 0)} />
                     <KeyStat label="Market Ceiling" value={`${smartShortNumber(market.ceiling, 2)} DOLA`} />
-                    <KeyStat label="Daily limit" value={`${smartShortNumber(market.dailyLimit, 2)} DOLA`} />
+                    <KeyStat label="24H trailing limit" value={`${smartShortNumber(market.dailyLimit, 2)} DOLA`} />
                   </div>
 
                   <div className="space-y-3">
