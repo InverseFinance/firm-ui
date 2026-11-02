@@ -41,7 +41,7 @@ import { formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { FirmMarket } from "@/types/firm";
 
-/** The cheapest variable rate for a collateral FiRM also lends against. */
+/** The cheapest rate elsewhere for a collateral FiRM also lends against. */
 type BestRate = { collateral: string; market?: FirmMarket; best: ComparedRate };
 
 // FiRM's row is the reference the others are read against
@@ -302,7 +302,7 @@ export function ComparatorView() {
       },
       {
         key: "best",
-        header: "Lowest variable",
+        header: "Lowest rate",
         cell: (b) => (
           <span className={cn("font-semibold", b.best.borrowRate < firmRate && "text-success")}>
             {formatPercent(b.best.borrowRate)}
@@ -466,8 +466,8 @@ export function ComparatorView() {
 
         <section className="relative mb-12">
           <SectionHeader
-            title="FiRM vs. the lowest variable rate"
-            description="For each collateral FiRM shares with the protocols compared, the cheapest variable rate on offer today, next to FiRM's fixed rate."
+            title={`FiRM vs. the lowest rate${activeCollateral ? ` for ${activeCollateral}` : ""}`}
+            description="For each collateral FiRM shares with the protocols compared, the cheapest rate on offer today, next to FiRM's fixed rate."
           />
           <ErrorBoundary name="Rates by collateral" resetKeys={[bestRates, firmRate]}>
             <SortableTable

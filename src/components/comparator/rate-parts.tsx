@@ -17,8 +17,9 @@ const llamaProtocolIcon = (slug: string) => `https://icons.llamao.fi/icons/proto
 // FiRM wears the INV logo, the token that governs it
 const FIRM_LOGO = "/tokens/inv.jpeg";
 
-// in the order the filters list them; protocols the API adds later follow
-const PROTOCOLS: Record<string, { name: string; logo?: string }> = {
+// in the order the filters list them; protocols the API adds later follow.
+// `inset` pads a bare mark, as opposed to a round icon, inside its disc.
+const PROTOCOLS: Record<string, { name: string; logo?: string; inset?: boolean }> = {
   "Aave-V3": { name: "Aave V3", logo: llamaProtocolIcon("aave-v3") },
   Compound: { name: "Compound", logo: llamaProtocolIcon("compound") },
   Spark: { name: "Spark", logo: llamaProtocolIcon("spark") },
@@ -26,6 +27,7 @@ const PROTOCOLS: Record<string, { name: string; logo?: string }> = {
   Frax: { name: "Fraxlend", logo: llamaProtocolIcon("frax") },
   Fluid: { name: "Fluid", logo: llamaProtocolIcon("fluid") },
   Silo: { name: "Silo", logo: llamaProtocolIcon("silo") },
+  Monolith: { name: "Monolith", logo: "https://dev.monolith.market/brand/logo/monolith-mark.svg", inset: true },
 };
 
 export const protocolName = (project: string) => PROTOCOLS[project]?.name ?? project.replace(/-/g, " ");
@@ -43,7 +45,8 @@ const resolveImage = (src?: string) => (src?.startsWith("/") ? `https://www.inve
 /** A protocol's logo, or its initial when there's none (or it fails to load). */
 export function ProtocolLogo({ project, size = 20 }: { project: string; size?: number }) {
   const [failed, setFailed] = useState(false);
-  const logo = project === FIRM ? FIRM_LOGO : PROTOCOLS[project]?.logo;
+  const protocol = PROTOCOLS[project];
+  const logo = project === FIRM ? FIRM_LOGO : protocol?.logo;
   if (!logo || failed) {
     return (
       <span
@@ -64,7 +67,7 @@ export function ProtocolLogo({ project, size = 20 }: { project: string; size?: n
       height={size}
       onError={() => setFailed(true)}
       className="shrink-0 rounded-full bg-secondary object-contain"
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, padding: protocol?.inset ? size * 0.2 : undefined }}
     />
   );
 }
