@@ -208,9 +208,9 @@ const SECTIONS: FaqSection[] = [
               taken care of.
             </P>
             <P>
-              <B>Tip</B>: keep an eye on your <B>DBR depletion date</B>{" "}
-              (shown on the markets page) and add it to your calendar so you don&apos;t forget to
-              buy DBRs before that date.
+              <B>Tip</B>: click your <B>DBR depletion date</B>{" "}
+              (on the markets, dashboard and Borrowing Credits pages) to add a reminder to your
+              calendar, so you don&apos;t forget to buy DBRs before that date.
             </P>
             <A href="https://docs.inverse.finance/inverse-finance/inverse-finance/products/tokens/dbr">
               Docs: Recharging &amp; Liquidations

@@ -30,6 +30,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { BorrowForm } from "@/components/markets/borrow-form";
+import { DbrReminder } from "@/components/markets/dbr-reminder";
 import { RewardsCard } from "@/components/markets/rewards-card";
 import { MerklLink, merklEndsText } from "@/components/markets/merkl-badge";
 import { useMerklRewardTokens } from "@/hooks/use-merkl";
@@ -47,7 +48,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDollar, formatPercent, shortenNumber, shortAddress, formatRelativeDays, smartShortNumber } from "@/lib/format";
 
-function KeyStat({ label, value }: { label: string; value: string }) {
+function KeyStat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
       <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
@@ -575,7 +576,17 @@ export function MarketView({ marketName }: { marketName: string }) {
               <KeyStat label="Runway left" value={formatRelativeDays(accountDbr.daysLeft)} />
               <KeyStat
                 label="Depletion"
-                value={accountDbr.expiryTimestamp ? new Date(accountDbr.expiryTimestamp).toLocaleDateString() : "—"}
+                value={
+                  accountDbr.expiryTimestamp ? (
+                    <DbrReminder
+                      expiryTimestamp={accountDbr.expiryTimestamp}
+                      label={new Date(accountDbr.expiryTimestamp).toLocaleDateString()}
+                      nudge
+                    />
+                  ) : (
+                    "—"
+                  )
+                }
               />
             </CardContent>
           </Card>

@@ -4,6 +4,7 @@ import { Flame, Wallet, CalendarClock, AlertTriangle, Coins, TrendingDown } from
 import { useAccountDbr } from "@/hooks/use-account-position";
 import { useDbrPrice } from "@/hooks/use-markets";
 import { Card } from "@/components/ui/card";
+import { DbrReminder, DbrReminderCallout } from "@/components/markets/dbr-reminder";
 import { cn } from "@/lib/utils";
 import { formatDollar, formatDate, formatRelativeDays, shortenNumber } from "@/lib/format";
 
@@ -109,7 +110,12 @@ export function DbrOverview() {
             !hasDebt ? "∞" : !isFinite(dbr.daysLeft) ? "∞" : `${formatRelativeDays(dbr.daysLeft)}`
           }
           sub={
-            hasDebt && dbr.expiryTimestamp ? `until ${formatDate(dbr.expiryTimestamp)}` : undefined
+            hasDebt && dbr.expiryTimestamp ? (
+              <>
+                until{" "}
+                <DbrReminder expiryTimestamp={dbr.expiryTimestamp} label={formatDate(dbr.expiryTimestamp)} />
+              </>
+            ) : undefined
           }
           tone={tone.text}
         />
@@ -128,6 +134,8 @@ export function DbrOverview() {
           </div>
         </div>
       )}
+
+      {hasDebt && <DbrReminderCallout expiryTimestamp={dbr.expiryTimestamp} />}
     </Card>
   );
 }

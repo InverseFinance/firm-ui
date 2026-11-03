@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Flame } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { DbrReminder } from "@/components/markets/dbr-reminder";
 import { cn } from "@/lib/utils";
 import { shortenNumber } from "@/lib/format";
 import type { AccountDBR } from "@/types/firm";
@@ -23,7 +24,8 @@ export function DbrRunwayCard({ dbr }: { dbr: AccountDBR }) {
           : "border-primary/25 shadow-[0_0_24px_-16px_var(--color-primary)]",
       )}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* one row from md: below, four columns leave the depletion date (and its calendar icon) no room */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-2 text-sm font-medium">
           <span
             className={cn(
@@ -35,7 +37,7 @@ export function DbrRunwayCard({ dbr }: { dbr: AccountDBR }) {
           </span>
           My DBR Runway
         </div>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm md:grid-cols-4">
           <div>
             <div className="text-xs text-muted-foreground">Balance</div>
             <div className="tabular-nums font-medium">{shortenNumber(dbr.balance, 2)}</div>
@@ -53,7 +55,15 @@ export function DbrRunwayCard({ dbr }: { dbr: AccountDBR }) {
           <div>
             <div className="text-xs text-muted-foreground">Depletion</div>
             <div className={cn("tabular-nums font-medium", runwayDanger && "text-destructive")}>
-              {dbr.expiryTimestamp ? new Date(dbr.expiryTimestamp).toLocaleDateString() : "—"}
+              {dbr.expiryTimestamp ? (
+                <DbrReminder
+                  expiryTimestamp={dbr.expiryTimestamp}
+                  label={new Date(dbr.expiryTimestamp).toLocaleDateString()}
+                  nudge
+                />
+              ) : (
+                "—"
+              )}
             </div>
           </div>
         </div>
