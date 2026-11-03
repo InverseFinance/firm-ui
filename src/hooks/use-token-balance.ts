@@ -32,6 +32,19 @@ export function useTokenBalanceRaw(token?: Address): bigint {
   return (data as bigint | undefined) ?? 0n;
 }
 
+/** What `spender` may pull of `token` from the connected wallet (undefined until read). */
+export function useAllowance(token?: Address, spender?: Address): bigint | undefined {
+  const { address } = useAccount();
+  const { data } = useReadContract({
+    address: token,
+    abi: ERC20_ABI,
+    functionName: "allowance",
+    args: address && spender ? [address, spender] : undefined,
+    query: { enabled: !!address && !!token && !!spender, refetchInterval: 30_000 },
+  });
+  return data as bigint | undefined;
+}
+
 export function useDolaBalance(): number {
   return useTokenBalance(ADDRESSES.DOLA as Address, 18);
 }

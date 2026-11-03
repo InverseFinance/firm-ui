@@ -6,15 +6,12 @@
 import {
   getAccount,
   readContract,
-  writeContract,
-  waitForTransactionReceipt,
   simulateContract,
 } from "@wagmi/core";
 import { parseUnits, formatUnits, type Address, type Hash } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
 import { ADDRESSES } from "@/config/addresses";
-import { ensureAllowance } from "@/lib/firm-tx";
-import { emitTxHash } from "@/lib/tx-events";
+import { approval, contractCall, sendTxCalls } from "@/lib/tx-send";
 
 const DOLA = ADDRESSES.DOLA as Address;
 const SDOLA = ADDRESSES.sDola as Address;
@@ -75,11 +72,6 @@ function requireAccount(): Address {
   return address;
 }
 
-async function confirmTx(hash: Hash): Promise<void> {
-  emitTxHash(hash);
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-}
-
 /**
  * Stake into jrDOLA from DOLA (via the helper, with a 0.1% min-shares guard) or
  * from sDOLA (direct deposit). `amount` is in the chosen input token's units.
@@ -95,31 +87,21 @@ export async function txStakeJrDola(
   if (amt <= 0n) throw new Error("Enter an amount");
 
   if (fromDola) {
-    await ensureAllowance(DOLA, JDOLA_HELPER, amt);
     // DOLA → sDOLA → jrDOLA shares, minus 0.1% slippage
     const minShares = parseUnits(
       ((parseFloat(amount) / (sDolaExRate || 1) / (jrDolaExRate || 1)) * 0.999).toFixed(18),
       18,
     );
-    const hash = await writeContract(wagmiConfig, {
-      address: JDOLA_HELPER,
-      abi: HELPER_ABI,
-      functionName: "depositDola",
-      args: [amt, minShares],
-    });
-    await confirmTx(hash);
-    return hash;
+    return sendTxCalls([
+      approval(DOLA, JDOLA_HELPER, amt),
+      contractCall({ address: JDOLA_HELPER, abi: HELPER_ABI, functionName: "depositDola", args: [amt, minShares] }),
+    ]);
   }
 
-  await ensureAllowance(SDOLA, JDOLA, amt);
-  const hash = await writeContract(wagmiConfig, {
-    address: JDOLA,
-    abi: JDOLA_ABI,
-    functionName: "deposit",
-    args: [amt, account],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    approval(SDOLA, JDOLA, amt),
+    contractCall({ address: JDOLA, abi: JDOLA_ABI, functionName: "deposit", args: [amt, account] }),
+  ]);
 }
 
 /**
@@ -152,17 +134,12 @@ export async function estimateWithdrawDelay(
  */
 export async function txQueueWithdrawal(amountJrDolaRaw: bigint, expectedDelaySecs: number): Promise<Hash> {
   if (amountJrDolaRaw <= 0n) throw new Error("Nothing to withdraw");
-  await ensureAllowance(JDOLA, ESCROW, amountJrDolaRaw);
   const withSlippage = Math.ceil(3600 + expectedDelaySecs * WITHDRAW_SLIPPAGE_FACTOR);
   const maxDelay = BigInt(Math.min(withSlippage, MAX_WITHDRAW_DELAY));
-  const hash = await writeContract(wagmiConfig, {
-    address: ESCROW,
-    abi: ESCROW_ABI,
-    functionName: "queueWithdrawal",
-    args: [amountJrDolaRaw, maxDelay],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    approval(JDOLA, ESCROW, amountJrDolaRaw),
+    contractCall({ address: ESCROW, abi: ESCROW_ABI, functionName: "queueWithdrawal", args: [amountJrDolaRaw, maxDelay] }),
+  ]);
 }
 
 /**
@@ -182,38 +159,19 @@ export async function txRenewWithdrawal(expectedDelaySecs: number): Promise<Hash
   requireAccount();
   const withSlippage = Math.ceil(3600 + expectedDelaySecs * WITHDRAW_SLIPPAGE_FACTOR);
   const maxDelay = BigInt(Math.min(withSlippage, MAX_WITHDRAW_DELAY));
-  const hash = await writeContract(wagmiConfig, {
-    address: ESCROW,
-    abi: ESCROW_ABI,
-    functionName: "queueWithdrawal",
-    args: [0n, maxDelay],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    contractCall({ address: ESCROW, abi: ESCROW_ABI, functionName: "queueWithdrawal", args: [0n, maxDelay] }),
+  ]);
 }
 
 export async function txCompleteWithdraw(): Promise<Hash> {
   requireAccount();
-  const hash = await writeContract(wagmiConfig, {
-    address: ESCROW,
-    abi: ESCROW_ABI,
-    functionName: "completeWithdraw",
-    args: [],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([contractCall({ address: ESCROW, abi: ESCROW_ABI, functionName: "completeWithdraw", args: [] })]);
 }
 
 export async function txCancelWithdrawal(): Promise<Hash> {
   requireAccount();
-  const hash = await writeContract(wagmiConfig, {
-    address: ESCROW,
-    abi: ESCROW_ABI,
-    functionName: "cancelWithdrawal",
-    args: [],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([contractCall({ address: ESCROW, abi: ESCROW_ABI, functionName: "cancelWithdrawal", args: [] })]);
 }
 
 /** Read the connected user's jrDOLA share balance (raw + number). */

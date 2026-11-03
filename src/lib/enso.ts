@@ -4,16 +4,12 @@
 // transaction. Quotes are read-only; execution approves the router (for ERC20s)
 // then sends the route tx.
 import { EnsoClient } from "@ensofinance/sdk";
-import {
-  sendTransaction,
-  waitForTransactionReceipt,
-  getAccount,
-} from "@wagmi/core";
+import { getAccount } from "@wagmi/core";
 import { formatUnits, parseUnits, type Address, type Hash, type Hex } from "viem";
 import { mainnet } from "wagmi/chains";
 import { wagmiConfig } from "@/lib/wagmi";
 import { ADDRESSES, WETH_ADDRESS } from "@/config/addresses";
-import { ensureAllowance } from "@/lib/firm-tx";
+import { approval, deferred, sendTxCalls } from "@/lib/tx-send";
 
 // Enso's sentinel for native ETH.
 export const ENSO_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as Address;
@@ -199,36 +195,43 @@ export async function executeEnsoSwap(
   if (amountInRaw <= 0n) throw new Error("Enter an amount");
 
   // ERC20 inputs must approve the Enso router (native ETH carries value instead).
-  if (!token.isNative) {
-    const approval = await client().getApprovalData({
-      chainId: CHAIN_ID,
-      fromAddress: user,
-      tokenAddress: token.address,
-      amount: amountInRaw.toString(),
-    });
-    await ensureAllowance(token.address, approval.spender as Address, amountInRaw);
-  }
+  const approvals = token.isNative
+    ? []
+    : [
+        approval(
+          token.address,
+          (
+            await client().getApprovalData({
+              chainId: CHAIN_ID,
+              fromAddress: user,
+              tokenAddress: token.address,
+              amount: amountInRaw.toString(),
+            })
+          ).spender as Address,
+          amountInRaw,
+        ),
+      ];
   const otherParams = ZAP_FEE_BPS > 0 ? { fee: [ZAP_FEE_BPS], feeReceiver: FEE_SPLITTER } : {};
-  const route = await client().getRouteData({
-    chainId: CHAIN_ID,
-    fromAddress: user,
-    receiver: user,
-    spender: user,
-    amountIn: [amountInRaw.toString()],
-    tokenIn: [token.ensoAddress],
-    tokenOut: [tokenOut],
-    slippage: slippageBps,
-    routingStrategy: "router",
-    ...otherParams,
-  });
 
-  const hash = await sendTransaction(wagmiConfig, {
-    to: route.tx.to as Address,
-    data: route.tx.data as Hex,
-    value: BigInt(route.tx.value || "0"),
-  });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-  return hash;
+  return sendTxCalls([
+    ...approvals,
+    // routed once the approval is confirmed, so the route is a fresh one
+    deferred(async () => {
+      const route = await client().getRouteData({
+        chainId: CHAIN_ID,
+        fromAddress: user,
+        receiver: user,
+        spender: user,
+        amountIn: [amountInRaw.toString()],
+        tokenIn: [token.ensoAddress],
+        tokenOut: [tokenOut],
+        slippage: slippageBps,
+        routingStrategy: "router",
+        ...otherParams,
+      });
+      return { to: route.tx.to as Address, data: route.tx.data as Hex, value: BigInt(route.tx.value || "0") };
+    }),
+  ]);
 }
 
 /** Read-only estimate of the DBR received for `amount` of `token`. */

@@ -1,27 +1,18 @@
 // Core FiRM transactions built on @wagmi/core + viem.
 // These map 1:1 to the direct market-contract methods (no helper / no signature),
-// which cover deposit, withdraw, borrow, repay and the combined flows.
-import {
-  readContract,
-  writeContract,
-  waitForTransactionReceipt,
-  getAccount,
-} from "@wagmi/core";
-import { parseUnits, formatUnits, maxUint256, type Address, type Hash } from "viem";
+// which cover deposit, withdraw, borrow, repay and the combined flows. They go out
+// through lib/tx-send, which puts the approvals in the same transaction as the
+// action when the wallet batches, and follows a Safe's until it's executed.
+import { readContract, getAccount } from "@wagmi/core";
+import { parseUnits, formatUnits, type Address, type Hash } from "viem";
 import { wagmiConfig, httpPublicClient } from "@/lib/wagmi";
-import { ERC20_ABI, F2_MARKET_ABI, F2_HELPER_ABI } from "@/config/abis";
+import { CURVE_DBR_POOL_ABI, F2_MARKET_ABI, F2_HELPER_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { getFirmSignature } from "@/lib/firm-sign";
-import { emitTxHash } from "@/lib/tx-events";
+import { accountCanSignPermits, approval, contractCall, deferred, sendTxCalls, type TxStep } from "@/lib/tx-send";
 import type { FirmMarket } from "@/types/firm";
 
 const DOLA = ADDRESSES.DOLA as Address;
-
-/** Surface a submitted tx hash (for the pending toast's Etherscan link), then await its receipt. */
-async function confirmTx(hash: Hash): Promise<void> {
-  emitTxHash(hash);
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-}
 
 export function requireAccount(): Address {
   const { address } = getAccount(wagmiConfig);
@@ -29,39 +20,7 @@ export function requireAccount(): Address {
   return address;
 }
 
-/** Ensure `spender` is approved to pull at least `amount` of `token` from the user. */
-export async function ensureAllowance(token: Address, spender: Address, amount: bigint) {
-  const owner = requireAccount();
-  const allowance = (await readContract(wagmiConfig, {
-    address: token,
-    abi: ERC20_ABI,
-    functionName: "allowance",
-    args: [owner, spender],
-  })) as bigint;
-
-  if (allowance >= amount) return;
-
-  const hash = await writeContract(wagmiConfig, {
-    address: token,
-    abi: ERC20_ABI,
-    functionName: "approve",
-    args: [spender, maxUint256],
-  });
-  await confirmTx(hash);
-}
-
-async function send(market: FirmMarket, functionName: string, args: readonly unknown[], value?: bigint): Promise<Hash> {
-  const hash = await writeContract(wagmiConfig, {
-    address: market.address as Address,
-    abi: F2_MARKET_ABI,
-    functionName: functionName as never,
-    args: args as never,
-    value,
-  });
-  await confirmTx(hash);
-  return hash;
-}
-
+const at = (market: FirmMarket) => market.address as Address;
 const col = (m: FirmMarket, amount: string) => parseUnits(amount || "0", m.decimals ?? 18);
 const dola = (amount: string) => parseUnits(amount || "0", 18);
 
@@ -69,23 +28,31 @@ const dola = (amount: string) => parseUnits(amount || "0", 18);
 export async function txDeposit(market: FirmMarket, amount: string, recipient?: Address): Promise<Hash> {
   const account = requireAccount();
   const amt = col(market, amount);
-  await ensureAllowance(market.collateral as Address, market.address as Address, amt);
-  return send(market, "deposit", [recipient ?? account, amt]);
+  return sendTxCalls([
+    approval(market.collateral as Address, at(market), amt),
+    contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "deposit", args: [recipient ?? account, amt] }),
+  ]);
 }
 
 export async function txWithdraw(market: FirmMarket, amount: string): Promise<Hash> {
-  return send(market, "withdraw", [col(market, amount)]);
+  return sendTxCalls([
+    contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "withdraw", args: [col(market, amount)] }),
+  ]);
 }
 
 export async function txBorrow(market: FirmMarket, amount: string): Promise<Hash> {
-  return send(market, "borrow", [dola(amount)]);
+  return sendTxCalls([
+    contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "borrow", args: [dola(amount)] }),
+  ]);
 }
 
 export async function txRepay(market: FirmMarket, amount: string): Promise<Hash> {
   const account = requireAccount();
   const amt = dola(amount);
-  await ensureAllowance(DOLA, market.address as Address, amt);
-  return send(market, "repay", [account, amt]);
+  return sendTxCalls([
+    approval(DOLA, at(market), amt),
+    contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "repay", args: [account, amt] }),
+  ]);
 }
 
 export async function txDepositAndBorrow(
@@ -94,10 +61,10 @@ export async function txDepositAndBorrow(
   borrowAmount: string,
 ): Promise<Hash> {
   const dep = col(market, depositAmount);
-  if (dep > 0n) {
-    await ensureAllowance(market.collateral as Address, market.address as Address, dep);
-  }
-  return send(market, "depositAndBorrow", [dep, dola(borrowAmount)]);
+  return sendTxCalls([
+    approval(market.collateral as Address, at(market), dep),
+    contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "depositAndBorrow", args: [dep, dola(borrowAmount)] }),
+  ]);
 }
 
 export async function txRepayAndWithdraw(
@@ -106,10 +73,15 @@ export async function txRepayAndWithdraw(
   withdrawAmount: string,
 ): Promise<Hash> {
   const rep = dola(repayAmount);
-  if (rep > 0n) {
-    await ensureAllowance(DOLA, market.address as Address, rep);
-  }
-  return send(market, "repayAndWithdraw", [rep, col(market, withdrawAmount)]);
+  return sendTxCalls([
+    approval(DOLA, at(market), rep),
+    contractCall({
+      address: at(market),
+      abi: F2_MARKET_ABI,
+      functionName: "repayAndWithdraw",
+      args: [rep, col(market, withdrawAmount)],
+    }),
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -184,6 +156,40 @@ export async function approxDbrAndDolaNeeded(
   };
 }
 
+type DbrPool = { address: Address; dolaIndex: bigint; dbrIndex: bigint };
+let dbrPool: Promise<DbrPool> | undefined;
+
+/** The DOLA/DBR Curve pool the helper buys DBR on, and its coins' indexes. */
+function getDbrPool(): Promise<DbrPool> {
+  dbrPool ??= Promise.all([
+    readContract(wagmiConfig, { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI, functionName: "curvePool" }),
+    readContract(wagmiConfig, { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI, functionName: "dolaIndex" }),
+    readContract(wagmiConfig, { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI, functionName: "dbrIndex" }),
+  ]).then(([address, dolaIndex, dbrIndex]) => ({ address, dolaIndex, dbrIndex }));
+  // asked again next time if the RPC failed
+  dbrPool.catch(() => (dbrPool = undefined));
+  return dbrPool;
+}
+
+/**
+ * The helper's DBR buy, as the account's own calls: swap `dolaIn` DOLA for at
+ * least `minDbr` DBR on the same Curve pool, the DBR sent to the account. For a
+ * Safe, which can't sign the helper's BorrowOnBehalf permit: it borrows the DBR's
+ * cost itself, in the same batch.
+ */
+export async function buyDbrSteps(dolaIn: bigint, minDbr: bigint, account: Address): Promise<TxStep[]> {
+  const pool = await getDbrPool();
+  return [
+    approval(DOLA, pool.address, dolaIn),
+    contractCall({
+      address: pool.address,
+      abi: CURVE_DBR_POOL_ABI,
+      functionName: "exchange",
+      args: [pool.dolaIndex, pool.dbrIndex, dolaIn, minDbr, account],
+    }),
+  ];
+}
+
 /**
  * Deposit (optional) + borrow + auto-buy DBR for `durationDays`, in one tx via
  * the FiRM helper. With no deposit it falls back to buyDbrAndBorrowOnBehalf.
@@ -196,29 +202,45 @@ export async function txDepositAndBorrowWithDbr(
   durationDays: number,
   slippagePerc: string | number = DEFAULT_DBR_BUY_SLIPPAGE,
 ): Promise<Hash> {
+  const account = requireAccount();
   const dep = col(market, depositAmount);
   const borrow = dola(borrowAmount);
   if (borrow <= 0n) throw new Error("Nothing to borrow");
 
   const approx = await approxDbrAndDolaNeeded(borrow, durationDays, slippagePerc);
 
-  if (dep > 0n) {
-    await ensureAllowance(market.collateral as Address, ADDRESSES.f2helper, dep);
+  if (!(await accountCanSignPermits())) {
+    // a Safe borrows the DBR's cost along with the loan and buys the DBR itself
+    return sendTxCalls([
+      approval(market.collateral as Address, at(market), dep),
+      dep > 0n
+        ? contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "depositAndBorrow", args: [dep, approx.maxDola] })
+        : contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "borrow", args: [approx.maxDola] }),
+      ...(await buyDbrSteps(approx.dolaForDbrWithSlippage, approx.minDbr, account)),
+    ]);
   }
 
-  const sig = await getFirmSignature(market.address as Address, approx.maxDola, "BorrowOnBehalf");
-
   const isBorrowOnly = dep === 0n;
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: isBorrowOnly ? "buyDbrAndBorrowOnBehalf" : "depositBuyDbrAndBorrowOnBehalf",
-    args: isBorrowOnly
-      ? [market.address as Address, borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s]
-      : [market.address as Address, dep, borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
-  } as never);
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    approval(market.collateral as Address, ADDRESSES.f2helper, dep),
+    // signed once the approval is confirmed, so the permit's deadline runs from then
+    deferred(async () => {
+      const sig = await getFirmSignature(at(market), approx.maxDola, "BorrowOnBehalf");
+      return isBorrowOnly
+        ? contractCall({
+            address: ADDRESSES.f2helper,
+            abi: F2_HELPER_ABI,
+            functionName: "buyDbrAndBorrowOnBehalf",
+            args: [at(market), borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
+          })
+        : contractCall({
+            address: ADDRESSES.f2helper,
+            abi: F2_HELPER_ABI,
+            functionName: "depositBuyDbrAndBorrowOnBehalf",
+            args: [at(market), dep, borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
+          });
+    }),
+  ]);
 }
 
 /**
@@ -232,19 +254,30 @@ export async function txExtendLoan(
   durationDays: number,
   slippagePerc: string | number = DEFAULT_DBR_BUY_SLIPPAGE,
 ): Promise<Hash> {
+  const account = requireAccount();
   if (marketUserDebt <= 0) throw new Error("No debt to extend");
   const debtBn = parseUnits(marketUserDebt.toFixed(8), 18);
   const approx = await approxDbrAndDolaNeeded(debtBn, durationDays, slippagePerc);
 
-  const sig = await getFirmSignature(market.address as Address, approx.dolaForDbr, "BorrowOnBehalf");
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: "buyDbrAndBorrowOnBehalf",
-    args: [market.address as Address, 0n, approx.dolaForDbr, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
-  });
-  await confirmTx(hash);
-  return hash;
+  if (!(await accountCanSignPermits())) {
+    // a Safe borrows the DBR's cost and buys the DBR itself, in one batch
+    return sendTxCalls([
+      contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "borrow", args: [approx.dolaForDbr] }),
+      ...(await buyDbrSteps(approx.dolaForDbr, approx.minDbr, account)),
+    ]);
+  }
+
+  return sendTxCalls([
+    deferred(async () => {
+      const sig = await getFirmSignature(at(market), approx.dolaForDbr, "BorrowOnBehalf");
+      return contractCall({
+        address: ADDRESSES.f2helper,
+        abi: F2_HELPER_ABI,
+        functionName: "buyDbrAndBorrowOnBehalf",
+        args: [at(market), 0n, approx.dolaForDbr, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
+      });
+    }),
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -262,28 +295,30 @@ export async function txExtendLoan(
 // ---------------------------------------------------------------------------
 
 export async function txDepositNative(market: FirmMarket, amount: string): Promise<Hash> {
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: "depositNativeEthOnBehalf",
-    args: [market.address as Address],
-    value: dola(amount), // ETH, 18 decimals
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    contractCall({
+      address: ADDRESSES.f2helper,
+      abi: F2_HELPER_ABI,
+      functionName: "depositNativeEthOnBehalf",
+      args: [at(market)],
+      value: dola(amount), // ETH, 18 decimals
+    }),
+  ]);
 }
 
 export async function txWithdrawNative(market: FirmMarket, amount: string): Promise<Hash> {
   const wd = col(market, amount);
-  const sig = await getFirmSignature(market.address as Address, wd, "WithdrawOnBehalf");
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: "withdrawNativeEthOnBehalf",
-    args: [market.address as Address, wd, sig.deadline, sig.v, sig.r, sig.s],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    deferred(async () => {
+      const sig = await getFirmSignature(at(market), wd, "WithdrawOnBehalf");
+      return contractCall({
+        address: ADDRESSES.f2helper,
+        abi: F2_HELPER_ABI,
+        functionName: "withdrawNativeEthOnBehalf",
+        args: [at(market), wd, sig.deadline, sig.v, sig.r, sig.s],
+      });
+    }),
+  ]);
 }
 
 export async function txDepositNativeAndBorrow(
@@ -292,16 +327,18 @@ export async function txDepositNativeAndBorrow(
   borrowAmount: string,
 ): Promise<Hash> {
   const borrow = dola(borrowAmount);
-  const sig = await getFirmSignature(market.address as Address, borrow, "BorrowOnBehalf");
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: "depositNativeEthAndBorrowOnBehalf",
-    args: [market.address as Address, borrow, sig.deadline, sig.v, sig.r, sig.s],
-    value: dola(depositAmount),
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    deferred(async () => {
+      const sig = await getFirmSignature(at(market), borrow, "BorrowOnBehalf");
+      return contractCall({
+        address: ADDRESSES.f2helper,
+        abi: F2_HELPER_ABI,
+        functionName: "depositNativeEthAndBorrowOnBehalf",
+        args: [at(market), borrow, sig.deadline, sig.v, sig.r, sig.s],
+        value: dola(depositAmount),
+      });
+    }),
+  ]);
 }
 
 export async function txDepositNativeAndBorrowWithDbr(
@@ -314,25 +351,18 @@ export async function txDepositNativeAndBorrowWithDbr(
   const borrow = dola(borrowAmount);
   if (borrow <= 0n) throw new Error("Nothing to borrow");
   const approx = await approxDbrAndDolaNeeded(borrow, durationDays, slippagePerc);
-  const sig = await getFirmSignature(market.address as Address, approx.maxDola, "BorrowOnBehalf");
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: "depositNativeEthBuyDbrAndBorrowOnBehalf",
-    args: [
-      market.address as Address,
-      borrow,
-      approx.dolaForDbrWithSlippage,
-      approx.minDbr,
-      sig.deadline,
-      sig.v,
-      sig.r,
-      sig.s,
-    ],
-    value: dola(depositAmount),
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    deferred(async () => {
+      const sig = await getFirmSignature(at(market), approx.maxDola, "BorrowOnBehalf");
+      return contractCall({
+        address: ADDRESSES.f2helper,
+        abi: F2_HELPER_ABI,
+        functionName: "depositNativeEthBuyDbrAndBorrowOnBehalf",
+        args: [at(market), borrow, approx.dolaForDbrWithSlippage, approx.minDbr, sig.deadline, sig.v, sig.r, sig.s],
+        value: dola(depositAmount),
+      });
+    }),
+  ]);
 }
 
 export async function txRepayAndWithdrawNative(
@@ -342,17 +372,19 @@ export async function txRepayAndWithdrawNative(
 ): Promise<Hash> {
   const repay = dola(repayAmount);
   const withdraw = col(market, withdrawAmount);
-  // the helper pulls the DOLA to repay
-  if (repay > 0n) await ensureAllowance(DOLA, ADDRESSES.f2helper, repay);
-  const sig = await getFirmSignature(market.address as Address, withdraw, "WithdrawOnBehalf");
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: "repayAndWithdrawNativeEthOnBehalf",
-    args: [market.address as Address, repay, withdraw, sig.deadline, sig.v, sig.r, sig.s],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    // the helper pulls the DOLA to repay
+    approval(DOLA, ADDRESSES.f2helper, repay),
+    deferred(async () => {
+      const sig = await getFirmSignature(at(market), withdraw, "WithdrawOnBehalf");
+      return contractCall({
+        address: ADDRESSES.f2helper,
+        abi: F2_HELPER_ABI,
+        functionName: "repayAndWithdrawNativeEthOnBehalf",
+        args: [at(market), repay, withdraw, sig.deadline, sig.v, sig.r, sig.s],
+      });
+    }),
+  ]);
 }
 
 export function minDolaForDbrSale(
@@ -373,17 +405,16 @@ export async function txSellDbrAndRepay(
   const dbrToSell = dola(dbrSellAmount);
   const minDolaOut = parseUnits(minDolaOutNum.toFixed(8), 18);
 
-  await ensureAllowance(ADDRESSES.DBR, ADDRESSES.f2helper, dbrToSell);
-  if (repay > 0n) await ensureAllowance(DOLA, ADDRESSES.f2helper, repay);
-
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: "sellDbrAndRepayOnBehalf",
-    args: [market.address as Address, repay, minDolaOut, dbrToSell],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    approval(ADDRESSES.DBR, ADDRESSES.f2helper, dbrToSell),
+    approval(DOLA, ADDRESSES.f2helper, repay),
+    contractCall({
+      address: ADDRESSES.f2helper,
+      abi: F2_HELPER_ABI,
+      functionName: "sellDbrAndRepayOnBehalf",
+      args: [at(market), repay, minDolaOut, dbrToSell],
+    }),
+  ]);
 }
 
 export async function txSellDbrRepayAndWithdraw(
@@ -399,18 +430,17 @@ export async function txSellDbrRepayAndWithdraw(
   const dbrToSell = dola(dbrSellAmount);
   const minDolaOut = parseUnits(minDolaOutNum.toFixed(8), 18);
 
-  await ensureAllowance(ADDRESSES.DBR, ADDRESSES.f2helper, dbrToSell);
-  if (repay > 0n) await ensureAllowance(DOLA, ADDRESSES.f2helper, repay);
-
-  const sig = await getFirmSignature(market.address as Address, withdraw, "WithdrawOnBehalf");
-  const hash = await writeContract(wagmiConfig, {
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: withdrawAsNativeEth
-      ? "sellDbrRepayAndWithdrawNativeEthOnBehalf"
-      : "sellDbrRepayAndWithdrawOnBehalf",
-    args: [market.address as Address, repay, minDolaOut, dbrToSell, withdraw, sig.deadline, sig.v, sig.r, sig.s],
-  });
-  await confirmTx(hash);
-  return hash;
+  return sendTxCalls([
+    approval(ADDRESSES.DBR, ADDRESSES.f2helper, dbrToSell),
+    approval(DOLA, ADDRESSES.f2helper, repay),
+    deferred(async () => {
+      const sig = await getFirmSignature(at(market), withdraw, "WithdrawOnBehalf");
+      return contractCall({
+        address: ADDRESSES.f2helper,
+        abi: F2_HELPER_ABI,
+        functionName: withdrawAsNativeEth ? "sellDbrRepayAndWithdrawNativeEthOnBehalf" : "sellDbrRepayAndWithdrawOnBehalf",
+        args: [at(market), repay, minDolaOut, dbrToSell, withdraw, sig.deadline, sig.v, sig.r, sig.s],
+      });
+    }),
+  ]);
 }

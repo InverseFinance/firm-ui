@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { AlertTriangle, Calculator, Info, Loader2, Settings2, TrendingDown, TrendingUp, Zap } from "lucide-react";
+import { parseUnits, type Address } from "viem";
+import { AlertTriangle, Calculator, Info, Layers, Loader2, Settings2, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -22,18 +23,26 @@ import { InfoTip } from "@/components/markets/info-tip";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ZapInModal } from "@/components/markets/zap-in-modal";
 import { PositionSummary } from "@/components/markets/position-summary";
+import { SafeRoundsNote } from "@/components/markets/safe-rounds-note";
 import { DepositOnBehalf, useRecipient } from "@/components/markets/deposit-on-behalf";
 import {
   LeverageSlider,
   SlippageInput,
   ImpactRow,
 } from "@/components/markets/leverage-controls";
-import { useDolaBalance, useDolaBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
+import { useAllowance, useDolaBalance, useDolaBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
-import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
-import { useMultisig } from "@/hooks/use-multisig";
+import {
+  useAleData,
+  useLeverageUpImpact,
+  useLeverageDownImpact,
+  useSafeLeverageDownPlan,
+  useSafeLeverageUpPlan,
+} from "@/hooks/use-ale";
+import { useCanBatch, useMultisig } from "@/hooks/use-multisig";
+import { ADDRESSES } from "@/config/addresses";
 import {
   activeMerklBorrowApr,
   calcMaxBorrow,
@@ -70,6 +79,7 @@ import {
   getCollateralToCoverDebt,
   coverDebtMarginText,
 } from "@/lib/firm-ale";
+import { safeMaxBoostBorrow, supportsSafeLeverage, txSafeLeverageDown, txSafeLeverageUp } from "@/lib/firm-safe-leverage";
 
 type Mode = "d&b" | "deposit" | "borrow" | "r&w" | "repay" | "withdraw";
 
@@ -117,6 +127,25 @@ function Msg({ tone, children }: { tone: "error" | "warn" | "info"; children: Re
       <div>{children}</div>
     </div>
   );
+}
+
+/** Under the button of an action that needs an approval, when the wallet batches: it's in the same transaction. */
+function BatchedApprovalNote({ symbol }: { symbol: string }) {
+  return (
+    <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
+      <Layers className="size-3.5 shrink-0" />
+      Includes the {symbol} approval: one transaction to sign
+    </p>
+  );
+}
+
+/** An amount input as base units, 0 while it's mid-typing (e.g. "1.") or empty. */
+function toUnits(value: string, decimals: number): bigint {
+  try {
+    return parseUnits(value || "0", decimals);
+  } catch {
+    return 0n;
+  }
 }
 
 /** A collateral amount as an input string, at 6 places at most. */
@@ -229,6 +258,7 @@ function DbrAutoBuySection({
   dbrCost,
   isEstimating,
   hasDbr,
+  signsPermit = true,
 }: {
   enabled: boolean;
   onToggle: (v: boolean) => void;
@@ -238,6 +268,8 @@ function DbrAutoBuySection({
   dbrCost: number;
   isEstimating: boolean;
   hasDbr: boolean;
+  /** an EOA signs the helper's permit; a Safe borrows the cost and buys the DBR in its own batch */
+  signsPermit?: boolean;
 }) {
   const [modalOpen, setModalOpen] = useState(false);
   const wasEnabled = useRef(enabled);
@@ -359,7 +391,9 @@ function DbrAutoBuySection({
 
             <p className="text-xs italic text-muted-foreground">
               The DBR purchase is borrowed alongside your loan in the same transaction.
-              You&apos;ll be asked to sign a permit, then confirm the transaction.
+              {signsPermit
+                ? " You'll be asked to sign a permit, then confirm the transaction."
+                : " Your Safe buys it on Curve as part of that transaction."}
             </p>
           </div>
 
@@ -401,9 +435,11 @@ export function BorrowForm({
   const dolaPrice = useDolaPrice();
   const { aleData } = useAleData(market);
   // FiRM blocks borrowing from contracts unless whitelisted
-  const { hasCode, isMultisig, isWhitelisted, isSafeConnector } = useMultisig(market.borrowController);
+  const { hasCode, isMultisig, isWhitelisted, isSafe, canSignPermits } = useMultisig(market.borrowController);
   const isNotWhitelistedContract = hasCode && !isWhitelisted;
-  const { run, isPending } = useFirmAction(() => {
+  // approvals go in the same transaction as the action (lib/tx-send)
+  const canBatch = useCanBatch();
+  const { run, isPending, waitingForSafe } = useFirmAction(() => {
     // reset every typed input and toggle after a successful transaction
     setCol("");
     setDebt("");
@@ -500,15 +536,27 @@ export function BorrowForm({
     !!aleData?.hasAleFeat &&
     !market.isLeverageComingSoon &&
     !market.isLeverageSuspended;
+  // A Safe can't sign the ALE's permits: where the ALE converts without a swap,
+  // it reaches the same leverage in batched rounds instead (lib/firm-safe-leverage)
+  const safeLeverage = isSafe && supportsSafeLeverage(market, aleData);
+  const leverageAccountBlock =
+    canSignPermits || safeLeverage
+      ? null
+      : isSafe
+        ? "Not supported for Safe multisigs on this market: a Safe can leverage only DOLA-LP markets, whose leverage needs no swap."
+        : "Not supported for this smart-contract wallet: leverage needs a permit it can't sign.";
   // leverage borrows DOLA from this market, so an exhausted one can't be levered
   const noDolaToBorrow = (market.leftToBorrow ?? 0) < 1;
   const leverageUpAllowed =
-    leverageAvailable && !market.borrowPaused && !market.isPhasingOut && !noDolaToBorrow;
+    leverageAvailable && !leverageAccountBlock && !market.borrowPaused && !market.isPhasingOut && !noDolaToBorrow;
   // native mode and leverage are mutually exclusive (like the legacy app); a deposit
-  // on behalf also needs WETH, the native-ETH helper only deposits for the sender
-  const nativeActive = isWethMarket && useNativeEth && !useLeverage && !onBehalfActive;
+  // on behalf also needs WETH, the native-ETH helper only deposits for the sender.
+  // The helper's native flows take permits, so a Safe deposits WETH
+  const nativeAvailable = isWethMarket && canSignPermits;
+  const nativeActive = nativeAvailable && useNativeEth && !useLeverage && !onBehalfActive;
   const leverageUpActive = useLeverage && leverageUpAllowed && mode === "d&b" && !nativeActive;
-  const leverageDownActive = useLeverage && leverageAvailable && mode === "r&w" && !nativeActive;
+  const leverageDownActive =
+    useLeverage && leverageAvailable && !leverageAccountBlock && mode === "r&w" && !nativeActive;
 
   // DOLA-LP markets can take DOLA itself as the initial leverage deposit
   const canDepositDola = !!market.isAleWithoutSwap && !!aleData?.isTransformToDola;
@@ -523,10 +571,16 @@ export function BorrowForm({
     const initial = depositIsDola ? (colNum * dolaPrice) / (market.price || 1) : colNum;
     return position.deposits > 0 ? position.deposits + initial : initial;
   }, [position.deposits, colNum, depositIsDola, dolaPrice, market.price]);
-  const maxLev = useMemo(
-    () => maxLeverage(market, baseColForLeverage, position.debt, true, dolaPrice, parseFloat(aleSlippage) || 0),
-    [market, baseColForLeverage, position.debt, dolaPrice, aleSlippage],
-  );
+  const maxLev = useMemo(() => {
+    const aleMax = maxLeverage(market, baseColForLeverage, position.debt, true, dolaPrice, parseFloat(aleSlippage) || 0);
+    if (!safeLeverage) return aleMax;
+    // a Safe gets no further than its rounds take it (SAFE_MAX_ROUNDS of them): the
+    // multiplier on the deposits' worth, the equity staying put
+    const worth = baseColForLeverage * (market.price || 0);
+    if (worth <= position.debt) return 1;
+    const safeBorrow = safeMaxBoostBorrow(market, baseColForLeverage, position.debt, aleSlippage);
+    return Math.min(aleMax, Math.floor(((worth + safeBorrow * (dolaPrice || 1)) / worth) * 100) / 100);
+  }, [market, baseColForLeverage, position.debt, dolaPrice, aleSlippage, safeLeverage]);
   const canLeverageUp = maxLev > MIN_LEVERAGE;
 
   // The control works in the position's *leveraged level* (deposits ÷ equity),
@@ -631,6 +685,55 @@ export function BorrowForm({
   const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;
   const minDolaOut = downDolaOut * slipFactor;
   const debtReducedByDeleverage = Math.min(minDolaOut, position.debt);
+
+  // --- a Safe's rounds ------------------------------------------------------
+  // the same leverage as the ALE's, as one batch of rounds sized on the chain
+  // (the quote above stays the estimate shown); its plan says whether it can go
+  const colDecimalsForTx = depositIsDola ? 18 : market.decimals ?? 18;
+  const safeUpParams = useMemo(
+    () =>
+      safeLeverage && leverageUpActive && hasLeverageBoost && effectiveLevDola > 0 && aleData
+        ? {
+            market,
+            aleData,
+            initialDeposit: toUnits(col, colDecimalsForTx),
+            depositIsDola,
+            borrow: toUnits(effectiveLevDola.toFixed(18), 18),
+            dbrDays: autoBuyDbr && durationDays > 0 ? durationDays : undefined,
+            slippagePerc: aleSlippage,
+            minDebt: market.minDebt,
+          }
+        : null,
+    [
+      safeLeverage, leverageUpActive, hasLeverageBoost, effectiveLevDola, aleData, market, col, colDecimalsForTx,
+      depositIsDola, autoBuyDbr, durationDays, aleSlippage,
+    ],
+  );
+  const safeDownParams = useMemo(
+    () =>
+      safeLeverage && leverageDownActive && colNum > 0 && aleData
+        ? {
+            market,
+            aleData,
+            sell: toUnits(col, market.decimals ?? 18),
+            extraDola: toUnits(debt, 18),
+            slippagePerc: aleSlippage,
+          }
+        : null,
+    [safeLeverage, leverageDownActive, colNum, aleData, market, col, debt, aleSlippage],
+  );
+  // sized once the quote it follows has settled, not on every keystroke
+  const safeUp = useSafeLeverageUpPlan(upPending ? null : safeUpParams);
+  const safeDown = useSafeLeverageDownPlan(safeDownParams);
+  const safePlan = safeUpParams ? safeUp : safeDownParams ? safeDown : null;
+  const safePlanNote = safePlan && (
+    <SafeRoundsNote
+      direction={safeUpParams ? "up" : "down"}
+      plan={safePlan.plan}
+      error={safePlan.error}
+      isLoading={safePlan.isLoading || (!!safeUpParams && upPending)}
+    />
+  );
 
   // pre-fill a deleverage that repays the whole debt: just enough collateral for
   // the sale's minimum out to cover it, with `coverDebtMargin` to spare
@@ -897,13 +1000,41 @@ export function BorrowForm({
   // contracts can't borrow on FiRM unless whitelisted
   const blockedContractBorrow = borrowingNow && isNotWhitelistedContract;
   const recipientMissing = onBehalfActive && recipient.status !== "ok";
+  // a Safe's rounds go once they're sized and their batch simulates
+  const waitingForSafePlan = !!safePlan && !safePlan.error && (safePlan.isLoading || !safePlan.plan);
   const canSubmit =
     isConnected && hasInput && !error && !needsDbrWarning && !isPending && !waitingForEstimate &&
-    !waitingForLeverage && !sellDbrIncomplete && !blockedContractBorrow && !recipientMissing;
+    !waitingForLeverage && !sellDbrIncomplete && !blockedContractBorrow && !recipientMissing &&
+    !waitingForSafePlan && !safePlan?.error;
 
   async function submit() {
     const label = MODES.find((m) => m.key === mode)!.label;
     const withAutoBuy = borrowingNow && autoBuyDbr && durationDays > 0;
+    if (leverageUpActive && safeLeverage) {
+      return run("Leverage up", () =>
+        txSafeLeverageUp({
+          market,
+          aleData: aleData!,
+          initialDeposit: toUnits(col, colDecimalsForTx),
+          depositIsDola,
+          borrow: toUnits(effectiveLevDola.toFixed(18), 18),
+          dbrDays: withAutoBuy ? durationDays : undefined,
+          slippagePerc: aleSlippage,
+          minDebt: market.minDebt,
+        }),
+      );
+    }
+    if (leverageDownActive && safeLeverage) {
+      return run("Deleverage", () =>
+        txSafeLeverageDown({
+          market,
+          aleData: aleData!,
+          sell: toUnits(col, market.decimals ?? 18),
+          extraDola: toUnits(debt, 18),
+          slippagePerc: aleSlippage,
+        }),
+      );
+    }
     if (leverageUpActive) {
       return run("Leverage up", () =>
         txLeverageUp(
@@ -977,19 +1108,70 @@ export function BorrowForm({
 
   const isWaitingResults = waitingForLeverage || waitingForEstimate || upPending;
 
+  // the approval the action takes, for a wallet that batches it with the action
+  // (a Safe's rounds say so in their own note)
+  const pendingApproval = useMemo((): { token: Address; spender: Address; amount: bigint; symbol: string } | null => {
+    const collateral = market.collateral as Address;
+    const dola = ADDRESSES.DOLA as Address;
+    if (safeLeverage && (leverageUpActive || leverageDownActive)) return null;
+    if (leverageUpActive) {
+      return colNum > 0
+        ? {
+            token: depositIsDola ? dola : collateral,
+            spender: ADDRESSES.f2ale,
+            amount: toUnits(col, colDecimalsForTx),
+            symbol: depositIsDola ? "DOLA" : market.name,
+          }
+        : null;
+    }
+    if (leverageDownActive) {
+      return debtNum > 0 ? { token: dola, spender: ADDRESSES.f2ale, amount: toUnits(debt, 18), symbol: "DOLA" } : null;
+    }
+    if (isCollateralDeposit(mode) && colNum > 0 && !nativeActive) {
+      // the helper pulls it for an EOA's DBR auto-buy, a Safe deposits it itself
+      const viaHelper = borrowingNow && autoBuyDbr && canSignPermits;
+      return {
+        token: collateral,
+        spender: viaHelper ? ADDRESSES.f2helper : (market.address as Address),
+        amount: toUnits(col, market.decimals ?? 18),
+        symbol: market.name,
+      };
+    }
+    if ((mode === "repay" || mode === "r&w") && debtNum > 0 && !sellDbrActive) {
+      // native ETH out goes through the helper, which pulls the DOLA
+      const viaHelper = nativeActive && colNum > 0;
+      return {
+        token: dola,
+        spender: viaHelper ? ADDRESSES.f2helper : (market.address as Address),
+        amount: toUnits(debt, 18),
+        symbol: "DOLA",
+      };
+    }
+    return null;
+  }, [
+    market, safeLeverage, leverageUpActive, leverageDownActive, colNum, depositIsDola, col, colDecimalsForTx, debtNum,
+    debt, mode, nativeActive, borrowingNow, autoBuyDbr, canSignPermits, sellDbrActive,
+  ]);
+  const allowance = useAllowance(pendingApproval?.token, pendingApproval?.spender);
+  const needsApproval = !!pendingApproval && allowance !== undefined && allowance < pendingApproval.amount;
+
   const submitLabel = isPending
-    ? "Confirming…"
+    ? waitingForSafe
+      ? "Waiting for your Safe…"
+      : "Confirming…"
     : waitingForLeverage && hasInput
       ? "Fetching quote…"
       : waitingForEstimate && hasInput
         ? "Estimating DBR cost…"
-        : leverageUpActive
-          ? "Leverage up"
-          : leverageDownActive
-            ? "Deleverage"
-            : depositingForOther
-              ? "Deposit on behalf"
-              : MODES.find((m) => m.key === mode)!.label;
+        : waitingForSafePlan && hasInput
+          ? "Sizing the Safe's rounds…"
+          : leverageUpActive
+            ? "Leverage up"
+            : leverageDownActive
+              ? "Deleverage"
+              : depositingForOther
+                ? "Deposit on behalf"
+                : MODES.find((m) => m.key === mode)!.label;
 
   return (
     <div className="space-y-5">
@@ -1006,7 +1188,7 @@ export function BorrowForm({
       {(mode === "d&b" || mode === "r&w") && leverageAvailable && !nativeActive && (() => {
         const isUp = mode === "d&b";
         const Icon = isUp ? TrendingUp : TrendingDown;
-        const disabled = isUp && !leverageUpAllowed;
+        const disabled = !!leverageAccountBlock || (isUp && !leverageUpAllowed);
         const hasMarketAleAllowanceIssue = isUp && ['marketwithissue'].includes(market.name)
         return (
           <div className={cn("rounded-xl border border-border/70 bg-muted/30 px-4 py-3", disabled && "opacity-50")}>
@@ -1098,14 +1280,14 @@ export function BorrowForm({
 
             {disabled && (
               <p className="mt-1.5 text-xs text-muted-foreground">
-                {noDolaToBorrow ? "No DOLA left to borrow in this market" : "Borrowing disabled"}
+                {leverageAccountBlock ?? (noDolaToBorrow ? "No DOLA left to borrow in this market" : "Borrowing disabled")}
               </p>
             )}
           </div>
         );
       })()}
 
-      {isWethMarket && !useLeverage && usesCollateral(mode) && !onBehalfActive && (
+      {nativeAvailable && !useLeverage && usesCollateral(mode) && !onBehalfActive && (
         <div className="flex items-center gap-2 text-xs">
           <span className="text-muted-foreground">Asset:</span>
           {([true, false] as const).map((n) => (
@@ -1257,7 +1439,7 @@ export function BorrowForm({
       {/* contract / multisig borrowing on FiRM is gated by a whitelist — flag it right under the borrow input */}
       {(isDebtBorrow(mode) || leverageUpActive) && isNotWhitelistedContract && (
         <Msg tone="error">
-          This {isSafeConnector ? "Safe" : isMultisig ? "multisig" : "smart-contract"} wallet isn&apos;t
+          This {isSafe ? "Safe" : isMultisig ? "multisig" : "smart-contract"} wallet isn&apos;t
           whitelisted to borrow on FiRM, so borrowing is disabled. Borrowing from contracts requires governance
           whitelisting, request it on the{" "}
           <a href="https://forum.inverse.finance" target="_blank" rel="noreferrer" className="font-medium underline">
@@ -1443,6 +1625,7 @@ export function BorrowForm({
                 </div>
               }
             </div>
+            {safePlanNote}
           </div>
 
           <div className="border-t border-border/60 pt-4">
@@ -1572,6 +1755,7 @@ export function BorrowForm({
 
             {/* e.g. a level that leaves less than the minimum debt — worth knowing before OK */}
             {colNum > 0 && error && <Msg tone="error">{error}</Msg>}
+            {safePlanNote}
           </div>
 
           <div className="border-t border-border/60 pt-4">
@@ -1660,15 +1844,17 @@ export function BorrowForm({
           dbrCost={approx?.dolaForDbrWithSlippageNum ?? 0}
           isEstimating={isEstimating}
           hasDbr={hasDbr}
+          signsPermit={canSignPermits}
         />
       )}
 
       {!borrowingNow && hasCode && isMultisig && isWhitelisted && (
         <Msg tone="info">
-          {isSafeConnector ? "Safe" : "Multisig"} detected and whitelisted to borrow on FiRM.
+          {isSafe ? "Safe" : "Multisig"} detected and whitelisted to borrow on FiRM.
         </Msg>
       )}
 
+      {safePlanNote}
       {error && <Msg tone="error">{error}</Msg>}
       {!error && borrowingNow && autoBuyDbr && estimateFailed && (
         <Msg tone="warn">Could not estimate the DBR cost.</Msg>
@@ -1704,11 +1890,14 @@ export function BorrowForm({
         </ConnectButton.Custom>
       ) : (
         <Button className="w-full" size="lg" disabled={!canSubmit} onClick={submit}>
-          {(isPending || ((waitingForLeverage || waitingForEstimate) && hasInput)) && (
+          {(isPending || ((waitingForLeverage || waitingForEstimate || waitingForSafePlan) && hasInput)) && (
             <Loader2 className="size-4 animate-spin" />
           )}
           {submitLabel}
         </Button>
+      )}
+      {isConnected && canBatch && needsApproval && pendingApproval && !isPending && (
+        <BatchedApprovalNote symbol={pendingApproval.symbol} />
       )}
 
       {market.govLink && market.isGovTokenCollateral && (

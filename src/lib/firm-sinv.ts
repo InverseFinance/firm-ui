@@ -1,9 +1,8 @@
 // sINV (staked INV) — an ERC4626 vault over INV. Stake mints sINV shares whose
 // exchange rate rises as DBR revenue accrues; unstaking burns them back to INV.
-import { writeContract, waitForTransactionReceipt } from "@wagmi/core";
 import { parseAbi, parseUnits, type Address, type Hash } from "viem";
-import { wagmiConfig } from "@/lib/wagmi";
-import { ensureAllowance, requireAccount } from "@/lib/firm-tx";
+import { requireAccount } from "@/lib/firm-tx";
+import { approval, contractCall, sendTxCalls } from "@/lib/tx-send";
 import { ADDRESSES } from "@/config/addresses";
 
 export const SINV = ADDRESSES.sInv as Address;
@@ -20,24 +19,14 @@ export const SINV_ABI = parseAbi([
   "function redeem(uint256 shares, address receiver, address owner) returns (uint256)",
 ]);
 
-async function confirm(hash: Hash): Promise<Hash> {
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-  return hash;
-}
-
 /** Stake INV into sINV (approves the vault first if needed). */
 export async function txStakeInv(amount: string): Promise<Hash> {
   const account = requireAccount();
   const assets = parseUnits(amount || "0", 18);
-  await ensureAllowance(INV, SINV, assets);
-  return confirm(
-    await writeContract(wagmiConfig, {
-      address: SINV,
-      abi: SINV_ABI,
-      functionName: "deposit",
-      args: [assets, account],
-    }),
-  );
+  return sendTxCalls([
+    approval(INV, SINV, assets),
+    contractCall({ address: SINV, abi: SINV_ABI, functionName: "deposit", args: [assets, account] }),
+  ]);
 }
 
 /**
@@ -47,22 +36,12 @@ export async function txStakeInv(amount: string): Promise<Hash> {
 export async function txUnstakeInv(amount: string, isMax: boolean, sharesRaw: bigint): Promise<Hash> {
   const account = requireAccount();
   if (isMax) {
-    return confirm(
-      await writeContract(wagmiConfig, {
-        address: SINV,
-        abi: SINV_ABI,
-        functionName: "redeem",
-        args: [sharesRaw, account, account],
-      }),
-    );
+    return sendTxCalls([
+      contractCall({ address: SINV, abi: SINV_ABI, functionName: "redeem", args: [sharesRaw, account, account] }),
+    ]);
   }
   const assets = parseUnits(amount || "0", 18);
-  return confirm(
-    await writeContract(wagmiConfig, {
-      address: SINV,
-      abi: SINV_ABI,
-      functionName: "withdraw",
-      args: [assets, account, account],
-    }),
-  );
+  return sendTxCalls([
+    contractCall({ address: SINV, abi: SINV_ABI, functionName: "withdraw", args: [assets, account, account] }),
+  ]);
 }

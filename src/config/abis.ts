@@ -76,6 +76,15 @@ export const F2_HELPER_ABI = parseAbi([
   "function depositNativeEthBuyDbrAndBorrowOnBehalf(address market, uint256 dolaAmount, uint256 dolaParam, uint256 dbrParam, uint256 deadline, uint8 v, bytes32 r, bytes32 s) payable",
   "function repayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
   "function sellDbrRepayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
+  // the DOLA/DBR Curve pool its DBR buys and sells go through
+  "function curvePool() view returns (address)",
+  "function dolaIndex() view returns (uint256)",
+  "function dbrIndex() view returns (uint256)",
+]);
+
+// The DOLA/DBR Curve pool (tricrypto-ng): a swap with its output sent to `receiver`.
+export const CURVE_DBR_POOL_ABI = parseAbi([
+  "function exchange(uint256 i, uint256 j, uint256 dx, uint256 min_dy, address receiver) returns (uint256)",
 ]);
 
 export const F2_ORACLE_ABI = parseAbi([

@@ -1,29 +1,50 @@
-import { connectorsForWallets } from "@rainbow-me/rainbowkit";
+import { connectorsForWallets, type Wallet } from "@rainbow-me/rainbowkit";
 import { safeWallet, ledgerWallet, metaMaskWallet } from "@rainbow-me/rainbowkit/wallets";
 import { mainnet } from "wagmi/chains";
-import { createConfig, fallback, http, unstable_connector } from "wagmi";
-import { injected } from "wagmi/connectors";
+import { createConfig, createConnector, fallback, http, unstable_connector } from "wagmi";
+import { injected, safe } from "wagmi/connectors";
 
 import {
   walletConnectWallet,
   injectedWallet,
   rabbyWallet,
 } from '@rainbow-me/rainbowkit/wallets';
+import { safeWalletConnectWallet } from "@/lib/safe-walletconnect";
 
 const projectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "firm-ui-dev";
 
 const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL_MAINNET;
 
+// RainbowKit's Safe App wallet (the Safe, when FiRM is opened in Safe{Wallet}),
+// waiting longer for the Safe's info: Safe{Wallet} can take more than the
+// connector's default 10ms to answer from its iframe
+const safeAppWallet = (): Wallet => ({
+  ...safeWallet(),
+  createConnector: (walletDetails) =>
+    createConnector((config) => ({ ...safe({ unstable_getInfoTimeout: 1_000 })(config), ...walletDetails })),
+});
+
 const connectors = connectorsForWallets(
   [
     {
       groupName: 'Recommended',
-      wallets: [injectedWallet, rabbyWallet, metaMaskWallet, walletConnectWallet, ledgerWallet, safeWallet],
+      wallets: [
+        injectedWallet,
+        rabbyWallet,
+        metaMaskWallet,
+        walletConnectWallet,
+        // a Safe multisig over WalletConnect, with batched transactions
+        safeWalletConnectWallet,
+        ledgerWallet,
+        safeAppWallet,
+      ],
     },
   ],
   {
     appName: "FiRM",
     appDescription: "Fixed-Rate borrowing on FiRM by Inverse Finance",
+    // what Safe{Wallet} and other WalletConnect wallets show of the app
+    appIcon: "https://www.inverse.finance/assets/inv-square-dark.jpeg",
     projectId,
   }
 );

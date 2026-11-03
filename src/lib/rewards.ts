@@ -7,9 +7,10 @@
 //                           claim via escrow.claimTo(account, extraRewardPools)
 //   convexRewardsAddress  → pool.earned(escrow) = CRV, CVX ≈ CRV/999.9, extra reward tokens,
 //                           claim via escrow.claim()
-import { getAccount, readContract, writeContract, waitForTransactionReceipt } from "@wagmi/core";
+import { getAccount, readContract } from "@wagmi/core";
 import { formatUnits, parseAbi, type Address, type Hash } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
+import { contractCall, sendTxCalls } from "@/lib/tx-send";
 import {
   CONVEX_REWARD_POOL_ABI,
   CVX_FXS_REWARDS_ABI,
@@ -271,35 +272,13 @@ export async function txClaimRewards(
   const { address: account } = getAccount(wagmiConfig);
   if (!account) throw new Error("Wallet not connected");
 
-  let hash: Hash;
-  if (market.isInv) {
-    hash = await writeContract(wagmiConfig, {
-      address: escrow,
-      abi: F2_ESCROW_ABI,
-      functionName: "claimDBR",
-    });
-  } else if (market.isStakedaoStrategy) {
-    // StakeDAO escrows use claim(address[]) — mirrors legacy claimStakedao
-    hash = await writeContract(wagmiConfig, {
-      address: escrow,
-      abi: STAKEDAO_ESCROW_CLAIM_ABI,
-      functionName: "claim",
-      args: [[CVX_ADDRESS]],
-    });
-  } else if (extraRewardPools.length > 0) {
-    hash = await writeContract(wagmiConfig, {
-      address: escrow,
-      abi: F2_ESCROW_ABI,
-      functionName: "claimTo",
-      args: [account, extraRewardPools],
-    });
-  } else {
-    hash = await writeContract(wagmiConfig, {
-      address: escrow,
-      abi: F2_ESCROW_ABI,
-      functionName: "claim",
-    });
-  }
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-  return hash;
+  const claim = market.isInv
+    ? contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claimDBR", args: [] })
+    : market.isStakedaoStrategy
+      ? // StakeDAO escrows use claim(address[]) — mirrors legacy claimStakedao
+        contractCall({ address: escrow, abi: STAKEDAO_ESCROW_CLAIM_ABI, functionName: "claim", args: [[CVX_ADDRESS]] })
+      : extraRewardPools.length > 0
+        ? contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claimTo", args: [account, extraRewardPools] })
+        : contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claim", args: [] });
+  return sendTxCalls([claim]);
 }

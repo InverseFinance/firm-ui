@@ -2,14 +2,17 @@
 
 import { useState, useEffect, type ReactNode } from "react";
 import { WagmiProvider } from "wagmi";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { RainbowKitProvider, darkTheme, lightTheme } from "@rainbow-me/rainbowkit";
 import { useTheme } from "next-themes";
 import { ThemeProvider } from "next-themes";
 import "@rainbow-me/rainbowkit/styles.css";
 
 import { wagmiConfig } from "@/lib/wagmi";
+import { getQueryClient } from "@/lib/query-client";
 import { SkinProvider } from "@/components/theme/skin-provider";
+import { SafeTxs } from "@/components/layout/safe-txs";
+import { SafeAppConnect, SafePairingHelp } from "@/components/layout/safe-connect";
 
 function RainbowKitWithTheme({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
@@ -23,24 +26,19 @@ function RainbowKitWithTheme({ children }: { children: ReactNode }) {
   return (
     <RainbowKitProvider theme={theme} modalSize="compact">
       {children}
+      {/* the Safe as the account, when FiRM is opened in Safe{Wallet} */}
+      <SafeAppConnect />
+      {/* the link to paste in Safe{Wallet} while the wallet list's Safe pairs */}
+      <SafePairingHelp />
+      {/* a Safe's transactions, followed until its owners execute them */}
+      <SafeTxs />
     </RainbowKitProvider>
   );
 }
 
 export function Providers({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 30_000,
-            gcTime: 5 * 60_000,
-            refetchOnWindowFocus: false,
-            retry: 1,
-          },
-        },
-      }),
-  );
+  // the page's own client, which lib code outside React shares (see getQueryClient)
+  const [queryClient] = useState(getQueryClient);
 
   return (
     <SkinProvider>

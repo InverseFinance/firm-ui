@@ -2,9 +2,12 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useAccount } from "wagmi";
 import { toast } from "sonner";
 import type { Hash } from "viem";
-import { onTxHash } from "@/lib/tx-events";
+import { setTxListener } from "@/lib/tx-events";
+import { getSafeTxUrl, SafeTxError, useSafeAccount } from "@/lib/safe";
+import { isSafeConnector } from "@/lib/tx-send";
 import { ONCHAIN_MARKETS_KEY } from "@/hooks/use-markets";
 import { readCollateralUnits, recordCollateralChange } from "@/lib/tvl-delta";
 import type { FirmMarket } from "@/types/firm";
@@ -36,10 +39,19 @@ const viewTx = (hash: Hash) => ({
  *
  * Pass `market` for anything that moves collateral (deposit, withdraw, leverage,
  * zap, exit) and the resulting TVL change is recorded for the TVL overlay too.
+ *
+ * A Safe's transaction is pending until its owners execute it: the run waits
+ * (`waitingForSafe`), SafeTxs follows it meanwhile, across pages and reloads, and
+ * reports how it went, so the run's own toasts stop once the Safe has it.
  */
 export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket }) {
   const [isPending, setPending] = useState(false);
+  const [waitingForSafe, setWaitingForSafe] = useState(false);
   const queryClient = useQueryClient();
+  const { address, connector } = useAccount();
+  // read ahead, so the first toast already says where to sign
+  const { safe } = useSafeAccount(address);
+  const isSafe = !!safe || isSafeConnector(connector);
 
   // held in a ref so `run` stays stable across the market object's re-merges
   const marketRef = useRef(opts?.market);
@@ -51,18 +63,38 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
     async (label: string, action: () => Promise<Hash>) => {
       setPending(true);
       const toastId = toast.loading(`${label}…`, {
-        description: "Confirm in your wallet, then wait for the transaction.",
+        description: isSafe
+          ? "Review and sign it in Safe{Wallet} or the Safe app."
+          : "Confirm in your wallet, then wait for the transaction.",
       });
 
       // when the tx is submitted, upgrade the pending toast with the Etherscan link
       let submittedHash: Hash | undefined;
-      onTxHash((hash) => {
-        submittedHash = hash;
-        toast.loading(`${label}…`, {
-          id: toastId,
-          description: "Submitted — waiting for confirmation.",
-          action: viewTx(hash),
-        });
+      // handed to a Safe: its outcome is SafeTxs's to report
+      let viaSafe = false;
+      setTxListener({
+        label,
+        onHash: (hash) => {
+          submittedHash = hash;
+          toast.loading(`${label}…`, {
+            id: toastId,
+            description: "Submitted — waiting for confirmation.",
+            action: viewTx(hash),
+          });
+        },
+        onSafeProposal: ({ safe: safeAddress, hash, threshold }) => {
+          viaSafe = true;
+          setWaitingForSafe(true);
+          toast.info(`${label} sent to your Safe`, {
+            id: toastId,
+            description:
+              threshold && threshold > 1
+                ? `It goes through once ${threshold} owners have signed it and one executes it.`
+                : "It goes through once it's executed in your Safe.",
+            action: { label: "View in Safe", onClick: () => window.open(getSafeTxUrl(safeAddress, hash), "_blank") },
+            duration: 10_000,
+          });
+        },
       });
 
       // Dispatch the "before" read now, without awaiting it — it resolves while
@@ -73,32 +105,38 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
 
       try {
         const hash = await action();
-        toast.success(`${label} confirmed`, {
-          id: toastId,
-          description: "Transaction included on-chain.",
-          action: viewTx(hash),
-        });
+        if (!viaSafe) {
+          toast.success(`${label} confirmed`, {
+            id: toastId,
+            description: "Transaction included on-chain.",
+            action: viewTx(hash),
+          });
+        }
         onDone?.();
         // borrow capacity just moved — re-read it rather than trust the API
         queryClient.invalidateQueries({ queryKey: ONCHAIN_MARKETS_KEY });
-        if (market && unitsBefore) {
+        // a Safe's "before" was read when it was proposed, maybe days ago
+        if (market && unitsBefore && !viaSafe) {
           void unitsBefore.then((before) => recordCollateralChange(market, hash, before));
         }
         return hash;
       } catch (err) {
-        toast.error(`${label} failed`, {
-          id: toastId,
-          description: parseTxError(err),
-          action: submittedHash ? viewTx(submittedHash) : undefined,
-        });
+        if (!(viaSafe && err instanceof SafeTxError)) {
+          toast.error(`${label} failed`, {
+            id: toastId,
+            description: parseTxError(err),
+            action: submittedHash ? viewTx(submittedHash) : undefined,
+          });
+        }
         return undefined;
       } finally {
-        onTxHash(null);
+        setTxListener(null);
         setPending(false);
+        setWaitingForSafe(false);
       }
     },
-    [onDone, queryClient],
+    [onDone, queryClient, isSafe],
   );
 
-  return { run, isPending };
+  return { run, isPending, waitingForSafe };
 }

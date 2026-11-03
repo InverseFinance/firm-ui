@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useReadContract } from "wagmi";
-import { writeContract, waitForTransactionReceipt } from "@wagmi/core";
 import type { Address } from "viem";
 import { SlidersHorizontal } from "lucide-react";
 import type { FirmMarket } from "@/types/firm";
@@ -10,20 +9,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFirmAction } from "@/hooks/use-firm-actions";
-import { wagmiConfig } from "@/lib/wagmi";
+import { contractCall, sendTxCalls } from "@/lib/tx-send";
 import { F2_ESCROW_ABI, ST_CVX_CRV_ABI } from "@/config/abis";
 
 const ST_CVX_CRV = "0xaa0C3f5F7DFD688C6E646F66CD2a6B66ACdbE434" as Address;
 
-async function txSetRewardWeight(escrow: Address, percent: number) {
-  const hash = await writeContract(wagmiConfig, {
-    address: escrow,
-    abi: F2_ESCROW_ABI,
-    functionName: "setRewardWeight",
-    args: [BigInt(Math.round(percent * 100))], // bps
-  });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-  return hash;
+function txSetRewardWeight(escrow: Address, percent: number) {
+  return sendTxCalls([
+    contractCall({
+      address: escrow,
+      abi: F2_ESCROW_ABI,
+      functionName: "setRewardWeight",
+      args: [BigInt(Math.round(percent * 100))], // bps
+    }),
+  ]);
 }
 
 /** cvxCRV reward split: CRV+CVX group vs crvUSD group (weight in bps on the escrow). */
