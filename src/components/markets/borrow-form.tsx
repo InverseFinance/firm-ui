@@ -838,6 +838,7 @@ export function BorrowForm({
     if (leverageUpActive && !canLeverageUp && colNum > 0)
       return "Not enough free borrowing power to leverage: repay debt or deposit more collateral.";
     if ((isDebtBorrow(mode) && debtNum > 0) || (leverageUpActive && effectiveLevDola > 0)) {
+      if (market.isComingSoon) return "Borrowing opens once the proposal adding this market executes.";
       if (market.borrowPaused) return "Borrowing is paused for this market.";
       if (market.isPhasingOut) return "This market is phasing out: borrowing is disabled.";
       if (effectiveBorrowNum + dbrCostNum > market.leftToBorrow)

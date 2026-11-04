@@ -16,6 +16,7 @@ import {
 import {
   encodeAbiParameters,
   formatUnits,
+  parseAbi,
   parseUnits,
   zeroAddress,
   type Address,
@@ -197,6 +198,20 @@ function swapTokenFor(market: FirmMarket, aleData: AleData): Address {
   return aleData.buySellToken !== zeroAddress ? aleData.buySellToken : (market.collateral as Address);
 }
 
+/**
+ * Whether the ALE swaps the collateral's underlying, its helper converting to and
+ * from the vault (ex: sSwanUSD swaps SwanUSD): swap amounts are then in underlying
+ * units, not collateral ones. Mirrors the legacy rule for transformer markets.
+ */
+function swapsUnderlying(market: FirmMarket, aleData: AleData): boolean {
+  return (
+    aleData.useProxy &&
+    !!market.aleTransformerType &&
+    aleData.buySellToken !== zeroAddress &&
+    aleData.buySellToken.toLowerCase() !== market.collateral.toLowerCase()
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Impact estimation (drives the UI before sending)
 // ---------------------------------------------------------------------------
@@ -246,7 +261,6 @@ export async function getLeverageUpImpact(
    */
   roundDirection: "up" | "down" | null = null,
 ): Promise<LeverageImpact> {
-  const exRate = 1; // underlying exchange-rate handling (yearn vaults) — v1 uses direct collateral
   const isManualAmount = exactDolaAmount > 0;
   const settle = (amount: number) =>
     !isManualAmount && roundDirection ? roundDolaAmount(amount, roundDirection === "up") : amount;
@@ -295,6 +309,8 @@ export async function getLeverageUpImpact(
   const base = deposits > 0 ? deposits + initialDeposit : initialDeposit;
 
   const sellToken = swapTokenFor(market, aleData);
+  // collateral → swap token units (1 unless the swap token is the vault's underlying)
+  const exRate = swapsUnderlying(market, aleData) ? await fetchUnderlyingExRate(market) : 1;
 
   // 1) how much DOLA does selling the desired extra collateral yield → amount to
   //    borrow. Skipped when the user typed the amount: that IS the answer.
@@ -355,10 +371,12 @@ export async function getLeverageDownImpact(
     }
   }
   const sellToken = swapTokenFor(market, aleData);
+  // collateral → swap token units (1 unless the swap token is the vault's underlying)
+  const exRate = swapsUnderlying(market, aleData) ? await fetchUnderlyingExRate(market) : 1;
   const q = await getAleSellQuote(
     DOLA,
     sellToken,
-    parseUnits(String(collateralToWithdraw), market.decimals).toString(),
+    parseUnits((collateralToWithdraw * exRate).toFixed(market.decimals), market.decimals).toString(),
     slippagePerc,
     true,
   );
@@ -448,19 +466,39 @@ export async function getCollateralToCoverDebt(
   return { amount: "", collateral: 0, dolaOut: 0, covers: false, errorMsg: "Quotes kept moving, try again" };
 }
 
+const VAULT_RATE_ABI = parseAbi([
+  "function pricePerShare() view returns (uint256)",
+  "function convertToAssets(uint256 shares) view returns (uint256)",
+]);
+
+/** Underlying per whole vault share, in raw units, for yv-/ERC4626 collaterals (null if n/a). */
+async function fetchUnderlyingExRateRaw(market: FirmMarket): Promise<bigint | null> {
+  try {
+    if (market.underlyingWithPricePerShare) {
+      return (await readContract(wagmiConfig, {
+        address: market.collateral as Address,
+        abi: VAULT_RATE_ABI,
+        functionName: "pricePerShare",
+      })) as bigint;
+    }
+    if (market.isERC4626Collateral) {
+      return (await readContract(wagmiConfig, {
+        address: market.collateral as Address,
+        abi: VAULT_RATE_ABI,
+        functionName: "convertToAssets",
+        args: [10n ** BigInt(market.decimals)],
+      })) as bigint;
+    }
+  } catch {
+    // unreadable: treated as 1:1
+  }
+  return null;
+}
+
 /** Vault share → underlying exchange rate for yv-/ERC4626 collaterals (1 if n/a). */
 export async function fetchUnderlyingExRate(market: FirmMarket): Promise<number> {
-  if (!market.underlyingWithPricePerShare) return 1;
-  try {
-    const pps = (await readContract(wagmiConfig, {
-      address: market.collateral as Address,
-      abi: [{ type: "function", name: "pricePerShare", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }] as const,
-      functionName: "pricePerShare",
-    })) as bigint;
-    return Number(formatUnits(pps, market.decimals));
-  } catch {
-    return 1;
-  }
+  const rate = await fetchUnderlyingExRateRaw(market);
+  return rate === null ? 1 : Number(formatUnits(rate, market.decimals));
 }
 
 // ---------------------------------------------------------------------------
@@ -602,7 +640,11 @@ export async function txLeverageDown(
     quote = { data: "0x", allowanceTarget: zeroAddress, exchangeProxy: zeroAddress, value: "0" };
   } else {
     const sellToken = swapTokenFor(market, aleData);
-    quote = await getAleSellQuote(DOLA, sellToken, withdrawBn.toString(), slippagePerc, false);
+    // a vault's helper redeems the withdrawn shares: sell the underlying that yields,
+    // rounded down so the swap never asks for more than it gets
+    const rate = swapsUnderlying(market, aleData) ? await fetchUnderlyingExRateRaw(market) : null;
+    const sellAmount = rate === null ? withdrawBn : (withdrawBn * rate) / 10n ** BigInt(market.decimals);
+    quote = await getAleSellQuote(DOLA, sellToken, sellAmount.toString(), slippagePerc, false);
     if (!quote?.data || quote.msg) {
       throw new Error(quote?.validationErrors?.length ? `Swap validation failed: ${quote.validationErrors[0].field} ${quote.validationErrors[0].reason}` : "Getting a swap quote failed");
     }
