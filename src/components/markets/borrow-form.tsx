@@ -17,7 +17,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { AmountInput } from "@/components/markets/amount-input";
-import { AssetIcon } from "@/components/markets/asset-icon";
+import { AssetIcon, TokenLogo } from "@/components/markets/asset-icon";
 import { InfoTip } from "@/components/markets/info-tip";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ZapInModal } from "@/components/markets/zap-in-modal";
@@ -32,7 +32,13 @@ import { useDolaBalance, useDolaBalanceRaw, useNativeBalance } from "@/hooks/use
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
-import { useAleData, useLeverageUpImpact, useLeverageDownImpact } from "@/hooks/use-ale";
+import {
+  useAleData,
+  useAleUnderlying,
+  useLeverageUpImpact,
+  useLeverageDownImpact,
+  type AleUnderlying,
+} from "@/hooks/use-ale";
 import { useMultisig } from "@/hooks/use-multisig";
 import {
   activeMerklBorrowApr,
@@ -69,6 +75,7 @@ import {
   maxLeverage,
   getCollateralToCoverDebt,
   coverDebtMarginText,
+  type LeverageDepositAsset,
 } from "@/lib/firm-ale";
 
 type Mode = "d&b" | "deposit" | "borrow" | "r&w" | "repay" | "withdraw";
@@ -216,6 +223,49 @@ function DolaBoostInput({
         />
         Auto-round borrowed amount
       </label> */}
+    </div>
+  );
+}
+
+/** Which asset a leverage-up's initial deposit is paid in, when there's a choice. */
+function DepositAssetPicker({
+  assets,
+  value,
+  onChange,
+  market,
+  underlying,
+}: {
+  assets: LeverageDepositAsset[];
+  value: LeverageDepositAsset;
+  onChange: (asset: LeverageDepositAsset) => void;
+  market: FirmMarket;
+  underlying: AleUnderlying | null;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="font-bold text-foreground">Deposit asset:</span>
+      {assets.map((a) => (
+        <button
+          key={a}
+          type="button"
+          onClick={() => onChange(a)}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors",
+            value === a
+              ? "border-primary bg-primary/15 text-primary"
+              : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+          )}
+        >
+          {a === "collateral" ? (
+            <AssetIcon market={market} size={14} />
+          ) : a === "dola" ? (
+            <DolaIcon size={14} />
+          ) : (
+            <TokenLogo src={underlying?.image} symbol={underlying?.symbol ?? ""} size={14} />
+          )}
+          {a === "collateral" ? market.name : a === "dola" ? "DOLA" : underlying?.symbol}
+        </button>
+      ))}
     </div>
   );
 }
@@ -400,6 +450,8 @@ export function BorrowForm({
   const dolaRaw = useDolaBalanceRaw();
   const dolaPrice = useDolaPrice();
   const { aleData } = useAleData(market);
+  // vault collateral whose ALE swaps the underlying: leverage can take the underlying too
+  const underlying = useAleUnderlying(market, aleData);
   // FiRM blocks borrowing from contracts unless whitelisted
   const { hasCode, isMultisig, isWhitelisted, isSafeConnector } = useMultisig(market.borrowController);
   const isNotWhitelistedContract = hasCode && !isWhitelisted;
@@ -415,6 +467,8 @@ export function BorrowForm({
     // the next deposit shouldn't land in someone else's position by default
     setOnBehalf(false);
     setRecipientInput("");
+    // a leverage deposit may have come out of the underlying's wallet balance
+    underlying?.refetchBalance();
     onDone();
   }, { market });
 
@@ -458,9 +512,10 @@ export function BorrowForm({
     setUseLeverage(v);
     // the settings modal opens on first enable only
     if (v && isUp && !levWasEnabled.current) {
-      // default to DOLA if user has DOLA but no collateral
-      if (canDepositDola && dolaBalance > 0 && position.collateralBalance <= 0) {
-        setDepositAsset("dola");
+      // no collateral in the wallet: default to the other deposit asset the user holds
+      if (position.collateralBalance <= 0) {
+        if (canDepositDola && dolaBalance > 0) setDepositAsset("dola");
+        else if (underlying && underlying.balance > 0) setDepositAsset("underlying");
       }
       setLevModalOpen(true);
     }
@@ -481,8 +536,8 @@ export function BorrowForm({
     setLeverageLevel(lev);
   };
   const [aleSlippage, setAleSlippage] = useState(() => defaultAleSlippage(market));
-  // LP-leverage initial deposit asset (collateral LP token or DOLA)
-  const [depositAsset, setDepositAsset] = useState<"col" | "dola">("col");
+  // leverage initial deposit asset: the collateral, DOLA (DOLA-LP markets) or the vault's underlying
+  const [depositAsset, setDepositAsset] = useState<LeverageDepositAsset>("collateral");
   // WETH market: operate in native ETH (default, like the legacy app) or WETH
   const isWethMarket = !!market.underlying?.isWrappedChainCoin;
   const [useNativeEth, setUseNativeEth] = useState(isWethMarket);
@@ -513,16 +568,42 @@ export function BorrowForm({
   // DOLA-LP markets can take DOLA itself as the initial leverage deposit
   const canDepositDola = !!market.isAleWithoutSwap && !!aleData?.isTransformToDola;
   const depositIsDola = leverageUpActive && canDepositDola && depositAsset === "dola";
+  // vault markets whose ALE swaps the underlying can take the underlying (ex: SwanUSD)
+  const depositIsUnderlying = leverageUpActive && !!underlying && depositAsset === "underlying";
+  const depositAssets: LeverageDepositAsset[] = [
+    "collateral",
+    ...(canDepositDola ? (["dola"] as const) : []),
+    ...(underlying ? (["underlying"] as const) : []),
+  ];
+  // the asset the collateral input is actually in
+  const inputAsset: LeverageDepositAsset = depositIsDola ? "dola" : depositIsUnderlying ? "underlying" : "collateral";
+  // a typed amount is an amount of one asset: switching asset (picker, leverage
+  // toggle, tab) clears it rather than reading it as the other one
+  const prevInputAsset = useRef(inputAsset);
+  useEffect(() => {
+    if (prevInputAsset.current !== inputAsset) setCol("");
+    prevInputAsset.current = inputAsset;
+  }, [inputAsset]);
+  // an underlying deposit can only be sized once the vault's rate is in
+  const underlyingRateLoading = depositIsUnderlying && underlying?.exRate === undefined;
+
+  // The initial deposit in collateral units. A DOLA one is valued at the oracle price
+  // here (the exact pool conversion is async and only needed for the impact), an
+  // underlying one at the vault's rate (the helper deposits it into the vault).
+  const initialCollateral = depositIsDola
+    ? (colNum * dolaPrice) / (market.price || 1)
+    : depositIsUnderlying
+      ? underlying?.exRate
+        ? colNum / underlying.exRate
+        : 0
+      : colNum;
 
   // The max leverage depends on the position, not only on the collateral factor:
   // leverage applies to the resulting collateral (deposits + initial deposit) while
   // the debt already borrowed keeps eating the credit line — so an existing position
-  // lowers the reachable max. A DOLA initial deposit is valued at the oracle price
-  // here (the exact pool conversion is async and only needed for the impact).
-  const baseColForLeverage = useMemo(() => {
-    const initial = depositIsDola ? (colNum * dolaPrice) / (market.price || 1) : colNum;
-    return position.deposits > 0 ? position.deposits + initial : initial;
-  }, [position.deposits, colNum, depositIsDola, dolaPrice, market.price]);
+  // lowers the reachable max.
+  const baseColForLeverage =
+    position.deposits > 0 ? position.deposits + initialCollateral : initialCollateral;
   const maxLev = useMemo(
     () => maxLeverage(market, baseColForLeverage, position.debt, true, dolaPrice, parseFloat(aleSlippage) || 0),
     [market, baseColForLeverage, position.debt, dolaPrice, aleSlippage],
@@ -576,13 +657,13 @@ export function BorrowForm({
     aleData,
     levMultiplier,
     position.deposits,
-    // raw input: collateral units, or DOLA when depositIsDola — the impact fn
+    // collateral units, or the raw DOLA input when depositIsDola — the impact fn
     // converts the DOLA deposit via the Curve pool calc, and the final LP-out
     // estimate covers the total DOLA converted (new debt + deposit)
-    colNum,
+    depositIsDola ? colNum : initialCollateral,
     aleSlippage,
     dolaPrice,
-    canLeverageUp && leverageUpActive && hasLeverageBoost,
+    canLeverageUp && leverageUpActive && hasLeverageBoost && !underlyingRateLoading,
     depositIsDola,
     debouncedOverride,
     // round up mid-range, down at the top where rounding up would overshoot
@@ -628,6 +709,8 @@ export function BorrowForm({
   const quote = isValidLeverageUp ? (effectiveLevDola + (depositIsDola ? colNum : 0)) / expectedCollateralAdded : 0;
   const levColAdded = expectedCollateralAdded;
   const minCollateralOut = expectedCollateralAdded * slipFactor;
+  // collateral amounts get fewer places the cheaper a unit is
+  const collateralDigits = market.price > 10_000 ? 4 : market.price > 2 ? 2 : 0;
   const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;
   const minDolaOut = downDolaOut * slipFactor;
   const debtReducedByDeleverage = Math.min(minDolaOut, position.debt);
@@ -767,7 +850,7 @@ export function BorrowForm({
   const depositsDelta = leverageUpActive
     ? depositIsDola
       ? expectedCollateralAdded
-      : colNum + levColAdded
+      : initialCollateral + levColAdded
     : leverageDownActive
       ? -colNum
       : usesCollateral(mode)
@@ -810,17 +893,45 @@ export function BorrowForm({
   }, [position.deposits, position.debt, market.collateralFactor, market.price, leverageDownActive, debtDelta]);
   const maxRepay = Math.min(dolaBalance, position.debt);
 
+  // What a deposit is paid in from the wallet: the collateral, native ETH, or a
+  // leverage deposit's DOLA or underlying. `max` is what "Max" fills in.
+  const walletToken =
+    depositIsDola
+      ? { symbol: "DOLA", balance: dolaBalance, max: dolaBalance, maxRaw: dolaRaw, decimals: 18, priceUsd: dolaPrice }
+      : depositIsUnderlying && underlying
+        ? {
+            symbol: underlying.symbol,
+            balance: underlying.balance,
+            max: underlying.balance,
+            // the raw balance means nothing until its decimals are read
+            maxRaw: underlying.decimals === undefined ? 0n : underlying.balanceRaw,
+            decimals: underlying.decimals ?? market.decimals ?? 18,
+            priceUsd: underlying.exRate ? market.price / underlying.exRate : undefined,
+          }
+        : nativeActive
+          ? {
+              symbol: "ETH",
+              balance: ethBalance,
+              // native ETH keeps a gas buffer → number max
+              max: Math.max(0, ethBalance - 0.01),
+              maxRaw: toRaw18(Math.max(0, ethBalance - 0.01)),
+              decimals: 18,
+              priceUsd: market.price,
+            }
+          : {
+              symbol: market.name,
+              balance: position.collateralBalance,
+              max: position.collateralBalance,
+              maxRaw: position.collateralBalanceRaw,
+              decimals: market.decimals ?? 18,
+              priceUsd: market.price,
+            };
+
   // exact on-chain "Max" amounts (bigint) so the value round-trips through parseUnits
   // without overshooting the real balance (which would revert the tx)
-  const colDecimals = depositIsDola ? 18 : market.decimals ?? 18;
+  const colDecimals = isCollateralDeposit(mode) ? walletToken.decimals : market.decimals ?? 18;
 
-  const colMaxRaw = isCollateralDeposit(mode)
-    ? depositIsDola
-      ? dolaRaw
-      : nativeActive
-        ? toRaw18(Math.max(0, ethBalance - 0.01)) // native ETH keeps a gas buffer → number max
-        : position.collateralBalanceRaw
-    : position.depositsRaw
+  const colMaxRaw = isCollateralDeposit(mode) ? walletToken.maxRaw : position.depositsRaw;
 
   const debtMaxRaw = isDebtBorrow(mode)
     ? toRaw18(maxBorrow) // borrow max is a derived limit, not a balance
@@ -846,12 +957,8 @@ export function BorrowForm({
           }.`;
       if (depositsDelta + position.deposits <= 0) return "Deposit collateral before borrowing.";
     }
-    if (isCollateralDeposit(mode) && !depositIsDola) {
-      const walletBal = nativeActive ? ethBalance : position.collateralBalance;
-      if (colNum > walletBal + 1e-9)
-        return `Not enough ${nativeActive ? "ETH" : market.name} in your wallet.`;
-    }
-    if (depositIsDola && colNum > dolaBalance + 1e-9) return "Not enough DOLA in your wallet.";
+    if (isCollateralDeposit(mode) && colNum > walletToken.balance + 1e-9)
+      return `Not enough ${walletToken.symbol} in your wallet.`;
     // your own position doesn't change, so its limits don't apply; the recipient's
     // own feedback sits under its input, only a missing one is called out here
     if (depositingForOther)
@@ -879,15 +986,16 @@ export function BorrowForm({
   }, [
     mode, colNum, debtNum, dbrCostNum, depositsDelta, debtDelta, position, market, dolaBalance,
     maxWithdraw, leverageUpActive, leverageDownActive, canLeverageUp, upImpact, downImpact, effectiveLevDola,
-    effectiveBorrowNum, minCollateralOut, depositIsDola, sellDbrActive, dbrSellNum, minDolaFromDbr,
-    accountDbr.balance, nativeActive, ethBalance, depositingForOther, recipient.status,
+    effectiveBorrowNum, minCollateralOut, sellDbrActive, dbrSellNum, minDolaFromDbr,
+    accountDbr.balance, walletToken.balance, walletToken.symbol, depositingForOther, recipient.status,
   ]);
 
   const needsDbrWarning = borrowingNow && !autoBuyDbr && accountDbr.balance <= 0;
   const waitingForEstimate = borrowingNow && autoBuyDbr && (isEstimating || !approx);
   const waitingForLeverage =
     (leverageUpActive && hasLeverageBoost && (upPending || !upImpact)) ||
-    (leverageDownActive && colNum > 0 && (downLoading || !downImpact));
+    (leverageDownActive && colNum > 0 && (downLoading || !downImpact)) ||
+    (underlyingRateLoading && colNum > 0);
 
   const hasInput = leverageUpActive
     ? effectiveLevDola > 0 || colNum > 0
@@ -917,7 +1025,7 @@ export function BorrowForm({
           withAutoBuy,
           durationDays,
           dolaPrice,
-          depositIsDola,
+          inputAsset,
         ),
       );
     }
@@ -1130,29 +1238,14 @@ export function BorrowForm({
         </div>
       )}
 
-      {leverageUpActive && canDepositDola && (
-        <div className="flex items-center gap-2 text-xs">
-          <span className="font-bold text-foreground">Deposit asset:</span>
-          {(["col", "dola"] as const).map((a) => (
-            <button
-              key={a}
-              type="button"
-              onClick={() => {
-                setDepositAsset(a);
-                setCol("");
-              }}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors",
-                depositAsset === a
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
-              )}
-            >
-              {a === "col" ? <AssetIcon market={market} size={14} /> : <DolaIcon size={14} />}
-              {a === "col" ? market.name : "DOLA"}
-            </button>
-          ))}
-        </div>
+      {leverageUpActive && depositAssets.length > 1 && (
+        <DepositAssetPicker
+          assets={depositAssets}
+          value={inputAsset}
+          onChange={setDepositAsset}
+          market={market}
+          underlying={underlying}
+        />
       )}
 
       <div className="space-y-4">
@@ -1176,28 +1269,21 @@ export function BorrowForm({
                       Withdraw <span className="font-bold text-foreground">{nativeActive ? "ETH" : market.name}</span>
                     </span>
             }
-            symbol={depositIsDola ? "DOLA" : nativeActive ? "ETH" : market.name}
+            symbol={walletToken.symbol}
             value={col}
             onChange={setCol}
-            max={
-              isCollateralDeposit(mode)
-                ? depositIsDola
-                  ? dolaBalance
-                  : nativeActive
-                    ? Math.max(0, ethBalance - 0.01) // keep some ETH for gas
-                    : position.collateralBalance
-                : position.deposits
-            }
+            max={isCollateralDeposit(mode) ? walletToken.max : position.deposits}
             maxRaw={colMaxRaw}
             decimals={colDecimals}
             balanceLabel={
               isCollateralDeposit(mode)
-                ? `Wallet: ${shortenNumber(depositIsDola ? dolaBalance : nativeActive ? ethBalance : position.collateralBalance, 4)}`
+                ? `Wallet: ${shortenNumber(walletToken.balance, 4)}`
                 : `Deposited: ${shortenNumber(position.deposits, 4)}`
             }
-            unitPriceUsd={depositIsDola ? dolaPrice : market.price}
+            unitPriceUsd={walletToken.priceUsd}
             labelAction={
-              isCollateralDeposit(mode) && !depositIsDola ? (
+              // zaps end in the collateral, so not next to another deposit asset
+              isCollateralDeposit(mode) && inputAsset === "collateral" ? (
                 <button
                   type="button"
                   onClick={() => setZapOpen(true)}
@@ -1309,45 +1395,26 @@ export function BorrowForm({
           </DialogHeader>
 
           <div className="space-y-4">
-            {canDepositDola && (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-bold text-foreground">Deposit asset:</span>
-                {(["col", "dola"] as const).map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    onClick={() => {
-                      setDepositAsset(a);
-                      setCol("");
-                    }}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors",
-                      depositAsset === a
-                        ? "border-primary bg-primary/15 text-primary"
-                        : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                    )}
-                  >
-                    {a === "col" ? <AssetIcon market={market} size={14} /> : <DolaIcon size={14} />}
-                    {a === "col" ? market.name : "DOLA"}
-                  </button>
-                ))}
-              </div>
+            {depositAssets.length > 1 && (
+              <DepositAssetPicker
+                assets={depositAssets}
+                value={inputAsset}
+                onChange={setDepositAsset}
+                market={market}
+                underlying={underlying}
+              />
             )}
 
             <AmountInput
               label={<span className="text-foreground font-bold">Initial deposit (optional):</span>}
-              symbol={depositIsDola ? "DOLA" : market.name}
+              symbol={walletToken.symbol}
               value={col}
               onChange={setCol}
-              max={
-                depositIsDola
-                  ? dolaBalance
-                  : position.collateralBalance
-              }
-              maxRaw={depositIsDola ? dolaRaw : position.collateralBalanceRaw}
+              max={walletToken.max}
+              maxRaw={walletToken.maxRaw}
               decimals={colDecimals}
-              balanceLabel={`Wallet: ${shortenNumber(depositIsDola ? dolaBalance : position.collateralBalance, 4)}`}
-              unitPriceUsd={depositIsDola ? dolaPrice : market.price}
+              balanceLabel={`Wallet: ${shortenNumber(walletToken.balance, 4)}`}
+              unitPriceUsd={walletToken.priceUsd}
             />
 
             {canLeverageUp ? (
@@ -1406,9 +1473,16 @@ export function BorrowForm({
               />
               <ImpactRow
                 label={`${market.underlying.symbol} acquired${depositIsDola ? " (incl. your DOLA deposit)" : ""}:`}
-                value={`≈ ${formatNumber(expectedCollateralAdded, market.price > 10_000 ? 4 : market.price > 2 ? 2 : 0)} (min ${formatNumber(minCollateralOut, market.price > 10_000 ? 4 : market.price > 2 ? 2 : 0)})`}
+                value={`≈ ${formatNumber(expectedCollateralAdded, collateralDigits)} (min ${formatNumber(minCollateralOut, collateralDigits)})`}
                 loading={upPending}
               />
+              {depositIsUnderlying && colNum > 0 && (
+                <ImpactRow
+                  label={`Your ${walletToken.symbol} deposit, as ${market.underlying.symbol}:`}
+                  value={`≈ ${formatNumber(initialCollateral, collateralDigits)}`}
+                  loading={underlyingRateLoading}
+                />
+              )}
               {
                 !!upImpact?.bestProxyName && <ImpactRow
                 label="Best aggregator found:"

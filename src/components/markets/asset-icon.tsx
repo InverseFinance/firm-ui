@@ -56,6 +56,46 @@ function LpIcon({
   );
 }
 
+/** A token that isn't a market's collateral (ex: a vault's underlying), its initials if the logo fails. */
+export function TokenLogo({
+  src,
+  symbol,
+  size = 32,
+  className,
+}: {
+  src?: string;
+  symbol: string;
+  size?: number;
+  className?: string;
+}) {
+  const [errored, setErrored] = useState(false);
+  if (!src || errored) {
+    return (
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded-full bg-secondary text-[10px] font-semibold text-secondary-foreground",
+          className,
+        )}
+        style={{ width: size, height: size }}
+      >
+        {symbol.slice(0, 3).toUpperCase()}
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={symbol}
+      width={size}
+      height={size}
+      onError={() => setErrored(true)}
+      className={cn("shrink-0 rounded-full bg-secondary object-contain", className)}
+      style={{ width: size, height: size }}
+    />
+  );
+}
+
 export function AssetIcon({ market, size = 32, className }: { market: FirmMarket; size?: number; className?: string }) {
   const [errored, setErrored] = useState(false);
   const src = resolveSrc(market);

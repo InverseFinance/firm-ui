@@ -921,6 +921,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
       badgeInfo: 'SWAN Rewards',
       rewardTypeLabel: 'Yield + SWAN APR',
       underlyingSymbol: 'SwanUSD',
+      underlyingImage: 'https://www.swanusd.com/tokens/swanusd.svg',
       badgeProps: { bgColor: 'accentTextColor', color: 'contrastMainTextColor' },
       isERC4626Collateral: true,
       // ALE: SwanUSD swaps, converted by the ERC4626 helper

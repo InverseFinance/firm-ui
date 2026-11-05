@@ -24,7 +24,7 @@ import {
   type Hex,
 } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
-import { F2_ALE_ABI, F2_MARKET_ABI } from "@/config/abis";
+import { ERC20_ABI, F2_ALE_ABI, F2_MARKET_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { getFirmSignature } from "@/lib/firm-sign";
 import { approxDbrAndDolaNeeded, ensureAllowance, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx";
@@ -210,6 +210,19 @@ function swapsUnderlying(market: FirmMarket, aleData: AleData): boolean {
     aleData.buySellToken !== zeroAddress &&
     aleData.buySellToken.toLowerCase() !== market.collateral.toLowerCase()
   );
+}
+
+/** What a leverage-up's initial deposit is paid in. */
+export type LeverageDepositAsset = "collateral" | "dola" | "underlying";
+
+/**
+ * Whether a leverage-up can take the collateral's underlying as its initial deposit,
+ * like the legacy app (ex: SwanUSD into sSwanUSD): the ALE's helper converts it along
+ * with the swapped tokens. Tied to `swapsUnderlying`, the case whose sizing applies
+ * the vault's rate.
+ */
+export function canDepositUnderlying(market: FirmMarket, aleData: AleData | undefined): boolean {
+  return !!aleData && !!market.underlyingSymbol && swapsUnderlying(market, aleData);
 }
 
 // ---------------------------------------------------------------------------
@@ -532,18 +545,32 @@ export async function txLeverageUp(
   market: FirmMarket,
   aleData: AleData,
   dolaToBorrow: number, // DOLA borrowed to buy collateral
-  initialDeposit: string, // optional extra deposit from wallet (collateral, or DOLA if depositIsDola)
+  initialDeposit: string, // optional extra deposit from wallet, in `depositAsset` units
   minCollateralOut: number, // estimated collateral out × (1 - slippage)
   slippagePerc: string,
   autoBuyDbr: boolean,
   durationDays: number,
   dolaPrice = 1,
-  // DOLA-LP markets (isTransformToDola): the initial deposit can be DOLA itself —
-  // the ALE converts deposit + borrowed DOLA to LP in one go (depositCollateral=false)
-  depositIsDola = false,
+  // Anything but the collateral goes in with depositCollateral=false, as the ALE's
+  // buySellToken, converted along with the swap's output:
+  //  - "dola", DOLA-LP markets (isTransformToDola): deposit + borrowed DOLA become LP
+  //  - "underlying", vaults whose ALE swaps the underlying (canDepositUnderlying)
+  depositAsset: LeverageDepositAsset = "collateral",
 ): Promise<Hash> {
+  const depositIsDola = depositAsset === "dola";
+  if (depositAsset === "underlying" && !canDepositUnderlying(market, aleData)) {
+    throw new Error(`${market.name} leverage can't take ${market.underlyingSymbol ?? "its underlying"} as a deposit`);
+  }
+  const depositToken: Address =
+    depositAsset === "collateral" ? (market.collateral as Address) : depositIsDola ? DOLA : aleData.buySellToken;
+  const depositDecimals =
+    depositAsset === "underlying"
+      ? Number(await readContract(wagmiConfig, { address: depositToken, abi: ERC20_ABI, functionName: "decimals" }))
+      : depositIsDola
+        ? 18
+        : market.decimals;
   const dolaToBorrowBn = parseUnits(dolaToBorrow.toFixed(18), 18);
-  const initialDepositBn = parseUnits(initialDeposit || "0", depositIsDola ? 18 : market.decimals);
+  const initialDepositBn = parseUnits(initialDeposit || "0", depositDecimals);
 
   // optional DBR auto-buy rides along in the same tx
   let dbrData = { amountIn: 0n, minOut: 0n, dola: 0n };
@@ -591,7 +618,6 @@ export async function txLeverageUp(
 
   // the ALE pulls the initial deposit from the user's wallet
   if (initialDepositBn > 0n) {
-    const depositToken = depositIsDola ? DOLA : (market.collateral as Address);
     await ensureAllowance(depositToken, ALE, initialDepositBn);
   }
 
@@ -601,7 +627,7 @@ export async function txLeverageUp(
         address: ALE,
         abi: F2_ALE_ABI,
         functionName: "depositAndLeveragePosition",
-        args: [initialDepositBn, dolaToBorrowBn, ...common, !depositIsDola],
+        args: [initialDepositBn, dolaToBorrowBn, ...common, depositAsset === "collateral"],
         value: BigInt(quote.value || "0"),
       } as never)
     : await writeContract(wagmiConfig, {

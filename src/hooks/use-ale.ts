@@ -1,8 +1,13 @@
 "use client";
 
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useAccount, useReadContract } from "wagmi";
+import { formatUnits, type Address } from "viem";
+import { ERC20_ABI } from "@/config/abis";
 import {
+  canDepositUnderlying,
   fetchAleData,
+  fetchUnderlyingExRate,
   getCollateralToCoverDebt,
   getLeverageUpImpact,
   getLeverageDownImpact,
@@ -21,6 +26,60 @@ export function useAleData(market: FirmMarket | undefined): { aleData: AleData |
     staleTime: 5 * 60_000,
   });
   return { aleData: query.data, isLoading: query.isLoading };
+}
+
+export type AleUnderlying = {
+  token: Address;
+  symbol: string;
+  image?: string;
+  /** undefined until read */
+  decimals: number | undefined;
+  /** wallet balance, 0 until the decimals are known */
+  balance: number;
+  balanceRaw: bigint;
+  /** underlying per unit of collateral (the vault's share price), undefined until read */
+  exRate: number | undefined;
+  refetchBalance: () => void;
+};
+
+/**
+ * The collateral's underlying when it can be a leverage deposit (`canDepositUnderlying`,
+ * ex: SwanUSD on sSwanUSD), with the wallet balance and the vault's rate. Null otherwise.
+ */
+export function useAleUnderlying(market: FirmMarket, aleData: AleData | undefined): AleUnderlying | null {
+  const { address: account } = useAccount();
+  const enabled = canDepositUnderlying(market, aleData);
+  const token = enabled ? aleData!.buySellToken : undefined;
+  const { data: decimals } = useReadContract({
+    address: token,
+    abi: ERC20_ABI,
+    functionName: "decimals",
+    query: { enabled, staleTime: Infinity },
+  });
+  const { data: balanceRaw = 0n, refetch: refetchBalance } = useReadContract({
+    address: token,
+    abi: ERC20_ABI,
+    functionName: "balanceOf",
+    args: account ? [account] : undefined,
+    query: { enabled: enabled && !!account, refetchInterval: 30_000 },
+  });
+  const { data: exRate } = useQuery({
+    queryKey: ["firm", "underlying-ex-rate", market.address],
+    enabled,
+    queryFn: () => fetchUnderlyingExRate(market),
+    staleTime: 60_000,
+  });
+  if (!enabled) return null;
+  return {
+    token: token!,
+    symbol: market.underlyingSymbol!,
+    image: market.underlyingImage,
+    decimals: decimals === undefined ? undefined : Number(decimals),
+    balance: decimals === undefined ? 0 : Number(formatUnits(balanceRaw, Number(decimals))),
+    balanceRaw,
+    exRate,
+    refetchBalance: () => void refetchBalance(),
+  };
 }
 
 export function useLeverageUpImpact(

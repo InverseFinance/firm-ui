@@ -87,6 +87,8 @@ export type FirmMarketConfig = {
   // wrapped / yearn / erc4626
   rootLp?: string;
   underlyingSymbol?: string;
+  /** Logo of `underlyingSymbol`, shown where it can be picked as a leverage deposit. */
+  underlyingImage?: string;
   underlyingWithPricePerShare?: boolean;
   isERC4626Collateral?: boolean;
   // pendle
