@@ -6,6 +6,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { NewsBanner } from "@/components/layout/news-banner";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
+import { MonolithStakeModal } from "@/components/markets/monolith-stake-modal";
 import "./globals.css";
 
 // Apply the saved skin before paint to avoid a flash of the default palette.
@@ -100,6 +101,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <SiteFooter />
           </div>
           <Toaster richColors closeButton position="bottom-right" />
+          {/* opened after a claim pays SWAN, from any page with a rewards card */}
+          <ErrorBoundary name="Monolith stake offer" variant="hidden">
+            <MonolithStakeModal />
+          </ErrorBoundary>
         </Providers>
       </body>
     </html>

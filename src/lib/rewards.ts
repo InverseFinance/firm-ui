@@ -9,8 +9,14 @@
 //                           claim via escrow.claim()
 //   stakingRewardsToken   → escrow.claimable() (that token, ex: SWAN for sSwanUSD),
 //                           claim via escrow.claim()
-import { getAccount, readContract, writeContract, waitForTransactionReceipt } from "@wagmi/core";
-import { formatUnits, parseAbi, type Address, type Hash } from "viem";
+import {
+  getAccount,
+  getTransactionReceipt,
+  readContract,
+  writeContract,
+  waitForTransactionReceipt,
+} from "@wagmi/core";
+import { erc20Abi, formatUnits, isAddressEqual, parseAbi, parseEventLogs, type Address, type Hash } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
 import {
   CONVEX_REWARD_POOL_ABI,
@@ -315,4 +321,12 @@ export async function txClaimRewards(
   }
   await waitForTransactionReceipt(wagmiConfig, { hash });
   return hash;
+}
+
+/** What a confirmed claim paid `account` in `token`, from the tx's Transfer logs. */
+export async function fetchClaimedAmount(hash: Hash, token: Address, account: Address): Promise<bigint> {
+  const receipt = await getTransactionReceipt(wagmiConfig, { hash });
+  return parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs })
+    .filter((log) => isAddressEqual(log.address, token) && isAddressEqual(log.args.to, account))
+    .reduce((sum, log) => sum + log.args.value, 0n);
 }
