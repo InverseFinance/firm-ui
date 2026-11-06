@@ -15,7 +15,84 @@ import {
   type CoverDebtSale,
   type LeverageImpact,
 } from "@/lib/firm-ale";
+import {
+  checkedSafePlan,
+  planSafeLeverageDown,
+  planSafeLeverageUp,
+  type SafeLeverageDownParams,
+  type SafeLeveragePlan,
+  type SafeLeverageUpParams,
+} from "@/lib/firm-safe-leverage";
 import type { FirmMarket } from "@/types/firm";
+
+type SafePlanState = { plan: SafeLeveragePlan | undefined; error: string | undefined; isLoading: boolean };
+
+// a sizing that can't be done says why; anything else (the RPC...) is a retry away
+const safePlanError = (error: unknown) =>
+  !error
+    ? undefined
+    : error instanceof Error && error.name === "SafeLeverageError"
+      ? error.message
+      : `Couldn't size the Safe's rounds: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`;
+
+/**
+ * A Safe's leverage rounds for the form's inputs, sized on the chain and
+ * simulated (see lib/firm-safe-leverage): what the form shows, and whether it can
+ * be sent. The transaction sizes them again as it's sent.
+ */
+export function useSafeLeverageUpPlan(params: SafeLeverageUpParams | null): SafePlanState {
+  const { address } = useAccount();
+  const query = useQuery({
+    queryKey: [
+      "firm",
+      "safe-leverage-up",
+      address,
+      params?.market.address,
+      params?.initialDeposit.toString(),
+      params?.depositIsDola,
+      params?.borrow.toString(),
+      params?.dbrDays,
+      params?.slippagePerc,
+    ],
+    enabled: !!params && !!address,
+    queryFn: async () => checkedSafePlan(await planSafeLeverageUp(params!, address!), address!),
+    staleTime: 20_000,
+    refetchInterval: 30_000,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+  return {
+    plan: query.data,
+    error: safePlanError(query.error),
+    isLoading: (query.isFetching && !query.data && !query.error) || query.isPlaceholderData,
+  };
+}
+
+export function useSafeLeverageDownPlan(params: SafeLeverageDownParams | null): SafePlanState {
+  const { address } = useAccount();
+  const query = useQuery({
+    queryKey: [
+      "firm",
+      "safe-leverage-down",
+      address,
+      params?.market.address,
+      params?.sell.toString(),
+      params?.extraDola.toString(),
+      params?.slippagePerc,
+    ],
+    enabled: !!params && !!address,
+    queryFn: async () => checkedSafePlan(await planSafeLeverageDown(params!, address!), address!),
+    staleTime: 20_000,
+    refetchInterval: 30_000,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+  return {
+    plan: query.data,
+    error: safePlanError(query.error),
+    isLoading: (query.isFetching && !query.data && !query.error) || query.isPlaceholderData,
+  };
+}
 
 /** On-chain ALE routing config for a market (also tells if leverage is available). */
 export function useAleData(market: FirmMarket | undefined): { aleData: AleData | undefined; isLoading: boolean } {

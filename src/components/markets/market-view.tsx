@@ -20,6 +20,8 @@ import {
 import { useMarket, useDbrPrice } from "@/hooks/use-markets";
 import { useAccountPosition, useAccountDbr } from "@/hooks/use-account-position";
 import { useAleData } from "@/hooks/use-ale";
+import { useMultisig } from "@/hooks/use-multisig";
+import { supportsSafeLeverage } from "@/lib/firm-safe-leverage";
 import { SellCollateralModal, type SellCollateralMode } from "@/components/markets/sell-collateral-modal";
 import {
   activeMerklBorrowApr,
@@ -65,6 +67,8 @@ export function MarketView({ marketName }: { marketName: string }) {
   const dbr = useDbrPrice();
   const dbrPriceUsd = dbr?.priceUsd ?? 0;
   const { aleData } = useAleData(market);
+  // a Safe can't sign the ALE's permits, and sells in batched rounds where that works
+  const { canSignPermits, isSafe } = useMultisig(market?.borrowController);
   const merklRewardTokens = useMerklRewardTokens(market);
   // the mode outlives the dialog closing, so its content doesn't swap mid-animation
   const [sellMode, setSellMode] = useState<SellCollateralMode>("exit");
@@ -125,6 +129,7 @@ export function MarketView({ marketName }: { marketName: string }) {
     !!aleData?.hasAleFeat &&
     !market.isLeverageComingSoon &&
     !market.isLeverageSuspended &&
+    (canSignPermits || (isSafe && supportsSafeLeverage(market, aleData))) &&
     position.debt > 0 &&
     position.deposits > 0;
 

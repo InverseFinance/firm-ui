@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { formatUnits } from "viem";
+import { useMemo, useState } from "react";
+import { formatUnits, parseUnits } from "viem";
 import { Eraser, LogOut, Loader2 } from "lucide-react";
 import {
   Dialog,
@@ -19,9 +19,11 @@ import {
 } from "@/components/markets/leverage-controls";
 import { PositionSummary } from "@/components/markets/position-summary";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
-import { useCoverDebtSale, useLeverageDownImpact } from "@/hooks/use-ale";
+import { SafeRoundsNote } from "@/components/markets/safe-rounds-note";
+import { useCoverDebtSale, useLeverageDownImpact, useSafeLeverageDownPlan } from "@/hooks/use-ale";
 import { useDolaMarketPrice } from "@/hooks/use-markets";
 import { useFirmAction } from "@/hooks/use-firm-actions";
+import { useMultisig } from "@/hooks/use-multisig";
 import {
   coverDebtMarginText,
   txLeverageDown,
@@ -29,6 +31,7 @@ import {
   swapPriceImpact,
   type AleData,
 } from "@/lib/firm-ale";
+import { txSafeLeverageDown } from "@/lib/firm-safe-leverage";
 import { formatNumber } from "@/lib/format";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 
@@ -54,7 +57,9 @@ const COPY = {
  * One-click deleverage through the ALE: withdraw collateral, sell it for DOLA,
  * repay the market debt, and receive any DOLA left over, in a single transaction.
  * Exiting sells every last unit; clearing the debt sells just enough to repay it
- * (sized by `getCollateralToCoverDebt`) and leaves the rest deposited.
+ * (sized by `getCollateralToCoverDebt`) and leaves the rest deposited. A Safe does
+ * the same in batched withdraw-and-repay rounds (lib/firm-safe-leverage), only
+ * offered where those work.
  */
 export function SellCollateralModal({
   mode,
@@ -119,15 +124,34 @@ export function SellCollateralModal({
   // even selling everything wouldn't repay it all at this quote
   const shortfall = !isExit && !!cover.sale && !error && !cover.sale.covers;
 
-  const { run, isPending } = useFirmAction(() => {
+  const { run, isPending, waitingForSafe } = useFirmAction(() => {
     onDone();
     onOpenChange(false);
   }, { market });
 
+  // exiting sends the exact full balance, so withdrawing everything can't overshoot
+  const decimals = market.decimals ?? 18;
+  const amount = isExit ? formatUnits(position.depositsRaw, decimals) : cover.sale?.amount;
+
+  // a Safe's rounds, once the sale is sized
+  const { isSafe } = useMultisig(market.borrowController);
+  const safeParams = useMemo(
+    () =>
+      isSafe && open && amount && !quoting
+        ? { market, aleData, sell: parseUnits(amount, decimals), extraDola: 0n, slippagePerc: slippage }
+        : null,
+    [isSafe, open, amount, quoting, market, aleData, decimals, slippage],
+  );
+  const safe = useSafeLeverageDownPlan(safeParams);
+  const waitingForSafePlan = !!safeParams && !safe.error && (safe.isLoading || !safe.plan);
+
   function submit() {
-    // exiting sends the exact full balance, so withdrawing everything can't overshoot
-    const amount = isExit ? formatUnits(position.depositsRaw, market.decimals ?? 18) : cover.sale!.amount;
-    run(copy.action, () => txLeverageDown(market, aleData, amount, minDolaOut, "0", slippage));
+    if (!amount) return;
+    run(copy.action, () =>
+      isSafe
+        ? txSafeLeverageDown({ market, aleData, sell: parseUnits(amount, decimals), extraDola: 0n, slippagePerc: slippage })
+        : txLeverageDown(market, aleData, amount, minDolaOut, "0", slippage),
+    );
   }
 
   const Icon = copy.icon;
@@ -198,19 +222,26 @@ export function SellCollateralModal({
                 Repay part of it from your wallet first, then clear the rest.
               </p>
             )}
+            {safeParams && !error && !shortfall && (
+              <SafeRoundsNote direction="down" plan={safe.plan} error={safe.error} isLoading={safe.isLoading} />
+            )}
 
             <Button
               className="w-full"
               size="lg"
-              disabled={quoting || !!error || isPending || minDolaOut <= 0 || shortfall}
+              disabled={
+                quoting || !!error || isPending || minDolaOut <= 0 || shortfall || waitingForSafePlan || !!safe.error
+              }
               onClick={submit}
             >
               {isPending ? (
                 <>
-                  <Loader2 className="size-4 animate-spin" /> {copy.pending}
+                  <Loader2 className="size-4 animate-spin" /> {waitingForSafe ? "Waiting for your Safe…" : copy.pending}
                 </>
               ) : quoting ? (
                 "Fetching quote…"
+              ) : waitingForSafePlan ? (
+                "Sizing the Safe's rounds…"
               ) : (
                 copy.action
               )}

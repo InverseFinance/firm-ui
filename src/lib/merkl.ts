@@ -15,8 +15,9 @@
 // same-origin rewrite in next.config.ts rather than straight to api.merkl.xyz.
 
 import { parseAbi, type Address, type Hash } from "viem";
-import { getAccount, writeContract, waitForTransactionReceipt } from "@wagmi/core";
+import { getAccount } from "@wagmi/core";
 import { wagmiConfig } from "@/lib/wagmi";
+import { contractCall, sendTxCalls } from "@/lib/tx-send";
 import { REWARD_TOKENS } from "@/lib/rewards";
 import type { FirmMarket } from "@/types/firm";
 
@@ -307,17 +308,17 @@ export async function txClaimMerklRewards(rewards: MerklReward[]): Promise<Hash>
   const claimable = rewards.filter((r) => r.claimable > 0 && r.proofs.length > 0);
   if (claimable.length === 0) throw new Error("Nothing to claim yet");
 
-  const hash = await writeContract(wagmiConfig, {
-    address: MERKL_DISTRIBUTOR,
-    abi: MERKL_DISTRIBUTOR_ABI,
-    functionName: "claim",
-    args: [
-      claimable.map(() => account),
-      claimable.map((r) => r.token),
-      claimable.map((r) => r.cumulativeRaw),
-      claimable.map((r) => r.proofs),
-    ],
-  });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-  return hash;
+  return sendTxCalls([
+    contractCall({
+      address: MERKL_DISTRIBUTOR,
+      abi: MERKL_DISTRIBUTOR_ABI,
+      functionName: "claim",
+      args: [
+        claimable.map(() => account),
+        claimable.map((r) => r.token),
+        claimable.map((r) => r.cumulativeRaw),
+        claimable.map((r) => r.proofs),
+      ],
+    }),
+  ]);
 }

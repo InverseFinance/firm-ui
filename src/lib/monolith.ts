@@ -2,12 +2,12 @@
 // coin can have a DAO, and staking that DAO's governance token earns a share of the
 // coin market's revenue, paid in the coin. FiRM pays one such token as a reward (SWAN,
 // on the sSwanUSD market), so after a claim the app offers to stake it.
-import { readContract, writeContract, waitForTransactionReceipt } from "@wagmi/core";
+import { readContract } from "@wagmi/core";
 import { parseAbi, type Address, type Hash } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
 import { apiGet } from "@/lib/api";
-import { ensureAllowance, requireAccount } from "@/lib/firm-tx";
-import { emitTxHash } from "@/lib/tx-events";
+import { requireAccount } from "@/lib/firm-tx";
+import { approval, contractCall, sendTxCalls } from "@/lib/tx-send";
 import { ERC20_ABI } from "@/config/abis";
 
 export type MonolithStaking = {
@@ -63,8 +63,9 @@ const STAKED_GOV_ABI = parseAbi(["function depositFor(address account, uint256 v
 
 /**
  * Stake up to `amount` of a gov token on Monolith for the connected account, approving
- * the staker first if needed. Capped at the wallet balance, so a claim that has partly
- * left the wallet since still stakes what's there.
+ * the staker first if needed (in the same transaction when the wallet batches, a Safe's
+ * included). Capped at the wallet balance, so a claim that has partly left the wallet
+ * since still stakes what's there.
  */
 export async function txStakeOnMonolith(govToken: Address, amount: bigint): Promise<Hash> {
   const staking = getMonolithStaking(govToken);
@@ -79,18 +80,13 @@ export async function txStakeOnMonolith(govToken: Address, amount: bigint): Prom
   const value = amount < balance ? amount : balance;
   if (value === 0n) throw new Error("Nothing left in your wallet to stake");
 
-  await ensureAllowance(govToken, staking.staker, value);
-  // distributes the market's pending revenue to the current stakers first, so the new
-  // stake earns from the next distribution on
-  const hash = await writeContract(wagmiConfig, {
-    address: staking.staker,
-    abi: STAKED_GOV_ABI,
-    functionName: "depositFor",
-    args: [account, value],
-  });
-  emitTxHash(hash);
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-  return hash;
+  return sendTxCalls([
+    // the staker pulls the tokens
+    approval(govToken, staking.staker, value),
+    // distributes the market's pending revenue to the current stakers first, so the new
+    // stake earns from the next distribution on
+    contractCall({ address: staking.staker, abi: STAKED_GOV_ABI, functionName: "depositFor", args: [account, value] }),
+  ]);
 }
 
 /** A claimed Monolith gov token, offered for staking in the app-wide modal. */

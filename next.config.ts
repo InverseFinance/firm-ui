@@ -20,6 +20,22 @@ const nextConfig: NextConfig = {
       // with no Access-Control-Allow-Origin at all, so a direct browser call is
       // blocked — proxy it same-origin like the others.
       { source: "/api/merkl/:path*", destination: "https://api.merkl.xyz/:path*" },
+      // Safe{Wallet} reads a Safe App's manifest next to the URL it was given,
+      // which may be any page: they all get the one in public/
+      { source: "/:path+/manifest.json", destination: "/manifest.json" },
+    ];
+  },
+  // the Safe App manifest is fetched from Safe{Wallet}'s origin, wherever it's read
+  async headers() {
+    return [
+      {
+        source: "/:path*/manifest.json",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Access-Control-Allow-Methods", value: "GET" },
+          { key: "Access-Control-Allow-Headers", value: "X-Requested-With, content-type, Authorization" },
+        ],
+      },
     ];
   },
   images: {

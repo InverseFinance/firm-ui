@@ -1,18 +1,44 @@
-import type { Hash } from "viem";
+import type { Address, Hash } from "viem";
 
-// Lightweight one-listener pub/sub so a transaction can surface its hash the
-// moment it's submitted (before the receipt is confirmed). useFirmAction sets a
-// listener around each run so its toast can show an Etherscan link while pending.
-type Listener = (hash: Hash) => void;
+// Lightweight one-listener pub/sub so a transaction can tell the action running
+// it how it's going before it's confirmed: its hash the moment it's submitted (for
+// the pending toast's Etherscan link), or its handing over to a Safe, whose owners
+// execute it later. useFirmAction sets the listener around each run.
 
-let current: Listener | null = null;
+/** A transaction a Safe now has in its queue, followed by SafeTxs. */
+export type SafeProposal = {
+  /** its key in lib/safe's store */
+  key: string;
+  safe: Address;
+  /** the safeTxHash (or the executing tx's hash, see SafeTx) */
+  hash: Hash;
+  /** signatures it needs, when the Safe could be read */
+  threshold?: number;
+};
 
-/** Register (or clear with null) the listener for the next submitted tx hash. */
-export function onTxHash(listener: Listener | null) {
+type TxListener = {
+  /** what the transaction does, e.g. "Deposit": what a Safe's queued transaction is followed as */
+  label: string;
+  onHash?: (hash: Hash) => void;
+  onSafeProposal?: (proposal: SafeProposal) => void;
+};
+
+let current: TxListener | null = null;
+
+/** Register (or clear with null) the listener for the transactions the next action sends. */
+export function setTxListener(listener: TxListener | null) {
   current = listener;
 }
 
+/** The running action's label, for the transactions it sends. */
+export const currentTxLabel = () => current?.label;
+
 /** Called by tx helpers right after a tx is submitted. */
 export function emitTxHash(hash: Hash) {
-  current?.(hash);
+  current?.onHash?.(hash);
+}
+
+/** Called once a Safe has the transaction in its queue. */
+export function emitSafeProposal(proposal: SafeProposal) {
+  current?.onSafeProposal?.(proposal);
 }

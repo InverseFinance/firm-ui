@@ -69,7 +69,7 @@ function MonolithLink({ url }: { url: string }) {
 
 function StakeOffer({ offer, staking }: { offer: MonolithStakeOffer; staking: MonolithStaking }) {
   const [staked, setStaked] = useState(false);
-  const { run, isPending } = useFirmAction();
+  const { run, isPending, waitingForSafe } = useFirmAction();
   const stats = useQuery({
     queryKey: ["monolith", "staking-stats", offer.token.toLowerCase()],
     queryFn: () => fetchMonolithStakingStats(offer.token),
@@ -161,7 +161,7 @@ function StakeOffer({ offer, staking }: { offer: MonolithStakeOffer; staking: Mo
         <Button className="w-full" size="lg" disabled={isPending} onClick={stake}>
           {isPending ? (
             <>
-              <Loader2 className="animate-spin" /> Staking…
+              <Loader2 className="animate-spin" /> {waitingForSafe ? "Waiting for your Safe…" : "Staking…"}
             </>
           ) : (
             `Stake ${amountLabel}`

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useReadContract } from "wagmi";
-import { writeContract, waitForTransactionReceipt } from "@wagmi/core";
 import { isAddress, zeroAddress, type Address } from "viem";
 import { Vote, ExternalLink } from "lucide-react";
 import type { FirmMarket } from "@/types/firm";
@@ -11,20 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DelegateInput } from "@/components/markets/delegate-input";
 import { useFirmAction } from "@/hooks/use-firm-actions";
-import { wagmiConfig } from "@/lib/wagmi";
+import { contractCall, sendTxCalls } from "@/lib/tx-send";
 import { F2_ESCROW_ABI, INV_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { shortAddress } from "@/lib/format";
 
-async function txDelegate(escrow: Address, delegatee: Address) {
-  const hash = await writeContract(wagmiConfig, {
-    address: escrow,
-    abi: F2_ESCROW_ABI,
-    functionName: "delegate",
-    args: [delegatee],
-  });
-  await waitForTransactionReceipt(wagmiConfig, { hash });
-  return hash;
+function txDelegate(escrow: Address, delegatee: Address) {
+  return sendTxCalls([contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "delegate", args: [delegatee] })]);
 }
 
 export function GovCard({ market, escrow }: { market: FirmMarket; escrow: Address | null }) {

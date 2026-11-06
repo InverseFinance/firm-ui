@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
+import { useAccount } from "wagmi";
 import { useTheme } from "next-themes";
-import { Moon, Sun, ExternalLink, Menu, X, ChevronDown, AlertTriangle } from "lucide-react";
+import { Moon, Sun, ExternalLink, Menu, X, ChevronDown, AlertTriangle, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { FirmLogo } from "@/components/brand/firm-logo";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
+import { useSafeAccount } from "@/lib/safe";
 import {
   DashboardIcon,
   MarketsIcon,
@@ -408,6 +410,21 @@ function ThemeToggle() {
   );
 }
 
+/** Beside the wallet button, for a Safe: its transactions wait for its owners (see SafeTxs). */
+function SafeBadge() {
+  const { address } = useAccount();
+  const { safe } = useSafeAccount(address);
+  if (!safe) return null;
+  return (
+    <span
+      className="mr-1 flex items-center text-primary"
+      title={`Safe multisig: ${safe.threshold} signature${safe.threshold > 1 ? "s" : ""} per transaction`}
+    >
+      <ShieldCheck className="size-4" />
+    </span>
+  );
+}
+
 export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -453,6 +470,7 @@ export function SiteHeader() {
               </Button>
             }
           >
+            <SafeBadge />
             {/* RainbowKit's connect label is a plain string, so swap it by breakpoint:
                 "Connect" on mobile, "Connect Wallet" on sm+ */}
             <div className="sm:hidden">

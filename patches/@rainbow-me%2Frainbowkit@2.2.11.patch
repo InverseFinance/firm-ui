@@ -1,0 +1,43 @@
+diff --git a/dist/index.js b/dist/index.js
+index 7915116f6f41bbb6b2941f1fbc989669c8498d4c..7339da77681caa2cf816b89aa626c0e4eff91537 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -4584,6 +4584,9 @@ function ConnectDetail({
+   const hasQrCodeAndExtension = downloadUrls?.qrCode && hasExtension;
+   const hasQrCodeAndDesktop = downloadUrls?.qrCode && !!wallet.desktopDownloadUrl;
+   const hasQrCode = qrCode && qrCodeUri;
++  // firm-ui patch: the link the QR code holds, copied for a wallet that takes it
++  // pasted (qrCode.copyLink, e.g. Safe{Wallet} on the web); "copied" until it changes
++  const [copiedQrCodeUri, setCopiedQrCodeUri] = React52.useState(null);
+   const onDesktopUri = async () => {
+     const uri = await getDesktopUri?.();
+     window.open(uri, safari ? "_blank" : "_self");
+@@ -4595,6 +4598,11 @@ function ConnectDetail({
+       onClose();
+       showWalletConnectModal();
+     }
++  } : hasQrCode && qrCode.copyLink ? {
++    description: qrCode.copyLink.description,
++    label: copiedQrCodeUri === qrCodeUri ? qrCode.copyLink.copiedLabel : qrCode.copyLink.label,
++    onClick: () => navigator.clipboard?.writeText(qrCodeUri).then(() => setCopiedQrCodeUri(qrCodeUri), () => {
++    })
+   } : hasQrCode ? {
+     description: i18n2.t("connect.secondary_action.get.description", {
+       wallet: name
+diff --git a/dist/wallets/Wallet.d.ts b/dist/wallets/Wallet.d.ts
+index 2173ee75837b0204a13f3f278f97747673e64718..34c3cb39b56637b774e4a11fac7787cb238bd23b 100644
+--- a/dist/wallets/Wallet.d.ts
++++ b/dist/wallets/Wallet.d.ts
+@@ -20,6 +20,12 @@ type RainbowKitConnector = {
+     };
+     qrCode?: {
+         getUri: (uri: string) => string;
++        /** firm-ui patch: a button under the QR code copying its link, in place of "Get" */
++        copyLink?: {
++            description: string;
++            label: string;
++            copiedLabel: string;
++        };
+         instructions?: {
+             learnMoreUrl: string;
+             steps: {

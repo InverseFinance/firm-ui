@@ -6,6 +6,11 @@ import { getBytecode, readContract } from "@wagmi/core";
 import type { Address } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
 import { ADDRESSES } from "@/config/addresses";
+import { useSafeAccount } from "@/lib/safe";
+import { canBatchQuery, isSafeConnector as isSafeConnection } from "@/lib/tx-send";
+
+// EIP-7702: an EOA delegating to a smart-account contract has this designator as its code
+const DELEGATED_EOA_PREFIX = "0xef0100";
 
 // FiRM borrow controller: borrowing from a contract requires being whitelisted.
 const CONTROLLER_ABI = [
@@ -30,11 +35,28 @@ export type MultisigInfo = {
   isMultisig: boolean;
   /** whitelisted on the market's borrow controller (contracts may borrow only if so) */
   isWhitelisted: boolean;
-  /** connected through the Gnosis Safe app connector */
+  /** connected as a Safe: in Safe{Wallet}'s iframe, or the wallet list's Safe over WalletConnect */
   isSafeConnector: boolean;
   /** has code but isn't a recognized multisig (some other smart-contract wallet) */
   isProbablySmartAccount: boolean;
+  /** a Safe multisig (it answers getThreshold and nonce), or connected as one */
+  isSafe: boolean;
+  /** signatures it takes to execute one of its transactions, when it's a Safe */
+  safeThreshold?: number;
+  /**
+   * signs FiRM's EIP-712 permits with its own key, as the market contracts verify
+   * them (ecrecover): an EOA, EIP-7702-delegated or not. A Safe or another smart
+   * wallet can't, so the helper's and the ALE's "on behalf" flows don't work for it
+   */
+  canSignPermits: boolean;
 };
+
+/** Whether the connected wallet batches calls into one transaction (see lib/tx-send). */
+export function useCanBatch(): boolean {
+  const { address, connector } = useAccount();
+  const { data } = useQuery({ ...canBatchQuery(connector, address), enabled: !!address && !!connector });
+  return data ?? false;
+}
 
 /**
  * Mirrors the legacy useMultisig: on FiRM, borrowing from a contract is blocked
@@ -43,7 +65,8 @@ export type MultisigInfo = {
  */
 export function useMultisig(borrowController?: string): MultisigInfo {
   const { address, connector } = useAccount();
-  const isSafeConnector = connector?.id === "safe";
+  const isSafeConnector = isSafeConnection(connector);
+  const { safe } = useSafeAccount(address);
   const controller = (borrowController || ADDRESSES.f2controller) as Address;
 
   const { data } = useQuery({
@@ -55,6 +78,7 @@ export function useMultisig(borrowController?: string): MultisigInfo {
       const acc = address as Address;
       const code = await getBytecode(wagmiConfig, { address: acc });
       const hasCode = !!code && code !== "0x";
+      const isDelegatedEoa = !!code?.toLowerCase().startsWith(DELEGATED_EOA_PREFIX);
 
       let isMultisig = false;
       if (hasCode) {
@@ -82,12 +106,13 @@ export function useMultisig(borrowController?: string): MultisigInfo {
         isWhitelisted = false;
       }
 
-      return { hasCode, isMultisig, isWhitelisted };
+      return { hasCode, isDelegatedEoa, isMultisig, isWhitelisted };
     },
   });
 
   const hasCode = data?.hasCode ?? false;
-  const isMultisig = isSafeConnector || (data?.isMultisig ?? false);
+  const isSafe = isSafeConnector || !!safe;
+  const isMultisig = isSafe || (data?.isMultisig ?? false);
   const isWhitelisted = data?.isWhitelisted ?? false;
 
   return {
@@ -96,5 +121,8 @@ export function useMultisig(borrowController?: string): MultisigInfo {
     isWhitelisted,
     isSafeConnector,
     isProbablySmartAccount: hasCode && !isMultisig,
+    isSafe,
+    safeThreshold: safe?.threshold,
+    canSignPermits: !isSafe && (!hasCode || !!data?.isDelegatedEoa),
   };
 }
