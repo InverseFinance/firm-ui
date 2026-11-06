@@ -132,6 +132,8 @@ export type SafeTx = {
   nonceUsedAt?: number;
   /** when the service, or the chain for the tx executing it, stopped knowing it after it did */
   missingSince?: number;
+  /** ms: when it stops going through (its swap data expiring), executed after that it reverts */
+  expiresAt?: number;
 };
 
 const SETTLED: SafeTxStatus[] = ["success", "failed", "replaced", "unknown"];
@@ -179,7 +181,7 @@ export function subscribeSafeTxs(listener: () => void) {
 
 export const useSafeTxs = () => useSyncExternalStore(subscribeSafeTxs, getSafeTxs, () => NONE);
 
-export function trackSafeTx(tx: Pick<SafeTx, "hash" | "safe" | "label">): string {
+export function trackSafeTx(tx: Pick<SafeTx, "hash" | "safe" | "label" | "expiresAt">): string {
   const key = `${SAFE_CHAIN.id}:${tx.hash.toLowerCase()}`;
   if (!getSafeTxs().some((x) => x.key === key)) {
     setSafeTxs([...getSafeTxs(), { ...tx, chainId: SAFE_CHAIN.id, key, status: "proposed", submittedAt: Date.now() }]);

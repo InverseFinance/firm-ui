@@ -88,7 +88,13 @@ import {
   swapPriceImpact,
   type LeverageDepositAsset,
 } from "@/lib/firm-ale";
-import { safeMaxBoostBorrow, supportsSafeLeverage, txSafeLeverageDown, txSafeLeverageUp } from "@/lib/firm-safe-leverage";
+import {
+  safeMaxBoostBorrow,
+  supportsSafeLeverage,
+  supportsSwapRounds,
+  txSafeLeverageDown,
+  txSafeLeverageUp,
+} from "@/lib/firm-safe-leverage";
 
 type Mode = "d&b" | "deposit" | "borrow" | "r&w" | "repay" | "withdraw";
 
@@ -602,7 +608,7 @@ export function BorrowForm({
     canSignPermits || safeLeverage
       ? null
       : isSafe
-        ? "Not supported for Safe multisigs on this market: a Safe can leverage only DOLA-LP markets, whose leverage needs no swap."
+        ? "Not supported for Safe multisigs on this market: a Safe can leverage DOLA-LP markets and markets that swap DOLA straight for the collateral."
         : "Not supported for this smart-contract wallet: leverage needs a permit it can't sign.";
   // leverage borrows DOLA from this market, so an exhausted one can't be levered
   const noDolaToBorrow = (market.leftToBorrow ?? 0) < 1;
@@ -659,13 +665,19 @@ export function BorrowForm({
   const maxLev = useMemo(() => {
     const aleMax = maxLeverage(market, baseColForLeverage, position.debt, true, dolaPrice, parseFloat(aleSlippage) || 0);
     if (!safeLeverage) return aleMax;
-    // a Safe gets no further than its rounds take it (SAFE_MAX_ROUNDS of them): the
-    // multiplier on the deposits' worth, the equity staying put
+    // a Safe gets no further than its rounds take it (SAFE_MAX_ROUNDS of them, fewer
+    // when they swap): the multiplier on the deposits' worth, the equity staying put
     const worth = baseColForLeverage * (market.price || 0);
     if (worth <= position.debt) return 1;
-    const safeBorrow = safeMaxBoostBorrow(market, baseColForLeverage, position.debt, aleSlippage);
+    const safeBorrow = safeMaxBoostBorrow(
+      market,
+      baseColForLeverage,
+      position.debt,
+      aleSlippage,
+      supportsSwapRounds(market, aleData),
+    );
     return Math.min(aleMax, Math.floor(((worth + safeBorrow * (dolaPrice || 1)) / worth) * 100) / 100);
-  }, [market, baseColForLeverage, position.debt, dolaPrice, aleSlippage, safeLeverage]);
+  }, [market, baseColForLeverage, position.debt, dolaPrice, aleSlippage, safeLeverage, aleData]);
   const canLeverageUp = maxLev > MIN_LEVERAGE;
 
   // The control works in the position's *leveraged level* (deposits ÷ equity),
@@ -767,8 +779,10 @@ export function BorrowForm({
       ? (upImpact?.collateralAmount ?? 0)
       : 0;
   const quote = isValidLeverageUp ? (effectiveLevDola + (depositIsDola ? colNum : 0)) / expectedCollateralAdded : 0;
-  const levColAdded = expectedCollateralAdded;
   const minCollateralOut = expectedCollateralAdded * slipFactor;
+  // a Safe swapping in rounds deposits each swap's minimum, what they give over it
+  // staying in the Safe (lib/firm-safe-leverage)
+  const levColAdded = safeLeverage && supportsSwapRounds(market, aleData) ? minCollateralOut : expectedCollateralAdded;
   // collateral amounts get fewer places the cheaper a unit is
   const collateralDigits = market.price > 10_000 ? 4 : market.price > 2 ? 2 : 0;
   const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;

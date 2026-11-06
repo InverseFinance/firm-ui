@@ -66,7 +66,7 @@ export async function fetchAleData(market: FirmMarket): Promise<AleData> {
 }
 
 // ---------------------------------------------------------------------------
-// Quotes via the inverse.finance ale-proxy (1inch / Odos / Enso routing)
+// Quotes via the inverse.finance ale-proxy (KyberSwap / Enso routing)
 // ---------------------------------------------------------------------------
 
 export type AleQuote = {
@@ -79,6 +79,22 @@ export type AleQuote = {
   bestProxyName?: string;
   msg?: string;
   validationErrors?: { field: string; reason: string }[];
+  /** swap data: the output it was built on, from which the minimum it enforces derives */
+  swapAmountOut?: string;
+  /** swap data: who it pays (the ALE unless swapping for an account itself) */
+  recipient?: string;
+};
+
+/**
+ * A swap an account makes itself rather than through the ALE (a Safe's leverage
+ * rounds): it sends the tokens and gets the output.
+ */
+export type AleSwapFor = {
+  recipient: Address;
+  /** unix seconds after which the swap data reverts, where the aggregator takes one */
+  deadline?: number;
+  /** the one aggregator to quote, e.g. the same for every swap of a batch */
+  aggregator?: string;
 };
 
 export async function getAleSellQuote(
@@ -87,9 +103,13 @@ export async function getAleSellQuote(
   sellAmount: string,
   slippagePercentage: string | number,
   priceOnly = false,
+  swapFor?: AleSwapFor,
 ): Promise<AleQuote> {
   const method = priceOnly ? "quote" : "swap";
-  const url = `${API_BASE}/f2/ale-proxy?method=${method}&buyToken=${buyToken.toLowerCase()}&sellToken=${sellToken.toLowerCase()}&sellAmount=${sellAmount}&slippagePercentage=${slippagePercentage}`;
+  const forAccount = swapFor
+    ? `&recipient=${swapFor.recipient}${swapFor.deadline ? `&deadline=${swapFor.deadline}` : ""}${swapFor.aggregator ? `&aggregator=${swapFor.aggregator}` : ""}`
+    : "";
+  const url = `${API_BASE}/f2/ale-proxy?method=${method}&buyToken=${buyToken.toLowerCase()}&sellToken=${sellToken.toLowerCase()}&sellAmount=${sellAmount}&slippagePercentage=${slippagePercentage}${forAccount}`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60_000);
   try {

@@ -14,6 +14,8 @@ export type SafeProposal = {
   hash: Hash;
   /** signatures it needs, when the Safe could be read */
   threshold?: number;
+  /** ms: when it stops going through, its swap data expiring */
+  expiresAt?: number;
 };
 
 type TxListener = {
