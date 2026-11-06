@@ -91,7 +91,7 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
               : "It goes through once it's executed in your Safe";
           toast.info(`${label} sent to your Safe`, {
             id: toastId,
-            // a batch with swaps has to be executed before its swap data expires
+            // a batch with swaps is to be executed before its swap quotes expire
             description: expiresAt
               ? `${goesThrough}, before ${new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: its swap quotes expire then.`
               : `${goesThrough}.`,

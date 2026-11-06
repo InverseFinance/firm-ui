@@ -16,10 +16,19 @@ export function shortenNumber(
   let out: string;
   // never use scientific formatting
   if (abs < 0.01 && abs > 0) out = "<0.01";
-  else if (abs >= 1e9) out = `${(abs / 1e9).toFixed(precision)}b`;
-  else if (abs >= 1e6) out = `${(abs / 1e6).toFixed(precision)}m`;
-  else if (abs >= 1e3) out = `${(abs / 1e3).toFixed(precision)}k`;
-  else out = abs.toFixed(precision);
+  else {
+    const units = [
+      { size: 1e9, suffix: "b" },
+      { size: 1e6, suffix: "m" },
+      { size: 1e3, suffix: "k" },
+      { size: 1, suffix: "" },
+    ];
+    let i = units.findIndex(({ size }) => abs >= size);
+    if (i === -1) i = units.length - 1;
+    // the unit goes by the rounded value: 999,999 at 2 places is 1.00m, not 1000.00k
+    if (i > 0 && Number((abs / units[i].size).toFixed(precision)) >= 1000) i--;
+    out = `${(abs / units[i].size).toFixed(precision)}${units[i].suffix}`;
+  }
 
   return `${sign}${dollar}${out}`;
 }

@@ -204,8 +204,8 @@ async function resolveApprovals(steps: TxStep[], owner: Address, inOneTx: boolea
 
 /**
  * The Safe now has it in its queue: followed until its owners execute it (SafeTxs
- * reports how it went). `expiresAt` (ms): when calls in it stop going through, e.g.
- * its swap data, which SafeTxs counts down to.
+ * reports how it went). `expiresAt` (ms): when it's to be executed by, e.g. its
+ * swap quotes expiring, which SafeTxs counts down to.
  */
 function followSafe(hash: Hash, safe: Address, threshold?: number, expiresAt?: number): Promise<Hash> {
   const key = trackSafeTx({ hash, safe, label: currentTxLabel() ?? "Transaction", expiresAt });
@@ -278,8 +278,8 @@ async function confirmBatch(id: string, account: Address, maybeSafe: boolean, ex
  *
  * `batchOnly`: the calls only work together (e.g. a Safe's leverage loop), so
  * they're never sent one by one; the message says why when the wallet can't batch.
- * `expiresAt` (ms): when the batch stops going through (its swap data expiring), for
- * a Safe's owners to execute it before.
+ * `expiresAt` (ms): when the batch's swap quotes expire, for a Safe's owners to
+ * execute it before.
  */
 export async function sendTxCalls(
   steps: TxStep[],

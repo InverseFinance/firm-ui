@@ -113,7 +113,9 @@ export async function getAleSellQuote(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60_000);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    // an account's swap data is asked for once per round, so is never reused: a
+    // retry doesn't get the failure the browser kept a moment, either
+    const res = await fetch(url, { signal: controller.signal, ...(swapFor ? { cache: "no-store" as const } : {}) });
     return (await res.json()) as AleQuote;
   } finally {
     clearTimeout(timeout);
@@ -209,13 +211,15 @@ function swapTokenFor(market: FirmMarket, aleData: AleData): Address {
 
 /**
  * Whether the ALE swaps the collateral's underlying, its helper converting to and
- * from the vault (ex: sSwanUSD swaps SwanUSD): swap amounts are then in underlying
- * units, not collateral ones. Mirrors the legacy rule for transformer markets.
+ * from the vault (ex: sSwanUSD swaps SwanUSD, st-yCRV yCRV): swap amounts are then in
+ * underlying units, not collateral ones. The legacy rule (FirmBoostInfos), whether or
+ * not the helper takes transformer data: st-yCRV's takes none, and its vault's share
+ * is worth ~2.66 yCRV.
  */
-function swapsUnderlying(market: FirmMarket, aleData: AleData): boolean {
+export function swapsUnderlying(market: FirmMarket, aleData: AleData): boolean {
   return (
     aleData.useProxy &&
-    !!market.aleTransformerType &&
+    !market.isPendle &&
     aleData.buySellToken !== zeroAddress &&
     aleData.buySellToken.toLowerCase() !== market.collateral.toLowerCase()
   );
@@ -458,6 +462,9 @@ export function coverDebtMargin(market: FirmMarket): number {
   return isStableCollateral(market) ? 0.0007 : 0.001;
 }
 
+// a sale covering the debt by more than its margin and this is sized down again
+const COVER_DEBT_OVERSHOOT = 0.005;
+
 /** `coverDebtMargin` as a percent label, e.g. "0.07%". */
 export const coverDebtMarginText = (market: FirmMarket) =>
   `${+(coverDebtMargin(market) * 100).toFixed(2)}%`;
@@ -481,9 +488,11 @@ export type CoverDebtSale = {
  * slippage) to repay `debt` in full, with `coverDebtMargin` to spare.
  *
  * The oracle price gives a first guess, then real quotes calibrate it: bigger
- * trades price a little worse, so each pass rescales on the rate the last size
- * actually got, nudged up a hair, until a re-quote confirms it covers. Capped at
- * the deposits, which then go in as their exact balance.
+ * trades price a little worse, so the first pass rescales on the rate that size
+ * actually got, and the next ones on the rate the last bit added got, between
+ * the last two quotes (in a thin pool it's well under the average rate, which
+ * then keeps coming up short), each nudged up a hair, until a re-quote confirms
+ * it covers. Capped at the deposits, which then go in as their exact balance.
  */
 export async function getCollateralToCoverDebt(
   market: FirmMarket,
@@ -517,19 +526,39 @@ export async function getCollateralToCoverDebt(
   };
 
   let collateral = Math.min(deposits, (target * dolaPrice) / ((market.price || 1) * slipFactor));
-  for (let round = 0; round < 4; round++) {
+  let last: { collateral: number; minOut: number } | undefined;
+  // the smallest sale a quote confirmed covers, should none come closer
+  let covering: { collateral: number; impact: LeverageImpact } | undefined;
+  for (let round = 0; round < 6; round++) {
     const impact = await getLeverageDownImpact(market, aleData, collateral, slippagePerc, dolaPrice);
     if (impact.errorMsg || !(impact.dolaAmount > 0)) {
       return { amount: "", collateral: 0, dolaOut: 0, covers: false, errorMsg: impact.errorMsg || "Quote failed" };
     }
     const minOut = impact.dolaAmount * slipFactor;
+    if (minOut >= target && (!covering || collateral < covering.collateral)) covering = { collateral, impact };
     // the oracle guess is only a starting point, an amount counts once a quote
-    // for exactly that size confirms it
-    if (round > 0 && minOut >= target) return sale(collateral, impact, true);
+    // for exactly that size confirms it; one covering far more (a noisy quote
+    // overshot) would sell collateral for nothing, and is sized down again
+    if (round > 0 && minOut >= target && minOut <= target * (1 + COVER_DEBT_OVERSHOOT)) return sale(collateral, impact, true);
     if (collateral >= deposits) return sale(deposits, impact, minOut >= debt);
+    // what the last bit added got, when the quotes are far enough apart to tell, and
+    // it's not so far under the average that two quotes' noise would size a sale of
+    // everything (half of it bounds the step to twice the average rate's)
+    const sloped =
+      last && Math.abs(collateral - last.collateral) > collateral * 1e-6
+        ? (minOut - last.minOut) / (collateral - last.collateral)
+        : 0;
+    const marginalRate = sloped >= (minOut / collateral) * 0.5 ? sloped : 0;
+    last = { collateral, minOut };
     // the nudge stays well under the margin, or it would be the real overshoot
-    collateral = Math.min(deposits, collateral * (target / minOut) * 1.0001);
+    collateral = Math.min(
+      deposits,
+      marginalRate > 0
+        ? collateral + (target * 1.0001 - minOut) / marginalRate
+        : collateral * (target / minOut) * 1.0001,
+    );
   }
+  if (covering) return sale(covering.collateral, covering.impact, true);
   return { amount: "", collateral: 0, dolaOut: 0, covers: false, errorMsg: "Quotes kept moving, try again" };
 }
 

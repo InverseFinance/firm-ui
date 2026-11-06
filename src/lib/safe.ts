@@ -132,7 +132,7 @@ export type SafeTx = {
   nonceUsedAt?: number;
   /** when the service, or the chain for the tx executing it, stopped knowing it after it did */
   missingSince?: number;
-  /** ms: when it stops going through (its swap data expiring), executed after that it reverts */
+  /** ms: when its owners are to execute it by, its swap quotes expiring then */
   expiresAt?: number;
 };
 

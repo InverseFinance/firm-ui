@@ -14,7 +14,7 @@ export type SafeProposal = {
   hash: Hash;
   /** signatures it needs, when the Safe could be read */
   threshold?: number;
-  /** ms: when it stops going through, its swap data expiring */
+  /** ms: when it's to be executed by, its swap quotes expiring then */
   expiresAt?: number;
 };
 

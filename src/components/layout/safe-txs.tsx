@@ -79,7 +79,7 @@ function ExpiryCountdown({ expiresAt }: { expiresAt: number }) {
   if (!left) {
     return (
       <p className="mt-1 text-xs text-destructive">
-        Its swap quotes expired: executed now, it would revert, costing gas. Reject it in your Safe, then try again.
+        Its swap quotes expired: reject it in your Safe, then try again.
       </p>
     );
   }
