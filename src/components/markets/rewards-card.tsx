@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Address } from "viem";
+import { useAccount } from "wagmi";
 import { Gift } from "lucide-react";
 import type { FirmMarket } from "@/types/firm";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,10 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMarketRewards } from "@/hooks/use-rewards";
 import { useFirmAction } from "@/hooks/use-firm-actions";
-import { txClaimRewards } from "@/lib/rewards";
+import { fetchClaimedAmount, txClaimRewards } from "@/lib/rewards";
+import { getMonolithStaking, offerMonolithStake } from "@/lib/monolith";
 import { formatDollar, shortenNumber } from "@/lib/format";
 
-function TokenIcon({ image, symbol }: { image?: string; symbol: string }) {
+export function TokenIcon({ image, symbol }: { image?: string; symbol: string }) {
   const [errored, setErrored] = useState(false);
   if (!image || errored) {
     return (
@@ -44,6 +46,7 @@ export function RewardsCard({
   /** overrides the default heading — the dashboard labels each card by market */
   title?: string;
 }) {
+  const { address: account } = useAccount();
   const { rewards, extraRewardPools, totalUsd, isLoading, refetch } = useMarketRewards(market, escrow);
   const { run, isPending } = useFirmAction(refetch);
 
@@ -51,6 +54,25 @@ export function RewardsCard({
 
   const visible = rewards.filter((r) => r.balanceUsd >= 0.1 || (!r.price && r.balance > 0));
   const hasClaimable = visible.length > 0 && totalUsd > 0.001;
+
+  const claim = async (escrowAddress: Address) => {
+    const hash = await run("Claim rewards", () => txClaimRewards(market, escrowAddress, extraRewardPools));
+    // a claimed Monolith DAO token (SWAN) can be staked there for a share of its market's revenue
+    const stakeable = visible.find((r) => getMonolithStaking(r.token));
+    if (!hash || !stakeable || !account) return;
+    // the exact amount paid, which has grown a little since the read the card shows
+    const amount = await fetchClaimedAmount(hash, stakeable.token, account).catch(() => stakeable.raw);
+    if (amount <= 0n) return;
+    offerMonolithStake({
+      id: hash,
+      token: stakeable.token,
+      symbol: stakeable.symbol,
+      decimals: stakeable.decimals,
+      image: stakeable.image,
+      price: stakeable.price,
+      amount,
+    });
+  };
 
   return (
     <Card>
@@ -97,9 +119,7 @@ export function RewardsCard({
             <Button
               className="w-full"
               disabled={isPending}
-              onClick={() =>
-                run("Claim rewards", () => txClaimRewards(market, escrow, extraRewardPools))
-              }
+              onClick={() => claim(escrow)}
             >
               {isPending ? "Claiming…" : "Claim rewards"}
             </Button>

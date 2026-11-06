@@ -1,10 +1,11 @@
+import { zeroAddress } from "viem";
 import { apiGet } from "@/lib/api";
 import { FIRM_MARKETS_BY_ADDRESS } from "@/config/firm-markets";
-import type { FirmMarket, FirmMarketLive } from "@/types/firm";
+import type { FirmMarket, FirmMarketConfig, FirmMarketLive } from "@/types/firm";
 
 type FixedMarketsResponse = {
   timestamp: number;
-  markets: (FirmMarketLive & { name: string; address: string })[];
+  markets: (FirmMarketLive & { name: string; address: string; collateral?: string })[];
 };
 
 /**
@@ -15,9 +16,20 @@ type FixedMarketsResponse = {
 export async function fetchMarkets(): Promise<{ markets: FirmMarket[]; timestamp: number }> {
   const data = await apiGet<FixedMarketsResponse>("/f2/fixed-markets?cacheFirst=true");
   const markets = (data.markets || []).map((live) => {
-    const staticCfg = FIRM_MARKETS_BY_ADDRESS[live.address?.toLowerCase()] || {};
+    const staticCfg: Partial<FirmMarketConfig> = FIRM_MARKETS_BY_ADDRESS[live.address?.toLowerCase()] || {};
     // Static config wins for advanced/hand-maintained flags; live wins for numbers.
-    return { ...staticCfg, ...live } as FirmMarket;
+    const market = { ...staticCfg, ...live } as FirmMarket;
+    // Listed before the proposal adding it executed: the API can't read the market
+    // on-chain yet and zeroes it out, collateral included. Keep the token we know.
+    if (live.collateral === zeroAddress && !market.isPhasingOut) {
+      return {
+        ...market,
+        collateral: staticCfg.collateral ?? live.underlying?.address ?? zeroAddress,
+        decimals: live.underlying?.decimals ?? 18,
+        isComingSoon: true,
+      };
+    }
+    return market;
   });
   return { markets, timestamp: data.timestamp };
 }

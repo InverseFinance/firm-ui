@@ -11,6 +11,7 @@ import {
   Eraser,
   ExternalLink,
   Flame,
+  Hourglass,
   Info,
   LogOut,
   Sparkles,
@@ -32,6 +33,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { BorrowForm } from "@/components/markets/borrow-form";
+import { DbrReminder } from "@/components/markets/dbr-reminder";
 import { RewardsCard } from "@/components/markets/rewards-card";
 import { MerklLink, merklEndsText } from "@/components/markets/merkl-badge";
 import { useMerklRewardTokens } from "@/hooks/use-merkl";
@@ -49,7 +51,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDollar, formatPercent, shortenNumber, shortAddress, formatRelativeDays, smartShortNumber } from "@/lib/format";
 
-function KeyStat({ label, value }: { label: string; value: string }) {
+function KeyStat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
       <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
@@ -119,6 +121,8 @@ export function MarketView({ marketName }: { marketName: string }) {
   const hasBorrowRebate = merklBorrowApr > 0 && grossBorrowApr > 0;
   const hasLiquidity = market.leftToBorrow >= 1;
   const hasPoints = !!(market.points && market.points > 0);
+  // a market not yet live reads as all zeros: its parameters aren't known until then
+  const onceLive = (value: string) => (market.isComingSoon ? "—" : value);
   const isStable = !!market.underlying?.isStable;
   // one-click exit: only for ALE markets where the user actually has a position
   const canExit =
@@ -163,7 +167,10 @@ export function MarketView({ marketName }: { marketName: string }) {
                 <Badge variant="secondary">{market.badgeInfo}</Badge>
               )}
               {market.isPhasingOut && <Badge variant="muted">Phasing out</Badge>}
-              {market.borrowPaused && !market.isPhasingOut && <Badge variant="warning">Borrow paused</Badge>}
+              {market.isComingSoon && <Badge>Borrowing soon</Badge>}
+              {market.borrowPaused && !market.isPhasingOut && !market.isComingSoon && (
+                <Badge variant="warning">Borrow paused</Badge>
+              )}
             </div>
             <p className="text-sm text-muted-foreground">
               {market.collateralName || market.underlying?.name}
@@ -380,6 +387,31 @@ export function MarketView({ marketName }: { marketName: string }) {
         </div>
       </div>
 
+      {market.isComingSoon && (
+        <div className="relative mb-6 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/10 p-4 text-sm">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+            <Hourglass className="size-4" />
+          </span>
+          <div>
+            <p className="font-medium text-primary">Borrowing opens soon.</p>
+            <p className="mt-1 text-muted-foreground">
+              The governance proposal adding this market hasn&apos;t executed yet. You can already deposit:
+              borrowing opens once it does.
+            </p>
+            {market.listingProposalLink && (
+              <a
+                href={market.listingProposalLink}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                View governance proposal <ExternalLink className="size-3" />
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
       {market.isPhasingOut && (
         <div className="relative mb-6 flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 p-4 text-sm">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning">
@@ -499,12 +531,12 @@ export function MarketView({ marketName }: { marketName: string }) {
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="grid grid-cols-2 gap-y-5">
-                <KeyStat label="Oracle price" value={formatDollar(market.price, market.price < 10 ? 4 : 2)} />
-                <KeyStat label="Collateral factor" value={formatPercent(market.collateralFactor * 100, 0)} />
+                <KeyStat label="Oracle price" value={onceLive(formatDollar(market.price, market.price < 10 ? 4 : 2))} />
+                <KeyStat label="Collateral factor" value={onceLive(formatPercent(market.collateralFactor * 100, 0))} />
                 <KeyStat label="Total borrowed" value={`${shortenNumber(market.totalDebt, 2)} DOLA`} />
                 <KeyStat label="Available to borrow" value={`${shortenNumber(market.leftToBorrow, 2)} DOLA`} />
                 <KeyStat label="DOLA liquidity" value={`${shortenNumber(market.dolaLiquidity, 2)} DOLA`} />
-                <KeyStat label="Min debt" value={`${shortenNumber(market.minDebt, 0)} DOLA`} />
+                <KeyStat label="Min debt" value={onceLive(`${shortenNumber(market.minDebt, 0)} DOLA`)} />
                 <KeyStat label={market.rewardTypeLabel || "Supply APY"} value={apy > 0 ? formatPercent(apy) : "—"} />
                 <KeyStat label="Oracle type" value={market.oracleType} />
               </div>
@@ -512,12 +544,12 @@ export function MarketView({ marketName }: { marketName: string }) {
               {showMore && (
                 <div className="space-y-5 border-t border-border pt-5">
                   <div className="grid grid-cols-2 gap-y-5">
-                    <KeyStat label="Liquidation factor" value={formatPercent(market.liquidationFactor * 100, 0)} />
-                    <KeyStat label="Liquidation incentive" value={formatPercent(market.liquidationIncentive * 100, 0)} />
-                    <KeyStat label="Liquidation fee" value={formatPercent(market.liquidationFee * 100, 0)} />
-                    <KeyStat label="Replenishment incentive" value={formatPercent(market.replenishmentIncentive * 100, 0)} />
-                    <KeyStat label="Market Ceiling" value={`${smartShortNumber(market.ceiling, 2)} DOLA`} />
-                    <KeyStat label="24H trailing limit" value={`${smartShortNumber(market.dailyLimit, 2)} DOLA`} />
+                    <KeyStat label="Liquidation factor" value={onceLive(formatPercent(market.liquidationFactor * 100, 0))} />
+                    <KeyStat label="Liquidation incentive" value={onceLive(formatPercent(market.liquidationIncentive * 100, 0))} />
+                    <KeyStat label="Liquidation fee" value={onceLive(formatPercent(market.liquidationFee * 100, 0))} />
+                    <KeyStat label="Replenishment incentive" value={onceLive(formatPercent(market.replenishmentIncentive * 100, 0))} />
+                    <KeyStat label="Market Ceiling" value={onceLive(`${smartShortNumber(market.ceiling, 2)} DOLA`)} />
+                    <KeyStat label="24H trailing limit" value={onceLive(`${smartShortNumber(market.dailyLimit, 2)} DOLA`)} />
                   </div>
 
                   <div className="space-y-3">
@@ -580,7 +612,17 @@ export function MarketView({ marketName }: { marketName: string }) {
               <KeyStat label="Runway left" value={formatRelativeDays(accountDbr.daysLeft)} />
               <KeyStat
                 label="Depletion"
-                value={accountDbr.expiryTimestamp ? new Date(accountDbr.expiryTimestamp).toLocaleDateString() : "—"}
+                value={
+                  accountDbr.expiryTimestamp ? (
+                    <DbrReminder
+                      expiryTimestamp={accountDbr.expiryTimestamp}
+                      label={new Date(accountDbr.expiryTimestamp).toLocaleDateString()}
+                      nudge
+                    />
+                  ) : (
+                    "—"
+                  )
+                }
               />
             </CardContent>
           </Card>

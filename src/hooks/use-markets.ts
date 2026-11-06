@@ -123,12 +123,21 @@ export function useDbrPrice(enabled = true) {
   return query.data;
 }
 
-export function useDolaPrice() {
+/**
+ * DOLA's market price, `price` undefined until it's fetched. For figures that
+ * mustn't assume the peg, like a swap's price impact.
+ */
+export function useDolaMarketPrice(): { price: number | undefined; isLoading: boolean } {
   const query = useQuery({
     queryKey: ["firm", "dola-price"],
     queryFn: fetchDolaPrice,
     staleTime: 60_000,
     refetchInterval: 60_000,
   });
-  return query.data ?? 1;
+  return { price: query.data, isLoading: query.isLoading };
+}
+
+/** DOLA's market price, $1 until it's fetched. */
+export function useDolaPrice() {
+  return useDolaMarketPrice().price ?? 1;
 }

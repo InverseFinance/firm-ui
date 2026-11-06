@@ -7,8 +7,10 @@
 //                           claim via escrow.claimTo(account, extraRewardPools)
 //   convexRewardsAddress  → pool.earned(escrow) = CRV, CVX ≈ CRV/999.9, extra reward tokens,
 //                           claim via escrow.claim()
-import { getAccount, readContract } from "@wagmi/core";
-import { formatUnits, parseAbi, type Address, type Hash } from "viem";
+//   stakingRewardsToken   → escrow.claimable() (that token, ex: SWAN for sSwanUSD),
+//                           claim via escrow.claim()
+import { getAccount, getTransactionReceipt, readContract } from "@wagmi/core";
+import { erc20Abi, formatUnits, isAddressEqual, parseAbi, parseEventLogs, type Address, type Hash } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
 import { contractCall, sendTxCalls } from "@/lib/tx-send";
 import {
@@ -39,6 +41,8 @@ export const REWARD_TOKENS: Record<
   "0xad038eb671c44b853887a7e32528fab35dc5d710": { symbol: "DBR", decimals: 18, priceKey: "dola-borrowing-right", image: "https://www.inverse.finance/assets/v2/dbr.webp" },
   "0x41d5d79431a913c4ae7d69a668ecdfe5ff9dfb68": { symbol: "INV", decimals: 18, priceKey: "inverse-finance", image: "https://www.inverse.finance/assets/inv-square-dark.jpeg" },
   "0x865377367054516e17014ccded1e7d814edc9ce4": { symbol: "DOLA", decimals: 18, priceKey: "dola-usd", image: "https://www.inverse.finance/assets/v2/dola-small.png" },
+  // SwanDAO's gov token, priced by symbol (/api/prices lists the Monolith coin DAOs' tokens)
+  "0xd0a32f6d4850f9d6df7d4f8f84af1fcd3cf993cc": { symbol: "SWAN", decimals: 18, priceKey: "SWAN", image: "https://www.swanusd.com/tokens/swan.svg" },
 };
 
 const DBR_ADDRESS = "0xAD038Eb671c44b853887A7E32528FaB35dC5D710" as Address;
@@ -123,6 +127,15 @@ async function fetchMarketRewardsRaw(market: FirmMarket, escrow: Address): Promi
       functionName: "claimable",
     })) as bigint;
     return { ...none, rewards: [toReward(DBR_ADDRESS, claimable)] };
+  }
+
+  if (market.stakingRewardsToken) {
+    const claimable = (await readContract(wagmiConfig, {
+      address: escrow,
+      abi: F2_ESCROW_ABI,
+      functionName: "claimable",
+    })) as bigint;
+    return { ...none, rewards: [toReward(market.stakingRewardsToken as Address, claimable)] };
   }
 
   if (market.name === "cvxCRV") {
@@ -281,4 +294,12 @@ export async function txClaimRewards(
         ? contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claimTo", args: [account, extraRewardPools] })
         : contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claim", args: [] });
   return sendTxCalls([claim]);
+}
+
+/** What a confirmed claim paid `account` in `token`, from the tx's Transfer logs. */
+export async function fetchClaimedAmount(hash: Hash, token: Address, account: Address): Promise<bigint> {
+  const receipt = await getTransactionReceipt(wagmiConfig, { hash });
+  return parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs })
+    .filter((log) => isAddressEqual(log.address, token) && isAddressEqual(log.args.to, account))
+    .reduce((sum, log) => sum + log.args.value, 0n);
 }

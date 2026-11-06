@@ -315,7 +315,11 @@ function MarketRow({
                 Phasing out
               </Badge>
             )}
-            {market.borrowPaused && !market.isPhasingOut && (
+            {market.isComingSoon ? (
+              <Badge className="hidden sm:inline-flex absolute top-[-20px] left-[-30px] whitespace-nowrap">
+                Borrowing soon
+              </Badge>
+            ) : market.borrowPaused && !market.isPhasingOut && (
               <Badge variant="warning" className="hidden sm:inline-flex absolute top-[-20px] left-[-30px]">
                 Paused
               </Badge>

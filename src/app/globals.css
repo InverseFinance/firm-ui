@@ -165,6 +165,38 @@
   }
 }
 
+/* DBR reminder: the calendar icon rings once when it first comes into view */
+@keyframes calendar-ring {
+  0%,
+  70%,
+  100% {
+    transform: none;
+  }
+  10% {
+    transform: rotate(-16deg) scale(1.25);
+  }
+  22% {
+    transform: rotate(14deg) scale(1.25);
+  }
+  34% {
+    transform: rotate(-10deg) scale(1.2);
+  }
+  46% {
+    transform: rotate(6deg) scale(1.12);
+  }
+  58% {
+    transform: rotate(-3deg) scale(1.05);
+  }
+}
+.calendar-ring {
+  animation: calendar-ring 1.2s ease-in-out 0.3s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-ring {
+    animation: none;
+  }
+}
+
 
 /* ============================================================
    Design skins — switchable palettes (data-skin on <html>).

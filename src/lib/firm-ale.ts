@@ -11,6 +11,7 @@ import { getAccount, readContract } from "@wagmi/core";
 import {
   encodeAbiParameters,
   formatUnits,
+  parseAbi,
   parseUnits,
   zeroAddress,
   type Address,
@@ -18,7 +19,7 @@ import {
   type Hex,
 } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
-import { F2_ALE_ABI, F2_MARKET_ABI } from "@/config/abis";
+import { ERC20_ABI, F2_ALE_ABI, F2_MARKET_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { getFirmSignature } from "@/lib/firm-sign";
 import { approxDbrAndDolaNeeded, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx";
@@ -186,6 +187,33 @@ function swapTokenFor(market: FirmMarket, aleData: AleData): Address {
   return aleData.buySellToken !== zeroAddress ? aleData.buySellToken : (market.collateral as Address);
 }
 
+/**
+ * Whether the ALE swaps the collateral's underlying, its helper converting to and
+ * from the vault (ex: sSwanUSD swaps SwanUSD): swap amounts are then in underlying
+ * units, not collateral ones. Mirrors the legacy rule for transformer markets.
+ */
+function swapsUnderlying(market: FirmMarket, aleData: AleData): boolean {
+  return (
+    aleData.useProxy &&
+    !!market.aleTransformerType &&
+    aleData.buySellToken !== zeroAddress &&
+    aleData.buySellToken.toLowerCase() !== market.collateral.toLowerCase()
+  );
+}
+
+/** What a leverage-up's initial deposit is paid in. */
+export type LeverageDepositAsset = "collateral" | "dola" | "underlying";
+
+/**
+ * Whether a leverage-up can take the collateral's underlying as its initial deposit,
+ * like the legacy app (ex: SwanUSD into sSwanUSD): the ALE's helper converts it along
+ * with the swapped tokens. Tied to `swapsUnderlying`, the case whose sizing applies
+ * the vault's rate.
+ */
+export function canDepositUnderlying(market: FirmMarket, aleData: AleData | undefined): boolean {
+  return !!aleData && !!market.underlyingSymbol && swapsUnderlying(market, aleData);
+}
+
 // ---------------------------------------------------------------------------
 // Impact estimation (drives the UI before sending)
 // ---------------------------------------------------------------------------
@@ -195,7 +223,49 @@ export type LeverageImpact = {
   collateralAmount: number; // collateral acquired (up) or withdrawn (down)
   errorMsg?: string;
   bestProxyName?: string;
+  /** priced at the oracle because the pool couldn't be read: no real rate, so no price impact */
+  oracleEstimate?: boolean;
 };
+
+/** A swap's price impact. */
+export type PriceImpact = {
+  /** value received over value given, less one, in percent: negative is a loss */
+  perc: number;
+  /** the same difference in USD */
+  usd: number;
+};
+
+/** Loss, in percent of the value swapped, from which a price impact is flagged... */
+export const PRICE_IMPACT_WARN_PERC = 1;
+/** ...and from which it's flagged as high. */
+export const PRICE_IMPACT_HIGH_PERC = 3;
+
+export type PriceImpactLevel = "low" | "medium" | "high";
+
+export function priceImpactLevel(perc: number): PriceImpactLevel {
+  return -perc >= PRICE_IMPACT_HIGH_PERC ? "high" : -perc >= PRICE_IMPACT_WARN_PERC ? "medium" : "low";
+}
+
+/**
+ * Price impact of the swap behind a leverage (DOLA → collateral) or a deleverage
+ * (collateral → DOLA): what it returns against what it gives, the collateral at the
+ * market's oracle price and DOLA at its market price. Counting DOLA at $1 would read
+ * its distance from the peg as impact: below $1, every leverage would show a loss
+ * and every deleverage a gain. Undefined unless both sides have a value.
+ */
+export function swapPriceImpact(
+  direction: "up" | "down",
+  dolaAmount: number,
+  collateralAmount: number,
+  collateralPrice: number,
+  dolaMarketPrice: number,
+): PriceImpact | undefined {
+  const dolaUsd = dolaAmount * dolaMarketPrice;
+  const collateralUsd = collateralAmount * collateralPrice;
+  if (!(dolaUsd > 0) || !(collateralUsd > 0)) return undefined;
+  const [given, received] = direction === "up" ? [dolaUsd, collateralUsd] : [collateralUsd, dolaUsd];
+  return { perc: (received / given - 1) * 100, usd: received - given };
+}
 
 /**
  * Leverage up: for a target leverage level, how much DOLA must be borrowed and
@@ -235,7 +305,6 @@ export async function getLeverageUpImpact(
    */
   roundDirection: "up" | "down" | null = null,
 ): Promise<LeverageImpact> {
-  const exRate = 1; // underlying exchange-rate handling (yearn vaults) — v1 uses direct collateral
   const isManualAmount = exactDolaAmount > 0;
   const settle = (amount: number) =>
     !isManualAmount && roundDirection ? roundDolaAmount(amount, roundDirection === "up") : amount;
@@ -277,13 +346,15 @@ export async function getLeverageUpImpact(
         isManualAmount ? exactDolaAmount : (baseWorthFallback * leverageLevel - baseWorthFallback) * dolaPrice,
       );
       const totalDolaConverted = dolaAmount + (initialDepositIsDola ? initialDeposit : 0);
-      return { dolaAmount, collateralAmount: (totalDolaConverted * dolaPrice) / market.price };
+      return { dolaAmount, collateralAmount: (totalDolaConverted * dolaPrice) / market.price, oracleEstimate: true };
     }
   }
 
   const base = deposits > 0 ? deposits + initialDeposit : initialDeposit;
 
   const sellToken = swapTokenFor(market, aleData);
+  // collateral → swap token units (1 unless the swap token is the vault's underlying)
+  const exRate = swapsUnderlying(market, aleData) ? await fetchUnderlyingExRate(market) : 1;
 
   // 1) how much DOLA does selling the desired extra collateral yield → amount to
   //    borrow. Skipped when the user typed the amount: that IS the answer.
@@ -340,14 +411,16 @@ export async function getLeverageDownImpact(
     } catch {
       // legacy no-signer fallback: oracle-price estimate
       const dolaAmount = (collateralToWithdraw * market.price) / dolaPrice;
-      return { dolaAmount, collateralAmount: collateralToWithdraw };
+      return { dolaAmount, collateralAmount: collateralToWithdraw, oracleEstimate: true };
     }
   }
   const sellToken = swapTokenFor(market, aleData);
+  // collateral → swap token units (1 unless the swap token is the vault's underlying)
+  const exRate = swapsUnderlying(market, aleData) ? await fetchUnderlyingExRate(market) : 1;
   const q = await getAleSellQuote(
     DOLA,
     sellToken,
-    parseUnits(String(collateralToWithdraw), market.decimals).toString(),
+    parseUnits((collateralToWithdraw * exRate).toFixed(market.decimals), market.decimals).toString(),
     slippagePerc,
     true,
   );
@@ -378,6 +451,8 @@ export type CoverDebtSale = {
   /** whether the sale's minimum out repays the whole debt — false only when even
    *  selling every last unit of collateral falls short */
   covers: boolean;
+  /** `dolaOut` is an oracle-price estimate (see `LeverageImpact`) */
+  oracleEstimate?: boolean;
   errorMsg?: string;
 };
 
@@ -404,7 +479,7 @@ export async function getCollateralToCoverDebt(
   const target = debt * (1 + coverDebtMargin(market));
   // rounded up at 8 places at most; everything goes in as the exact balance so
   // rounding can't ask the escrow for more than it holds
-  const sale = (collateral: number, dolaOut: number, covers: boolean): CoverDebtSale => {
+  const sale = (collateral: number, impact: LeverageImpact, covers: boolean): CoverDebtSale => {
     const places = Math.min(decimals, 8);
     const rounded = (Math.ceil(collateral * 10 ** places) / 10 ** places).toFixed(places);
     const sellsAll = parseFloat(rounded) >= deposits;
@@ -415,8 +490,9 @@ export async function getCollateralToCoverDebt(
           ? rounded.replace(/\.?0+$/, "")
           : rounded,
       collateral: sellsAll ? deposits : collateral,
-      dolaOut,
+      dolaOut: impact.dolaAmount,
       covers,
+      oracleEstimate: impact.oracleEstimate,
     };
   };
 
@@ -429,27 +505,47 @@ export async function getCollateralToCoverDebt(
     const minOut = impact.dolaAmount * slipFactor;
     // the oracle guess is only a starting point, an amount counts once a quote
     // for exactly that size confirms it
-    if (round > 0 && minOut >= target) return sale(collateral, impact.dolaAmount, true);
-    if (collateral >= deposits) return sale(deposits, impact.dolaAmount, minOut >= debt);
+    if (round > 0 && minOut >= target) return sale(collateral, impact, true);
+    if (collateral >= deposits) return sale(deposits, impact, minOut >= debt);
     // the nudge stays well under the margin, or it would be the real overshoot
     collateral = Math.min(deposits, collateral * (target / minOut) * 1.0001);
   }
   return { amount: "", collateral: 0, dolaOut: 0, covers: false, errorMsg: "Quotes kept moving, try again" };
 }
 
+const VAULT_RATE_ABI = parseAbi([
+  "function pricePerShare() view returns (uint256)",
+  "function convertToAssets(uint256 shares) view returns (uint256)",
+]);
+
+/** Underlying per whole vault share, in raw units, for yv-/ERC4626 collaterals (null if n/a). */
+async function fetchUnderlyingExRateRaw(market: FirmMarket): Promise<bigint | null> {
+  try {
+    if (market.underlyingWithPricePerShare) {
+      return (await readContract(wagmiConfig, {
+        address: market.collateral as Address,
+        abi: VAULT_RATE_ABI,
+        functionName: "pricePerShare",
+      })) as bigint;
+    }
+    if (market.isERC4626Collateral) {
+      return (await readContract(wagmiConfig, {
+        address: market.collateral as Address,
+        abi: VAULT_RATE_ABI,
+        functionName: "convertToAssets",
+        args: [10n ** BigInt(market.decimals)],
+      })) as bigint;
+    }
+  } catch {
+    // unreadable: treated as 1:1
+  }
+  return null;
+}
+
 /** Vault share → underlying exchange rate for yv-/ERC4626 collaterals (1 if n/a). */
 export async function fetchUnderlyingExRate(market: FirmMarket): Promise<number> {
-  if (!market.underlyingWithPricePerShare) return 1;
-  try {
-    const pps = (await readContract(wagmiConfig, {
-      address: market.collateral as Address,
-      abi: [{ type: "function", name: "pricePerShare", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] }] as const,
-      functionName: "pricePerShare",
-    })) as bigint;
-    return Number(formatUnits(pps, market.decimals));
-  } catch {
-    return 1;
-  }
+  const rate = await fetchUnderlyingExRateRaw(market);
+  return rate === null ? 1 : Number(formatUnits(rate, market.decimals));
 }
 
 // ---------------------------------------------------------------------------
@@ -483,18 +579,32 @@ export async function txLeverageUp(
   market: FirmMarket,
   aleData: AleData,
   dolaToBorrow: number, // DOLA borrowed to buy collateral
-  initialDeposit: string, // optional extra deposit from wallet (collateral, or DOLA if depositIsDola)
+  initialDeposit: string, // optional extra deposit from wallet, in `depositAsset` units
   minCollateralOut: number, // estimated collateral out × (1 - slippage)
   slippagePerc: string,
   autoBuyDbr: boolean,
   durationDays: number,
   dolaPrice = 1,
-  // DOLA-LP markets (isTransformToDola): the initial deposit can be DOLA itself —
-  // the ALE converts deposit + borrowed DOLA to LP in one go (depositCollateral=false)
-  depositIsDola = false,
+  // Anything but the collateral goes in with depositCollateral=false, as the ALE's
+  // buySellToken, converted along with the swap's output:
+  //  - "dola", DOLA-LP markets (isTransformToDola): deposit + borrowed DOLA become LP
+  //  - "underlying", vaults whose ALE swaps the underlying (canDepositUnderlying)
+  depositAsset: LeverageDepositAsset = "collateral",
 ): Promise<Hash> {
+  const depositIsDola = depositAsset === "dola";
+  if (depositAsset === "underlying" && !canDepositUnderlying(market, aleData)) {
+    throw new Error(`${market.name} leverage can't take ${market.underlyingSymbol ?? "its underlying"} as a deposit`);
+  }
+  const depositToken: Address =
+    depositAsset === "collateral" ? (market.collateral as Address) : depositIsDola ? DOLA : aleData.buySellToken;
+  const depositDecimals =
+    depositAsset === "underlying"
+      ? Number(await readContract(wagmiConfig, { address: depositToken, abi: ERC20_ABI, functionName: "decimals" }))
+      : depositIsDola
+        ? 18
+        : market.decimals;
   const dolaToBorrowBn = parseUnits(dolaToBorrow.toFixed(18), 18);
-  const initialDepositBn = parseUnits(initialDeposit || "0", depositIsDola ? 18 : market.decimals);
+  const initialDepositBn = parseUnits(initialDeposit || "0", depositDecimals);
 
   // optional DBR auto-buy rides along in the same tx
   let dbrData = { amountIn: 0n, minOut: 0n, dola: 0n };
@@ -525,8 +635,8 @@ export async function txLeverageUp(
   }
 
   return sendTxCalls([
-    // the ALE pulls the initial deposit from the user's wallet
-    approval(depositIsDola ? DOLA : (market.collateral as Address), ALE, initialDepositBn),
+    // the ALE pulls the initial deposit from the user's wallet: the collateral, DOLA or the underlying
+    approval(depositToken, ALE, initialDepositBn),
     // signed and quoted once the approval is confirmed: the permit's deadline and
     // the quote run from then
     deferred(async () => {
@@ -561,7 +671,8 @@ export async function txLeverageUp(
               permit,
               helperData,
               dbrData,
-              !depositIsDola,
+              // depositCollateral: a DOLA or underlying deposit goes in as the buySellToken
+              depositAsset === "collateral",
             ],
             value,
           })
@@ -601,7 +712,11 @@ export async function txLeverageDown(
         quote = { data: "0x", allowanceTarget: zeroAddress, exchangeProxy: zeroAddress, value: "0" };
       } else {
         const sellToken = swapTokenFor(market, aleData);
-        quote = await getAleSellQuote(DOLA, sellToken, withdrawBn.toString(), slippagePerc, false);
+        // a vault's helper redeems the withdrawn shares: sell the underlying that yields,
+        // rounded down so the swap never asks for more than it gets
+        const rate = swapsUnderlying(market, aleData) ? await fetchUnderlyingExRateRaw(market) : null;
+        const sellAmount = rate === null ? withdrawBn : (withdrawBn * rate) / 10n ** BigInt(market.decimals);
+        quote = await getAleSellQuote(DOLA, sellToken, sellAmount.toString(), slippagePerc, false);
         if (!quote?.data || quote.msg) {
           throw new Error(quote?.validationErrors?.length ? `Swap validation failed: ${quote.validationErrors[0].field} ${quote.validationErrors[0].reason}` : "Getting a swap quote failed");
         }

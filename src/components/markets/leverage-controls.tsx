@@ -1,9 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { TrendingUp, TrendingDown } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, TrendingUp, TrendingDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { InfoTip } from "@/components/markets/info-tip";
+import {
+  PRICE_IMPACT_HIGH_PERC,
+  PRICE_IMPACT_WARN_PERC,
+  priceImpactLevel,
+  type PriceImpact,
+  type PriceImpactLevel,
+} from "@/lib/firm-ale";
 import { shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -284,7 +293,7 @@ export function ImpactRow({
   /** Overrides the value's colour, e.g. to flag a rate that filled badly. */
   valueClassName,
 }: {
-  label: string;
+  label: ReactNode;
   value: string;
   loading?: boolean;
   valueClassName?: string;
@@ -297,6 +306,93 @@ export function ImpactRow({
       ) : (
         <span className={cn("tabular-nums font-bold text-foreground", valueClassName)}>{value}</span>
       )}
+    </div>
+  );
+}
+
+const PRICE_IMPACT_TONE: Record<PriceImpactLevel, string> = {
+  low: "text-success",
+  medium: "text-warning",
+  high: "text-destructive",
+};
+
+/** Text colour of a price impact, by how much it loses. */
+export function priceImpactTone(impact: PriceImpact | undefined): string | undefined {
+  return impact ? PRICE_IMPACT_TONE[priceImpactLevel(impact.perc)] : undefined;
+}
+
+/** A price impact in percent, signed: "-0.42%", "+0.06%", "<0.01%" once it rounds away. */
+export function formatPriceImpactPerc(perc: number): string {
+  const abs = Math.abs(perc);
+  if (abs < 0.01) return "<0.01%";
+  return `${perc < 0 ? "-" : "+"}${abs.toFixed(2)}%`;
+}
+
+function formatUsd(abs: number): string {
+  if (abs < 0.01) return "<$0.01";
+  const digits = abs >= 100 ? 0 : 2;
+  return abs.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/** A price impact in USD, signed: "-$16.80", "+$2.10". */
+export function formatPriceImpactUsd(usd: number): string {
+  const abs = Math.abs(usd);
+  return abs < 0.01 ? formatUsd(abs) : `${usd < 0 ? "-" : "+"}${formatUsd(abs)}`;
+}
+
+const PRICE_IMPACT_HINT =
+  "What the swap returns against what it gives, the collateral at its oracle price and DOLA at its " +
+  "market price (not $1, so DOLA's distance from its peg doesn't count). Before max slippage. " +
+  `Amber from a ${PRICE_IMPACT_WARN_PERC}% loss, red from ${PRICE_IMPACT_HIGH_PERC}%.`;
+
+/** A leverage or deleverage swap's price impact, coloured by level; "—" when it can't be priced. */
+export function PriceImpactRow({
+  label,
+  impact,
+  loading,
+}: {
+  label: string;
+  impact: PriceImpact | undefined;
+  loading?: boolean;
+}) {
+  return (
+    <ImpactRow
+      label={
+        <TooltipProvider delayDuration={200}>
+          <span className="inline-flex items-center gap-1">
+            {label}
+            <InfoTip label="Price impact" hint={PRICE_IMPACT_HINT} />
+          </span>
+        </TooltipProvider>
+      }
+      value={impact ? `${formatPriceImpactPerc(impact.perc)} (≈ ${formatPriceImpactUsd(impact.usd)})` : "—"}
+      loading={loading}
+      valueClassName={priceImpactTone(impact)}
+    />
+  );
+}
+
+/** Flags a price impact from `PRICE_IMPACT_WARN_PERC`, in red once it's high. */
+export function PriceImpactWarning({ impact }: { impact: PriceImpact | undefined }) {
+  const level = impact ? priceImpactLevel(impact.perc) : "low";
+  if (!impact || level === "low") return null;
+  return (
+    <div
+      className={cn(
+        "flex items-start gap-2 rounded-lg px-3 py-2 text-sm",
+        level === "high" ? "bg-destructive/10 text-destructive" : "bg-warning/10 text-warning",
+      )}
+    >
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+      <p>
+        {level === "high" ? "High price impact" : "Price impact"} of {formatPriceImpactPerc(impact.perc)}: you&apos;d
+        lose about {formatUsd(Math.abs(impact.usd))} in the swap. A smaller swap usually moves the price less.
+      </p>
     </div>
   );
 }

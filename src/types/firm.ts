@@ -67,7 +67,12 @@ export type FirmMarketConfig = {
   rewardTypeLabel?: string;
   claimMethod?: string;
   convexRewardsAddress?: string;
+  /** Reward token of an escrow that stakes the collateral in a staking-rewards
+   *  pool: claimable() on the escrow, claimed with claim(). Ex: SWAN for sSwanUSD. */
+  stakingRewardsToken?: string;
   zapperAppGroup?: string;
+  // listing: the governance proposal adding the market, linked while it's coming soon
+  listingProposalLink?: string;
   // phasing-out
   isPhasingOut?: boolean;
   phasingOutComment?: string;
@@ -82,6 +87,8 @@ export type FirmMarketConfig = {
   // wrapped / yearn / erc4626
   rootLp?: string;
   underlyingSymbol?: string;
+  /** Logo of `underlyingSymbol`, shown where it can be picked as a leverage deposit. */
+  underlyingImage?: string;
   underlyingWithPricePerShare?: boolean;
   isERC4626Collateral?: boolean;
   // pendle
@@ -152,7 +159,13 @@ export type FirmMarketLive = {
 };
 
 /** Static config merged with live data — the shape components consume. */
-export type FirmMarket = FirmMarketConfig & FirmMarketLive;
+export type FirmMarket = FirmMarketConfig &
+  FirmMarketLive & {
+    /** Listed by the API before the governance proposal adding it executed: the
+     *  API can't read the market on-chain yet, so its live numbers are zeros.
+     *  Deposits already work; borrowing waits for the proposal. Set in lib/markets.ts. */
+    isComingSoon?: boolean;
+  };
 
 /** Per-user position in a single market (derived from on-chain reads). */
 export type FirmPosition = {

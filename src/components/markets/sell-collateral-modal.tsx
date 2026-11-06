@@ -11,15 +11,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { SlippageInput, ImpactRow } from "@/components/markets/leverage-controls";
+import {
+  SlippageInput,
+  ImpactRow,
+  PriceImpactRow,
+  PriceImpactWarning,
+} from "@/components/markets/leverage-controls";
 import { PositionSummary } from "@/components/markets/position-summary";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
 import { SafeRoundsNote } from "@/components/markets/safe-rounds-note";
 import { useCoverDebtSale, useLeverageDownImpact, useSafeLeverageDownPlan } from "@/hooks/use-ale";
-import { useDolaPrice } from "@/hooks/use-markets";
+import { useDolaMarketPrice } from "@/hooks/use-markets";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useMultisig } from "@/hooks/use-multisig";
-import { coverDebtMarginText, txLeverageDown, defaultAleSlippage, type AleData } from "@/lib/firm-ale";
+import {
+  coverDebtMarginText,
+  txLeverageDown,
+  defaultAleSlippage,
+  swapPriceImpact,
+  type AleData,
+} from "@/lib/firm-ale";
 import { txSafeLeverageDown } from "@/lib/firm-safe-leverage";
 import { formatNumber } from "@/lib/format";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
@@ -69,7 +80,9 @@ export function SellCollateralModal({
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
 }) {
-  const dolaPrice = useDolaPrice();
+  // sizing falls back to $1 while DOLA's market price loads, the price impact waits for it
+  const { price: dolaMarketPrice, isLoading: dolaPriceLoading } = useDolaMarketPrice();
+  const dolaPrice = dolaMarketPrice ?? 1;
   const [slippage, setSlippage] = useState(() => defaultAleSlippage(market));
   const isExit = mode === "exit";
   const copy = COPY[mode];
@@ -98,6 +111,11 @@ export function SellCollateralModal({
   const dolaOut = isExit ? (exitQuote.impact?.dolaAmount ?? 0) : (cover.sale?.dolaOut ?? 0);
   const error = isExit ? exitQuote.impact?.errorMsg : cover.sale?.errorMsg;
   const quoting = isExit ? exitQuote.isLoading || !exitQuote.impact : cover.isLoading || !cover.sale;
+  const oracleEstimate = isExit ? exitQuote.impact?.oracleEstimate : cover.sale?.oracleEstimate;
+  const priceImpact =
+    !quoting && !error && !oracleEstimate && dolaMarketPrice !== undefined
+      ? swapPriceImpact("down", dolaOut, collateral, market.price, dolaMarketPrice)
+      : undefined;
 
   const slipFactor = 1 - (parseFloat(slippage) || 0) / 100;
   const minDolaOut = dolaOut * slipFactor;
@@ -172,6 +190,7 @@ export function SellCollateralModal({
                 value={`≈ ${collateral ? formatNumber(dolaOut / collateral, 4) : "n/a"} DOLA per ${market.underlying.symbol}`}
                 loading={quoting}
               />
+              <PriceImpactRow label="Price impact" impact={priceImpact} loading={quoting || dolaPriceLoading} />
               <ImpactRow
                 label="DOLA from collateral sale"
                 value={`≈ ${formatNumber(dolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
@@ -196,6 +215,7 @@ export function SellCollateralModal({
             {error && (
               <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
             )}
+            <PriceImpactWarning impact={priceImpact} />
             {shortfall && (
               <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
                 Selling all your {market.name} wouldn&apos;t repay your whole debt at the current quote.
