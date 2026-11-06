@@ -9,23 +9,28 @@
 // larger collateral, and so on to the target. Deleveraging withdraws what the debt
 // allows, converts it to DOLA and repays, round after round.
 //
-// Only for the markets whose ALE converts DOLA through a helper, without an
-// aggregator swap (isAleWithoutSwap): an aggregator's quote is for one amount,
-// sent from the ALE, and can't be split into rounds.
+// Where the ALE swaps DOLA for the collateral through an aggregator instead, each
+// round swaps it from the Safe itself, with swap data built for the Safe (see
+// "Swap rounds" below).
 //
 // Amounts are fixed when the batch is built. Every round keeps a margin under the
 // credit limit for prices moving until the Safe's owners execute it, and the batch
 // is simulated before it's proposed: one that would revert isn't sent.
-import { getAccount, getPublicClient, readContract } from "@wagmi/core";
+import { getAccount, readContract } from "@wagmi/core";
 import {
   BaseError,
   concat,
+  createPublicClient,
   encodeAbiParameters,
   decodeErrorResult,
   decodeFunctionResult,
   encodeFunctionData,
   encodePacked,
   ExecutionRevertedError,
+  fallback,
+  http,
+  maxUint256,
+  formatUnits,
   parseAbi,
   size,
   zeroAddress,
@@ -33,13 +38,15 @@ import {
   type Hash,
   type Hex,
 } from "viem";
+import { mainnet } from "viem/chains";
 import { wagmiConfig } from "@/lib/wagmi";
+import { getQueryClient } from "@/lib/query-client";
 import { ERC20_ABI, F2_ESCROW_ABI, F2_MARKET_ABI, F2_ORACLE_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { nonProxySwapEstimate, SDOLA_ADDRESS } from "@/lib/curve-lp";
 import { approxDbrAndDolaNeeded, buyDbrSteps, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx";
 import { approval, contractCall, sendTxCalls, type TxCall, type TxStep } from "@/lib/tx-send";
-import type { AleData } from "@/lib/firm-ale";
+import { encodeTransformer, getAleSellQuote, type AleData, type AleQuote, type AleSwapFor } from "@/lib/firm-ale";
 import type { FirmMarket } from "@/types/firm";
 
 const DOLA = ADDRESSES.DOLA as Address;
@@ -48,8 +55,14 @@ const BPS = 10_000n;
 
 /** Most borrow-and-deposit (or withdraw-and-repay) rounds in one Safe transaction (a round takes up to ~700k gas). */
 export const SAFE_MAX_ROUNDS = 20;
+/** The same with swaps, an aggregator's swap taking up to ~1.5M gas. */
+export const SAFE_MAX_SWAP_ROUNDS = 8;
 /** Each round leaves this much of the credit limit unused (0.25%): prices can move before the owners execute it. */
 export const SAFE_ROUND_MARGIN_BPS = 25n;
+/** How long a Safe's swap data is built to last (KyberSwap's deadline): what its owners have to execute it. */
+export const SAFE_SWAP_VALIDITY_S = 600;
+// a swap market's collateral, unless a stablecoin, can move more than SAFE_ROUND_MARGIN_BPS in that time
+const swapRoundMarginBps = (market: FirmMarket) => (market.underlying?.isStable ? SAFE_ROUND_MARGIN_BPS : 100n);
 // past this the batch wouldn't fit in a transaction (a block's tx gas cap is 2^24)
 const MAX_BATCH_GAS = 15_000_000n;
 
@@ -81,11 +94,53 @@ export type SafeLeveragePlan = {
   repaid: bigint;
   /** the batch's gas, from its simulation (undefined when the RPC can't simulate) */
   gas?: bigint;
+  /** aggregator markets: its rounds' swaps */
+  swap?: SafeSwapInfo;
+};
+
+export type SafeSwapInfo = {
+  /** the aggregator every swap goes through, as the ale-proxy names it */
+  aggregator: string;
+  /** unix seconds the swap data was built at, and the deadline it was built with */
+  quotedAt: number;
+  deadline: number;
+  /** unix seconds the batch was simulated to still go through until, when the RPC can tell */
+  validUntil?: number;
+  /** what the swaps are expected to give over what the batch uses of it (their minimums,
+   *  or the debt left to repay), staying in the Safe: collateral (or its underlying) up,
+   *  DOLA down, in units */
+  idle: number;
+  idleSymbol: string;
+  /** the trade, in units, for its price impact: DOLA swapped and the collateral expected
+   *  for it (up), or collateral sold and the DOLA expected (down) */
+  dola: number;
+  collateral: number;
 };
 
 /** Whether a Safe can leverage this market as a batch (see the top of this file). */
 export const supportsSafeLeverage = (market: FirmMarket, aleData?: AleData) =>
+  supportsHelperRounds(market, aleData) || supportsSwapRounds(market, aleData);
+
+// the ALE converts DOLA through its LP helper, which anyone can call
+const supportsHelperRounds = (market: FirmMarket, aleData?: AleData) =>
   !!market.isAleWithoutSwap && market.aleTransformerType === "marketAddressAndAmount" && !!aleData?.isTransformToDola;
+
+/**
+ * The ALE swaps DOLA through an aggregator: straight for the collateral, or for a
+ * vault's underlying its helper converts (st-yCRV's yCRV, sSwanUSD's SwanUSD). Not
+ * Pendle's markets, whose helper swaps through Pendle.
+ */
+export const supportsSwapRounds = (market: FirmMarket, aleData?: AleData) => {
+  if (market.isAleWithoutSwap || market.isPendle || !aleData?.useProxy || aleData.buySellToken === zeroAddress) return false;
+  if (aleData.buySellToken.toLowerCase() === market.collateral.toLowerCase()) return aleData.helper === zeroAddress;
+  // a vault's helper, which only deposits into it or redeems from it, can't slip: the
+  // rounds give it no minimum, so not one whose data takes one (converting through a pool)
+  return (
+    aleData.helper !== zeroAddress &&
+    (!!market.isERC4626Collateral || !!market.underlyingWithPricePerShare) &&
+    (!market.aleTransformerType || market.aleTransformerType === "marketAddress")
+  );
+};
 
 const lessBps = (amount: bigint, bps: bigint) => (amount * (BPS - bps)) / BPS;
 const slippageBps = (slippagePerc: string) => BigInt(Math.round((parseFloat(slippagePerc) || 0) * 100));
@@ -138,11 +193,11 @@ const creditLimit = (s: MarketState, deposits: bigint) => ((deposits * s.price) 
 const minimumCollateral = (s: MarketState, debt: bigint) =>
   debt === 0n ? 0n : ((debt * WAD) / s.price) * BPS / s.cfBps;
 // what a round may borrow up to, and the collateral a round's withdrawal must leave, with the margin
-const borrowRoom = (s: MarketState, deposits: bigint, debt: bigint) =>
-  lessBps(creditLimit(s, deposits), SAFE_ROUND_MARGIN_BPS) - debt;
-const withdrawRoom = (s: MarketState, deposits: bigint, debt: bigint) => {
+const borrowRoom = (s: MarketState, deposits: bigint, debt: bigint, marginBps = SAFE_ROUND_MARGIN_BPS) =>
+  lessBps(creditLimit(s, deposits), marginBps) - debt;
+const withdrawRoom = (s: MarketState, deposits: bigint, debt: bigint, marginBps = SAFE_ROUND_MARGIN_BPS) => {
   if (debt === 0n) return deposits;
-  const floor = (minimumCollateral(s, debt) * (BPS + SAFE_ROUND_MARGIN_BPS)) / BPS;
+  const floor = (minimumCollateral(s, debt) * (BPS + marginBps)) / BPS;
   return deposits > floor ? deposits - floor : 0n;
 };
 
@@ -187,32 +242,42 @@ function requireAccount(): Address {
 export type SafeLeverageUpParams = {
   market: FirmMarket;
   aleData: AleData;
-  /** collateral deposited first, or DOLA converted first when depositIsDola */
+  /** collateral deposited first, or DOLA converted first when depositIsDola, or the
+   *  vault's underlying when depositIsUnderlying (aggregator markets swapping it) */
   initialDeposit: bigint;
   depositIsDola: boolean;
+  depositIsUnderlying?: boolean;
   /** DOLA borrowed for the boost, in all */
   borrow: bigint;
   /** DBR auto-buy for that many days: its cost borrowed on top, after the last deposit, and swapped for DBR */
   dbrDays?: number;
   slippagePerc: string;
   minDebt: number;
+  /** sending: the minimum of the plan shown, which the one sized again then can't fall short of past the slippage */
+  shownMinOut?: bigint;
 };
 
 /**
- * The most a Safe can borrow for a boost in SAFE_MAX_ROUNDS rounds, for the
- * slider's range: the planner's rounds on the oracle price and the slippage (a
- * hair under, the pool's rates being a little off), where the planner then sizes
- * them on the pool's.
+ * The most a Safe can borrow for a boost in SAFE_MAX_ROUNDS rounds (or
+ * SAFE_MAX_SWAP_ROUNDS swapping ones), for the slider's range: the planner's rounds
+ * on the oracle price and the slippage (a hair under, the pool's rates being a
+ * little off), where the planner then sizes them on the pool's or the swaps' rates.
  */
-export function safeMaxBoostBorrow(market: FirmMarket, deposits: number, debt: number, slippagePerc: string): number {
+export function safeMaxBoostBorrow(
+  market: FirmMarket,
+  deposits: number,
+  debt: number,
+  slippagePerc: string,
+  swapRounds = false,
+): number {
   const { price, collateralFactor } = market;
   if (!price || !collateralFactor) return 0;
-  const keep = 1 - Number(SAFE_ROUND_MARGIN_BPS) / 10_000;
+  const keep = 1 - Number(swapRounds ? swapRoundMarginBps(market) : SAFE_ROUND_MARGIN_BPS) / 10_000;
   const collateralPerDola = ((1 - (parseFloat(slippagePerc) || 0) / 100) * 0.995) / price;
   let col = deposits;
   let owed = debt;
   let borrowed = 0;
-  for (let round = 0; round < SAFE_MAX_ROUNDS; round++) {
+  for (let round = 0; round < (swapRounds ? SAFE_MAX_SWAP_ROUNDS : SAFE_MAX_ROUNDS); round++) {
     const room = col * price * collateralFactor * keep - owed;
     if (room <= 0) break;
     borrowed += room;
@@ -232,7 +297,8 @@ export function safeMaxBoostBorrow(market: FirmMarket, deposits: number, debt: n
  */
 export async function planSafeLeverageUp(p: SafeLeverageUpParams, account = requireAccount()): Promise<SafeLeveragePlan> {
   const { market, aleData } = p;
-  if (!supportsSafeLeverage(market, aleData)) throw new SafeLeverageError("Leverage from a Safe isn't supported on this market.");
+  if (supportsSwapRounds(market, aleData)) return planSwapLeverageUp(p, account);
+  if (!supportsHelperRounds(market, aleData)) throw new SafeLeverageError("Leverage from a Safe isn't supported on this market.");
   const s = await readMarketState(market, account);
   const slip = slippageBps(p.slippagePerc);
   const dolaDeposit = p.depositIsDola ? p.initialDeposit : 0n;
@@ -372,6 +438,10 @@ export type SafeLeverageDownParams = {
   /** DOLA repaid from the wallet first */
   extraDola: bigint;
   slippagePerc: string;
+  /** the sale is meant to repay the whole debt: sized up where the Safe's swaps give less than quoted */
+  repayAll?: boolean;
+  /** sending: the minimum of the plan shown, which the one sized again then can't fall short of past the slippage */
+  shownMinOut?: bigint;
 };
 
 /**
@@ -382,7 +452,8 @@ export type SafeLeverageDownParams = {
  */
 export async function planSafeLeverageDown(p: SafeLeverageDownParams, account = requireAccount()): Promise<SafeLeveragePlan> {
   const { market, aleData } = p;
-  if (!supportsSafeLeverage(market, aleData)) throw new SafeLeverageError("Deleverage from a Safe isn't supported on this market.");
+  if (supportsSwapRounds(market, aleData)) return planSwapLeverageDown(p, account);
+  if (!supportsHelperRounds(market, aleData)) throw new SafeLeverageError("Deleverage from a Safe isn't supported on this market.");
   const s = await readMarketState(market, account);
   const slip = slippageBps(p.slippagePerc);
   if (p.sell <= 0n) throw new SafeLeverageError("Nothing to sell.");
@@ -481,6 +552,660 @@ export async function planSafeLeverageDown(p: SafeLeverageDownParams, account = 
 }
 
 // ---------------------------------------------------------------------------
+// Swap rounds (aggregator markets)
+// ---------------------------------------------------------------------------
+//
+// Where the ALE swaps DOLA for the collateral through an aggregator (KyberSwap or
+// Enso, whichever quotes best), a round borrows, swaps the DOLA from the Safe with
+// swap data the ale-proxy builds for it, and deposits what the swap gives at least:
+// a batch's amounts are fixed when it's built, so what a swap gives over its
+// minimum stays in the Safe. Deleveraging withdraws, swaps the collateral and
+// repays the swap's minimum. Where the ALE swaps a vault's underlying instead, its
+// helper converts it: it deposits the shares the swap's minimum mints, and redeems
+// the withdrawn shares for the underlying the round then swaps (SwapConversion).
+//
+// Aggregator quotes vary from one call to the next, so the rounds are quoted one
+// after another, each sized on what the ones before it give at least, and all
+// through the aggregator the first one goes through: one router to approve, and
+// quotes that compare. A round's swap runs after the earlier ones moved the prices,
+// so its slippage is the user's plus what they cost it: its quote alone, against
+// the quote for everything swapped up to it less the one for what came before.
+// Simulated after them, it's then built again until its minimum sits the user's
+// slippage under what it gives there (and SWAP_ROUND_MARGIN_BPS): a looser one would
+// leave the difference to whoever trades around the batch, a tighter one revert at a
+// smaller move than the user allows.
+//
+// KyberSwap's swap data stops at a deadline, SAFE_SWAP_VALIDITY_S away. Enso's has
+// none of its own (a batch through it can go through later, its minimums holding),
+// but its routes can expire sooner, which the batch's simulation ahead in time finds
+// (see swapBatchValidUntil): the Safe's owners are given until then to execute it.
+
+const AGGREGATOR_NAMES: Record<string, string> = { kyberswap: "KyberSwap", enso: "Enso" };
+export const aggregatorName = (aggregator: string) => AGGREGATOR_NAMES[aggregator] ?? aggregator;
+
+// a round's first build, on top of the earlier rounds' price impact, for the routes
+// differing between quotes
+const SWAP_ROUND_BUFFER_BPS = 5n;
+// where its minimum ends up, over the user's slippage, under what its swap gives in
+// the simulation: this, built again while it lands over SWAP_ROUND_LOOSER_BPS looser
+// (left to a trade around the batch to take, past the user's slippage) or
+// SWAP_ROUND_TIGHTER_BPS tighter (reverting at a smaller move than the user allows)
+const SWAP_ROUND_MARGIN_BPS = 1n;
+const SWAP_ROUND_LOOSER_BPS = 1n;
+const SWAP_ROUND_TIGHTER_BPS = 3n;
+// a round's swap is built this many times at most, its probes aside
+const SWAP_ROUND_ATTEMPTS = 4;
+// past this a round's swap moves the price too much to go on
+const MAX_SWAP_SLIPPAGE_BPS = 1_000n;
+
+type SwapRound = {
+  amountIn: bigint;
+  /** what the swap gives at least */
+  minOut: bigint;
+  /** what it's expected to give, after the rounds before it */
+  expectedOut: bigint;
+  aggregator: string;
+  /** the router pulling the tokens in */
+  spender: Address;
+  call: TxCall;
+  /** the aggregator's quote for everything swapped up to this round included */
+  quotedUpTo: bigint;
+};
+
+const bpsToPerc = (bps: bigint) => (Number(bps) / 100).toString();
+
+// The leverage engine only lets its swaps go through routers its owner allows: a
+// Safe's go through no other, whatever the swap service sends
+const ALE_ROUTERS_ABI = parseAbi(["function isExchangeProxy(address) view returns (bool)"]);
+const aleRouters = new Map<string, Promise<boolean>>();
+function aleAllowsRouter(router: Address): Promise<boolean> {
+  const key = router.toLowerCase();
+  const cached = aleRouters.get(key);
+  if (cached) return cached;
+  const allowed = readContract(wagmiConfig, {
+    address: ADDRESSES.f2ale as Address,
+    abi: ALE_ROUTERS_ABI,
+    functionName: "isExchangeProxy",
+    args: [router],
+  });
+  // asked again next time if the RPC failed
+  allowed.catch(() => aleRouters.delete(key));
+  aleRouters.set(key, allowed);
+  return allowed;
+}
+
+// The aggregators answer a few requests a second (KyberSwap: 3 by default), and a
+// Safe's rounds ask for several each: their requests start this far apart, a swap
+// data one (a route, then its build) counting twice
+const ALE_PROXY_SPACING_MS = 350;
+let aleProxyNextSlot = 0;
+async function paced<T>(ask: () => Promise<T>, weight: number): Promise<T> {
+  const now = Date.now();
+  const at = Math.max(now, aleProxyNextSlot);
+  aleProxyNextSlot = at + ALE_PROXY_SPACING_MS * weight;
+  if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+  return ask();
+}
+
+// when one fails anyway (rate-limited, or a route not coming back), it's asked again
+// after these waits
+const ALE_PROXY_RETRY_MS = [1_000, 2_500, 5_000];
+
+/** The ale-proxy's quote or swap data, asked again a few times when it has none. */
+async function aleQuote(
+  buyToken: Address,
+  sellToken: Address,
+  amount: bigint,
+  slippage: bigint,
+  priceOnly: boolean,
+  swapFor: AleSwapFor,
+): Promise<AleQuote> {
+  const ask = () =>
+    paced(() => getAleSellQuote(buyToken, sellToken, amount.toString(), bpsToPerc(slippage), priceOnly, swapFor), priceOnly ? 1 : 2);
+  const usable = (q: AleQuote) => BigInt(q.buyAmount || "0") > 0n && (priceOnly || (!!q.data && q.data !== "0x"));
+  let last: AleQuote | undefined;
+  for (let attempt = 0; ; attempt++) {
+    last = await ask().catch(() => last);
+    if (last && usable(last)) return last;
+    if (attempt >= ALE_PROXY_RETRY_MS.length) break;
+    await new Promise((resolve) => setTimeout(resolve, ALE_PROXY_RETRY_MS[attempt]));
+  }
+  throw new SafeLeverageError(last?.msg || "No swap route came back for the Safe's rounds: try again.");
+}
+
+/**
+ * What a round's swap gives when the Safe makes it after the rounds before it, or
+ * "unchecked" when those fail (the batch's own simulation then says why). Throws
+ * when no RPC can run it.
+ */
+type SwapCheck = (swap: TxCall, spender: Address) => Promise<{ ok: true; out: bigint } | { ok: false } | "unchecked">;
+
+async function quoteSwapRound(q: {
+  sellToken: Address;
+  buyToken: Address;
+  amount: bigint;
+  /** what the rounds before swapped, and the quote for it */
+  swappedBefore: bigint;
+  quotedBefore: bigint;
+  slippageBps: bigint;
+  account: Address;
+  deadline: number;
+  /** the first round's, for the next ones */
+  aggregator?: string;
+  check: SwapCheck;
+}): Promise<SwapRound> {
+  const swapFor: AleSwapFor = { recipient: q.account, deadline: q.deadline, aggregator: q.aggregator };
+  let slippage = q.slippageBps;
+  // what the earlier rounds' swaps leave this one: its own quote, against what
+  // everything up to it gets less what came before it got
+  let alone: bigint | undefined;
+  let marginal: bigint | undefined;
+  let quotedUpTo: bigint | undefined;
+  if (q.swappedBefore > 0n) {
+    const [aloneQuote, upToQuote] = await Promise.all([
+      aleQuote(q.buyToken, q.sellToken, q.amount, slippage, true, swapFor),
+      aleQuote(q.buyToken, q.sellToken, q.swappedBefore + q.amount, slippage, true, swapFor),
+    ]);
+    alone = BigInt(aloneQuote.buyAmount!);
+    quotedUpTo = BigInt(upToQuote.buyAmount!);
+    marginal = quotedUpTo > q.quotedBefore ? quotedUpTo - q.quotedBefore : 0n;
+    const impactBps = alone > marginal ? ((alone - marginal) * BPS + alone - 1n) / alone : 0n;
+    slippage += impactBps + SWAP_ROUND_BUFFER_BPS;
+  }
+  // every round's swap is routed on today's pools, which the rounds before it drain:
+  // in a thin market, a big trade only goes through split over transactions, which
+  // arbitrage refills the pools between
+  const tooMuch = () =>
+    new SafeLeverageError(
+      q.sellToken.toLowerCase() === DOLA.toLowerCase()
+        ? "Swapping this much in rounds would move the price too much: lower the amount or the leverage."
+        : "Selling this much in one batch would move the price too much: deleverage part of it first (Repay & Withdraw, with Leverage), and the rest in another transaction.",
+    );
+  const build = async (slip: bigint) => {
+    const swap = await aleQuote(q.buyToken, q.sellToken, q.amount, slip, false, swapFor);
+    // an ale-proxy predating swaps for an account builds them for the ALE, which would get the output
+    if (swap.recipient?.toLowerCase() !== q.account.toLowerCase()) {
+      throw new SafeLeverageError("The swap service can't build swaps for a Safe yet: try again later.");
+    }
+    const aggregator = swap.bestProxyName;
+    if (!aggregator || !swap.exchangeProxy || !swap.allowanceTarget) {
+      throw new SafeLeverageError("The swap service sent incomplete swap data: try again.");
+    }
+    // the router the Safe calls, and the one it approves
+    const allowed = await Promise.all([aleAllowsRouter(swap.exchangeProxy), aleAllowsRouter(swap.allowanceTarget)]);
+    if (!allowed.every(Boolean)) {
+      throw new SafeLeverageError("The swap service sent a router the leverage engine doesn't use: try again later.");
+    }
+    swapFor.aggregator = aggregator;
+    const call: TxCall = { to: swap.exchangeProxy, data: swap.data, value: BigInt(swap.value || "0") };
+    // its own minimum derives from what it was built on
+    return { swap, aggregator, call, built: BigInt(swap.swapAmountOut || swap.buyAmount!) };
+  };
+
+  // the slippage putting the swap's minimum the user's slippage and `margin` under what
+  // it really gives, `out`, for swap data built on `built` (its minimum derives from
+  // that): under the user's own where it gives more than it was built on
+  const slippageFrom = (out: bigint, built: bigint, margin: bigint) => {
+    const needed = BPS - (out * (BPS - q.slippageBps)) / built + margin;
+    return needed > 1n ? needed : 1n;
+  };
+  // how far a slippage `looseBy` over what the swap needs lands outside the band kept
+  const off = (looseBy: bigint) =>
+    looseBy > SWAP_ROUND_LOOSER_BPS
+      ? looseBy - SWAP_ROUND_LOOSER_BPS
+      : looseBy < -SWAP_ROUND_TIGHTER_BPS
+        ? -SWAP_ROUND_TIGHTER_BPS - looseBy
+        : 0n;
+  // the round holding that landed closest to it so far, the tighter one on a tie
+  let closest: { round: SwapRound; looseBy: bigint } | undefined;
+  const closer = (looseBy: bigint) =>
+    !closest || off(looseBy) < off(closest.looseBy) || (off(looseBy) === off(closest.looseBy) && looseBy < closest.looseBy);
+  for (let attempt = 0; attempt < SWAP_ROUND_ATTEMPTS && slippage <= MAX_SWAP_SLIPPAGE_BPS; attempt++) {
+    const { swap, aggregator, call, built } = await build(slippage);
+    // a basis point under the swap's own minimum, for rounding: what the call after it
+    // deposits or repays
+    const minOut = (built * (BPS - slippage - 1n)) / BPS;
+    const round = (expectedOut: bigint): SwapRound => ({
+      amountIn: q.amount,
+      minOut,
+      expectedOut,
+      aggregator,
+      spender: swap.allowanceTarget,
+      call,
+      quotedUpTo: quotedUpTo ?? BigInt(swap.buyAmount!),
+    });
+    // run after the rounds before it, as the Safe will: what it really gets then, and
+    // whether its minimum holds (the quotes above can't see a thin pool the rounds share)
+    const checked = await q.check(call, swap.allowanceTarget);
+    if (checked === "unchecked") {
+      // the batch's simulation, failing where the calls before it do, says why
+      return round(alone && marginal !== undefined && marginal < alone ? (built * marginal) / alone : built);
+    }
+    if (checked.ok) {
+      // it must pay the Safe what the call after it uses, or the Safe's own tokens would
+      if (!checked.out) throw new SafeLeverageError("The swap service's swap doesn't pay the Safe: try again later.");
+      if (checked.out >= minOut) {
+        // a minimum further under what it gives would leave the difference to whoever
+        // trades around the batch, a closer one revert at a smaller move than the user
+        // allows: built again at the slippage it needs (a new quote, which can land a
+        // little off again)
+        const needed = slippageFrom(checked.out, built, SWAP_ROUND_MARGIN_BPS);
+        const looseBy = slippage - needed;
+        if (!off(looseBy)) return round(checked.out);
+        if (closer(looseBy)) closest = { round: round(checked.out), looseBy };
+        slippage = needed;
+        continue;
+      }
+    }
+    // its minimum doesn't hold there (or is over what it gives): what it really gets,
+    // its widest minimum run the same way, sets a slippage that holds (with room for
+    // the next build's route differing), tightened from there
+    if (attempt === SWAP_ROUND_ATTEMPTS - 1) break;
+    const probe = await build(MAX_SWAP_SLIPPAGE_BPS);
+    const probed = await q.check(probe.call, probe.swap.allowanceTarget);
+    if (probed === "unchecked" || !probed.ok || !probed.out) break;
+    const needed = slippageFrom(probed.out, probe.built, SWAP_ROUND_BUFFER_BPS);
+    slippage = needed > slippage ? needed : slippage + SWAP_ROUND_BUFFER_BPS;
+  }
+  // its builds spent: the closest one that held
+  if (closest) return closest.round;
+  throw tooMuch();
+}
+
+/**
+ * Checks a round's swap where it will run: the calls before it (`done`, after
+ * `approvals` of everything they pull), then the swap, as the Safe (Multicall3's
+ * code in its place, each call allowed to fail), reading what it pays the Safe in
+ * `token`. "unchecked" when the calls before it fail (the batch's own simulation
+ * then says why); throws when no RPC can run it.
+ */
+function swapCheck(safe: Address, token: Address, approvals: (spender: Address) => TxCall[], done: () => TxCall[]): SwapCheck {
+  return async (swap, spender) => {
+    const code = await codeOf(MULTICALL3).catch(() => undefined);
+    if (!code) throw new SafeLeverageError(UNSIMULATED);
+    const balance: TxCall = { to: token, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "balanceOf", args: [safe] }) };
+    const calls = [...approvals(spender), ...done(), balance, swap, balance];
+    const { data } = await simulationClient
+      .call({
+        account: SIMULATION_SENDER,
+        to: safe,
+        data: encodeFunctionData({
+          abi: MULTICALL3_ABI,
+          functionName: "aggregate3",
+          args: [calls.map((call) => ({ target: call.to, allowFailure: true, callData: call.data }))],
+        }),
+        stateOverride: [{ address: safe, code }],
+      })
+      .catch(() => ({ data: undefined }));
+    if (!data) throw new SafeLeverageError(UNSIMULATED);
+    const results = decodeFunctionResult({ abi: MULTICALL3_ABI, functionName: "aggregate3", data });
+    if (results.slice(0, -2).some((result) => !result.success)) return "unchecked";
+    const [before, swapped, after] = results.slice(-3);
+    if (!swapped.success) return { ok: false };
+    const read = (result: { returnData: Hex }) =>
+      decodeFunctionResult({ abi: ERC20_ABI, functionName: "balanceOf", data: result.returnData }) as bigint;
+    return { ok: true, out: read(after) - read(before) };
+  };
+}
+
+const approveAll = (token: Address, spender: Address): TxCall => ({
+  to: token,
+  data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [spender, maxUint256] }),
+});
+
+/** One exact approval per router, for all it pulls. */
+function routerApprovals(token: Address, rounds: SwapRound[]): TxStep[] {
+  const totals = new Map<Address, bigint>();
+  for (const round of rounds) totals.set(round.spender, (totals.get(round.spender) ?? 0n) + round.amountIn);
+  return [...totals].map(([spender, amount]) => approval(token, spender, amount));
+}
+
+function swapInfo(
+  rounds: SwapRound[],
+  used: bigint[],
+  deadline: number,
+  idle: { decimals: number; symbol: string },
+  trade: { dola: bigint; collateral: bigint; collateralDecimals: number },
+): SafeSwapInfo {
+  const left = rounds.reduce((sum, round, i) => sum + (round.expectedOut > used[i] ? round.expectedOut - used[i] : 0n), 0n);
+  return {
+    aggregator: rounds[0].aggregator,
+    quotedAt: deadline - SAFE_SWAP_VALIDITY_S,
+    deadline,
+    idle: Number(formatUnits(left, idle.decimals)),
+    idleSymbol: idle.symbol,
+    dola: Number(formatUnits(trade.dola, 18)),
+    collateral: Number(formatUnits(trade.collateral, trade.collateralDecimals)),
+  };
+}
+
+// The ALE's vault helpers, as anyone can call them: the underlying pulled from the
+// caller for the shares it mints, deposited in the market, or shares pulled from the
+// caller for the underlying, sent to it. Yearn v2 vaults' (st-yCRV) deposit for the
+// caller, ERC4626 vaults' (sSwanUSD) for `recipient`.
+const YEARN_VAULT_HELPER_ABI = parseAbi([
+  "function convertToCollateralAndDeposit(uint256 amount, bytes data) returns (uint256)",
+]);
+const ERC4626_VAULT_HELPER_ABI = parseAbi([
+  "function convertToCollateralAndDeposit(uint256 assets, address recipient, bytes data) returns (uint256)",
+]);
+const VAULT_HELPER_REDEEM_ABI = parseAbi([
+  "function convertFromCollateral(address user, uint256 amount, bytes data) returns (uint256)",
+]);
+
+/** How the token the ALE swaps becomes the market's collateral and back, the Safe making the calls. */
+type SwapConversion = {
+  /** the collateral, or the vault's underlying */
+  token: Address;
+  symbol: string;
+  decimals: number;
+  /** collateral that depositing `amount` swap tokens credits at least */
+  collateralFor: (amount: bigint) => bigint;
+  /** swap tokens that redeeming `amount` collateral gives at least */
+  tokenFor: (amount: bigint) => bigint;
+  /** who pulls the swap tokens to deposit them: the market, or the vault's helper */
+  depositSpender: Address;
+  deposit: (amount: bigint) => TxCall;
+  /** a vault's: the helper pulling the withdrawn shares, and the call redeeming them */
+  redeem?: { spender: Address; call: (amount: bigint) => TxCall };
+};
+
+async function swapConversion(market: FirmMarket, aleData: AleData, account: Address): Promise<SwapConversion> {
+  const marketAddress = market.address as Address;
+  const collateral = market.collateral as Address;
+  const decimals = market.decimals ?? 18;
+  if (aleData.buySellToken.toLowerCase() === collateral.toLowerCase()) {
+    return {
+      token: collateral,
+      symbol: market.name,
+      decimals,
+      collateralFor: (amount) => amount,
+      tokenFor: (amount) => amount,
+      depositSpender: marketAddress,
+      deposit: (amount) =>
+        contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "deposit", args: [account, amount] }),
+    };
+  }
+  // the vault's share price now, in underlying per whole share; both vaults' underlying
+  // have the shares' decimals (yCRV, SwanUSD)
+  const unit = 10n ** BigInt(decimals);
+  const rate = market.isERC4626Collateral
+    ? await readContract(wagmiConfig, { address: collateral, abi: ERC4626_ABI, functionName: "convertToAssets", args: [unit] })
+    : await readContract(wagmiConfig, { address: collateral, abi: VAULT_ABI, functionName: "pricePerShare" });
+  if (!rate) throw new SafeLeverageError("The vault's share price can't be read right now: try again.");
+  const helper = aleData.helper;
+  // the market's address for an ERC4626 helper, nothing for st-yCRV's
+  const data = encodeTransformer(market, 0n);
+  return {
+    token: aleData.buySellToken,
+    symbol: market.underlyingSymbol ?? market.name,
+    decimals,
+    // rounded down, and a bit under, for the vault's own rounding and its price moving
+    collateralFor: (amount) => lessBps((amount * unit) / rate, 1n),
+    tokenFor: (amount) => lessBps((amount * rate) / unit, 2n),
+    depositSpender: helper,
+    deposit: (amount) =>
+      market.isERC4626Collateral
+        ? contractCall({
+            address: helper,
+            abi: ERC4626_VAULT_HELPER_ABI,
+            functionName: "convertToCollateralAndDeposit",
+            args: [amount, account, data],
+          })
+        : contractCall({ address: helper, abi: YEARN_VAULT_HELPER_ABI, functionName: "convertToCollateralAndDeposit", args: [amount, data] }),
+    redeem: {
+      spender: helper,
+      call: (amount) =>
+        contractCall({ address: helper, abi: VAULT_HELPER_REDEEM_ABI, functionName: "convertFromCollateral", args: [account, amount, data] }),
+    },
+  };
+}
+
+/**
+ * The rounds that borrow `borrow` DOLA into collateral for the connected Safe on an
+ * aggregator market: each borrows what the collateral so far allows (with the
+ * margin), swaps it and deposits the swap's minimum (converted by the vault's helper,
+ * where the ALE swaps the underlying), until it's all borrowed.
+ */
+async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Promise<SafeLeveragePlan> {
+  const { market } = p;
+  const collateral = market.collateral as Address;
+  if (p.depositIsDola) throw new SafeLeverageError("On this market, a Safe's leverage starts from a collateral deposit.");
+  if (p.borrow <= 0n) throw new SafeLeverageError("Nothing to borrow.");
+  const [s, conversion] = await Promise.all([readMarketState(market, account), swapConversion(market, p.aleData, account)]);
+  if (p.depositIsUnderlying && !conversion.redeem) {
+    throw new SafeLeverageError("This market's leverage starts from a collateral deposit.");
+  }
+  const margin = swapRoundMarginBps(market);
+  const slippage = slippageBps(p.slippagePerc);
+  const minDebt = BigInt(Math.round(p.minDebt)) * WAD;
+  const deadline = (await chainTime()) + SAFE_SWAP_VALIDITY_S;
+  const dbr = p.dbrDays
+    ? await approxDbrAndDolaNeeded(p.borrow, p.dbrDays, DEFAULT_DBR_BUY_SLIPPAGE).then((approx) => ({
+        dolaIn: approx.dolaForDbrWithSlippage,
+        minDbr: approx.minDbr,
+      }))
+    : undefined;
+
+  const marketAddress = market.address as Address;
+  const borrowCall = (amount: bigint) =>
+    contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "borrow", args: [amount] });
+  // the batch's calls, as the rounds are sized: each round's swap is checked after them
+  const done: TxCall[] = [];
+  if (p.initialDeposit > 0n) {
+    done.push(
+      p.depositIsUnderlying
+        ? conversion.deposit(p.initialDeposit)
+        : contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "deposit", args: [account, p.initialDeposit] }),
+    );
+  }
+  const checkApprovals = (router: Address) => [
+    approveAll(collateral, marketAddress),
+    approveAll(conversion.token, conversion.depositSpender),
+    approveAll(DOLA, router),
+  ];
+
+  // an underlying deposit counts for the shares it mints
+  let deposits = s.deposits + (p.depositIsUnderlying ? conversion.collateralFor(p.initialDeposit) : p.initialDeposit);
+  let debt = s.debt;
+  let remaining = p.borrow;
+  let swapped = 0n;
+  let quoted = 0n;
+  let aggregator: string | undefined;
+  const rounds: SwapRound[] = [];
+  while (remaining > 0n) {
+    if (rounds.length >= SAFE_MAX_SWAP_ROUNDS) {
+      throw new SafeLeverageError(
+        `This leverage takes more than ${SAFE_MAX_SWAP_ROUNDS} borrow-and-swap rounds, too many for one Safe transaction: lower the leverage.`,
+      );
+    }
+    const room = borrowRoom(s, deposits, debt, margin);
+    if (room <= 0n) throw new SafeLeverageError("Not enough free borrowing power to leverage from a Safe.");
+    const amount = min(remaining, room);
+    // the borrow controller denies a borrow leaving the debt under the market's minimum
+    if (debt + amount < minDebt) {
+      throw new SafeLeverageError(
+        `A Safe leverages in rounds, and the first one would borrow less than the ${p.minDebt.toLocaleString()} DOLA minimum debt: deposit more collateral.`,
+      );
+    }
+    const borrow = borrowCall(amount);
+    const round = await quoteSwapRound({
+      sellToken: DOLA,
+      buyToken: conversion.token,
+      amount,
+      swappedBefore: swapped,
+      quotedBefore: quoted,
+      slippageBps: slippage,
+      account,
+      deadline,
+      aggregator,
+      check: swapCheck(account, conversion.token, checkApprovals, () => [...done, borrow]),
+    });
+    rounds.push(round);
+    done.push(borrow, round.call, conversion.deposit(round.minOut));
+    aggregator = round.aggregator;
+    debt += amount;
+    remaining -= amount;
+    swapped += amount;
+    quoted = round.quotedUpTo;
+    deposits += conversion.collateralFor(round.minOut);
+  }
+  if (dbr && borrowRoom(s, deposits, debt, margin) < dbr.dolaIn) {
+    throw new SafeLeverageError("Not enough borrowing power left for the DBR purchase: lower the leverage.");
+  }
+
+  // what the deposits pull: the swaps' minimums, and an underlying initial deposit (all
+  // through the vault's helper), or a collateral one (the market), the same where the
+  // collateral is what's swapped
+  const swapsMin = rounds.reduce((sum, round) => sum + round.minOut, 0n);
+  const steps: TxStep[] = [
+    approval(collateral, marketAddress, p.depositIsUnderlying ? 0n : p.initialDeposit),
+    approval(conversion.token, conversion.depositSpender, swapsMin + (p.depositIsUnderlying ? p.initialDeposit : 0n)),
+    ...routerApprovals(DOLA, rounds),
+    ...done,
+  ];
+  if (dbr) steps.push(borrowCall(dbr.dolaIn), ...(await buyDbrSteps(dbr.dolaIn, dbr.minDbr, account)));
+  return {
+    rounds: rounds.length,
+    steps,
+    minOut: rounds.reduce((sum, round) => sum + conversion.collateralFor(round.minOut), 0n),
+    repaid: 0n,
+    swap: swapInfo(
+      rounds,
+      rounds.map((round) => round.minOut),
+      deadline,
+      { decimals: conversion.decimals, symbol: conversion.symbol },
+      {
+        dola: swapped,
+        collateral: rounds.reduce((sum, round) => sum + conversion.collateralFor(round.expectedOut), 0n),
+        collateralDecimals: market.decimals ?? 18,
+      },
+    ),
+  };
+}
+
+/**
+ * The rounds that sell `sell` collateral for the connected Safe's debt on an
+ * aggregator market: each withdraws what the debt left allows (with the margin),
+ * swaps it (redeemed for the underlying first, where the ALE swaps that) and repays
+ * the swap's minimum. DOLA past the debt stays in the Safe, as the ALE would send it
+ * there.
+ */
+async function planSwapLeverageDown(p: SafeLeverageDownParams, account: Address): Promise<SafeLeveragePlan> {
+  const [s, conversion] = await Promise.all([readMarketState(p.market, account), swapConversion(p.market, p.aleData, account)]);
+  const plan = await planSwapDownRounds(p, account, s, conversion);
+  // a sale meant to clear the debt is sized on the leverage engine's quotes; the Safe's
+  // swaps, through routes that still hold when it's executed, can give less: sized up
+  // once on what they repay, and a little more
+  const shortBy = s.debt > plan.repaid ? s.debt - plan.repaid : 0n;
+  const fromSwaps = plan.repaid - p.extraDola;
+  if (!p.repayAll || shortBy === 0n || fromSwaps <= 0n || p.sell >= s.deposits) return plan;
+  const sell = min(s.deposits, (p.sell * (fromSwaps + shortBy) * (BPS + 20n)) / (fromSwaps * BPS));
+  return planSwapDownRounds({ ...p, sell }, account, s, conversion);
+}
+
+async function planSwapDownRounds(
+  p: SafeLeverageDownParams,
+  account: Address,
+  s: MarketState,
+  conversion: SwapConversion,
+): Promise<SafeLeveragePlan> {
+  const { market } = p;
+  const collateral = market.collateral as Address;
+  const margin = swapRoundMarginBps(market);
+  const slippage = slippageBps(p.slippagePerc);
+  if (p.sell <= 0n) throw new SafeLeverageError("Nothing to sell.");
+  if (p.sell > s.deposits) throw new SafeLeverageError("That's more than your deposited collateral.");
+  if (p.extraDola > s.debt) throw new SafeLeverageError("The extra DOLA repaid exceeds your debt.");
+  const deadline = (await chainTime()) + SAFE_SWAP_VALIDITY_S;
+
+  const marketAddress = market.address as Address;
+  const repayCall = (amount: bigint) =>
+    contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "repay", args: [account, amount] });
+  // the batch's calls, as the rounds are sized: each round's swap is checked after them
+  const done: TxCall[] = p.extraDola > 0n ? [repayCall(p.extraDola)] : [];
+  const checkApprovals = (router: Address) => [
+    ...(conversion.redeem ? [approveAll(collateral, conversion.redeem.spender)] : []),
+    approveAll(conversion.token, router),
+    approveAll(DOLA, marketAddress),
+  ];
+
+  let deposits = s.deposits;
+  let debt = s.debt - p.extraDola;
+  let remaining = p.sell;
+  let swapped = 0n;
+  let quoted = 0n;
+  let aggregator: string | undefined;
+  const rounds: SwapRound[] = [];
+  const repays: bigint[] = [];
+  while (remaining > 0n) {
+    if (rounds.length >= SAFE_MAX_SWAP_ROUNDS) {
+      throw new SafeLeverageError(
+        `This takes more than ${SAFE_MAX_SWAP_ROUNDS} withdraw-and-swap rounds, too many for one Safe transaction: deleverage in smaller steps, or repay some debt from the wallet first.`,
+      );
+    }
+    const room = withdrawRoom(s, deposits, debt, margin);
+    if (room <= 0n) {
+      throw new SafeLeverageError("Your debt leaves no collateral to withdraw: repay some debt from the wallet first.");
+    }
+    const amount = min(remaining, room);
+    // withdrawn, redeemed for the underlying where that's what's swapped
+    const out = [
+      contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "withdraw", args: [amount] }),
+      ...(conversion.redeem ? [conversion.redeem.call(amount)] : []),
+    ];
+    // what the round sells: the collateral withdrawn, or the underlying it redeems for at least
+    const round = await quoteSwapRound({
+      sellToken: conversion.token,
+      buyToken: DOLA,
+      amount: conversion.tokenFor(amount),
+      swappedBefore: swapped,
+      quotedBefore: quoted,
+      slippageBps: slippage,
+      account,
+      deadline,
+      aggregator,
+      check: swapCheck(account, DOLA, checkApprovals, () => [...done, ...out]),
+    });
+    const repay = min(round.minOut, debt);
+    rounds.push(round);
+    repays.push(repay);
+    done.push(...out, round.call, ...(repay > 0n ? [repayCall(repay)] : []));
+    aggregator = round.aggregator;
+    deposits -= amount;
+    remaining -= amount;
+    swapped += round.amountIn;
+    quoted = round.quotedUpTo;
+    debt -= repay;
+  }
+
+  const repaid = p.extraDola + repays.reduce((sum, repay) => sum + repay, 0n);
+  const steps: TxStep[] = [
+    ...(conversion.redeem ? [approval(collateral, conversion.redeem.spender, p.sell)] : []),
+    ...routerApprovals(conversion.token, rounds),
+    approval(DOLA, marketAddress, repaid),
+    ...done,
+  ];
+  return {
+    rounds: rounds.length,
+    steps,
+    minOut: rounds.reduce((sum, round) => sum + round.minOut, 0n),
+    repaid,
+    swap: swapInfo(
+      rounds,
+      repays,
+      deadline,
+      { decimals: 18, symbol: "DOLA" },
+      {
+        dola: rounds.reduce((sum, round) => sum + round.expectedOut, 0n),
+        collateral: p.sell,
+        collateralDecimals: market.decimals ?? 18,
+      },
+    ),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Simulation
 // ---------------------------------------------------------------------------
 
@@ -499,11 +1224,28 @@ const MULTICALL3_ABI = parseAbi([
 // an address with nothing, as the simulated sender
 const SIMULATION_SENDER = "0x000000000000000000000000000000000000dEaD" as Address;
 
+// The simulations put other code at the Safe's address, which not every RPC takes:
+// the configured one, then a public one that does. Without them a batch of swaps,
+// its minimums and recipients unchecked, isn't proposed.
+const simulationClient = createPublicClient({
+  chain: mainnet,
+  transport: fallback([http(process.env.NEXT_PUBLIC_RPC_URL_MAINNET || undefined), http("https://ethereum-rpc.publicnode.com")]),
+});
+const UNSIMULATED =
+  "The Safe's swaps can't be simulated right now, and they're only proposed once checked: try again in a moment.";
+
+/** The chain's time, unix seconds: KyberSwap's deadline goes by it, not by this computer's clock. */
+async function chainTime(): Promise<number> {
+  const block = await simulationClient.getBlock().catch(() => undefined);
+  if (!block) throw new SafeLeverageError(UNSIMULATED);
+  return Number(block.timestamp);
+}
+
 const codeCache = new Map<Address, Promise<Hex | undefined>>();
 function codeOf(address: Address) {
   const cached = codeCache.get(address);
   if (cached) return cached;
-  const code = getPublicClient(wagmiConfig).getCode({ address });
+  const code = simulationClient.getCode({ address });
   // read again next time if the RPC failed
   code.catch(() => codeCache.delete(address));
   codeCache.set(address, code);
@@ -512,9 +1254,22 @@ function codeOf(address: Address) {
 
 /** The batch's calls, every approval in it (the simulation doesn't read allowances). */
 function stepsToCalls(steps: TxStep[]): TxCall[] {
+  // as sendTxCalls sends them: one approval per token and spender, at the first one,
+  // for all they pull (another approve would replace the allowance, not add to it)
+  const keyOf = (token: Address, spender: Address) => `${token}:${spender}`.toLowerCase();
+  const totals = new Map<string, bigint>();
+  for (const step of steps) {
+    if (!("approve" in step)) continue;
+    const key = keyOf(step.approve.token, step.approve.spender);
+    totals.set(key, (totals.get(key) ?? 0n) + step.approve.amount);
+  }
   return steps.flatMap((step) => {
     if ("approve" in step) {
-      const { token, spender, amount } = step.approve;
+      const { token, spender } = step.approve;
+      const key = keyOf(token, spender);
+      const amount = totals.get(key);
+      if (amount === undefined) return [];
+      totals.delete(key);
       return amount > 0n
         ? [{ to: token, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [spender, amount] }) }]
         : [];
@@ -552,7 +1307,7 @@ const revertReason = (data: Hex) => {
 
 /** Which of the calls fails first when the Safe makes them, and why: Multicall3's code in the Safe's place. */
 async function findFailingCall(safe: Address, calls: TxCall[]) {
-  const client = getPublicClient(wagmiConfig);
+  const client = simulationClient;
   const code = await codeOf(MULTICALL3);
   if (!code) return undefined;
   const { data } = await client.call({
@@ -575,10 +1330,11 @@ async function findFailingCall(safe: Address, calls: TxCall[]) {
  * Runs the batch as the Safe would, on the latest block: the Safe's code swapped
  * for MultiSendCallOnly's, which makes the calls from the Safe's address. Throws a
  * SafeLeverageError naming the first call that fails. Returns the gas it takes, or
- * undefined when the RPC can't simulate (no state overrides): it's sent unchecked.
+ * undefined when no RPC can simulate (no state overrides): a batch without swaps is
+ * then sent unchecked, one with swaps isn't sent (see checkedSafePlan).
  */
 export async function simulateSafeBatch(safe: Address, steps: TxStep[]): Promise<bigint | undefined> {
-  const client = getPublicClient(wagmiConfig);
+  const client = simulationClient;
   const code = await codeOf(MULTISEND_CALL_ONLY).catch(() => undefined);
   if (!code) return undefined;
   const calls = stepsToCalls(steps);
@@ -597,7 +1353,7 @@ export async function simulateSafeBatch(safe: Address, steps: TxStep[]): Promise
     const failing = await findFailingCall(safe, calls).catch(() => undefined);
     throw new SafeLeverageError(
       failing
-        ? `The batch would fail at its call ${failing.index + 1} of ${calls.length} (${calls[failing.index].write?.functionName ?? "approve"}): ${failing.reason}.`
+        ? `The batch would fail at its call ${failing.index + 1} of ${calls.length} (${callName(calls[failing.index])}): ${failing.reason}.`
         : "The batch would fail as it is now: try again in a moment, or change the amount.",
     );
   }
@@ -607,9 +1363,81 @@ export async function simulateSafeBatch(safe: Address, steps: TxStep[]): Promise
   return gas;
 }
 
-/** A plan, simulated: what the form shows before it's proposed. */
+// the batch's calls carry their function's name, but its approvals and swaps
+const callName = (call: TxCall) =>
+  call.write?.functionName ?? (call.data.startsWith("0x095ea7b3") ? "approve" : "swap");
+
+// Multicall3's clock: whether the RPC runs a call at the block time it's given
+const BLOCK_TIME_ABI = parseAbi(["function getCurrentBlockTimestamp() view returns (uint256)"]);
+let futureCalls: Promise<boolean> | undefined;
+function rpcCallsAhead(): Promise<boolean> {
+  futureCalls ??= (async () => {
+    const time = BigInt(Math.floor(Date.now() / 1000) + 3600);
+    const { data } = await simulationClient.call({
+      to: MULTICALL3,
+      data: encodeFunctionData({ abi: BLOCK_TIME_ABI, functionName: "getCurrentBlockTimestamp" }),
+      blockOverrides: { time },
+    });
+    return !!data && decodeFunctionResult({ abi: BLOCK_TIME_ABI, functionName: "getCurrentBlockTimestamp", data }) === time;
+  })().catch(() => {
+    // asked again next time: the RPC failing isn't an answer
+    futureCalls = undefined;
+    return false;
+  });
+  return futureCalls;
+}
+
+/**
+ * Until when a swapping batch still goes through, in unix seconds: run as the Safe
+ * at its swap data's deadline and, failing there, at earlier times (Enso's swap
+ * data can expire within minutes). Prices are today's in every run, so what this
+ * finds is swap data expiring. Undefined when the RPC can't run calls ahead in time.
+ */
+async function swapBatchValidUntil(safe: Address, steps: TxStep[], deadline: number): Promise<number | undefined> {
+  if (!(await rpcCallsAhead())) return undefined;
+  const code = await codeOf(MULTISEND_CALL_ONLY).catch(() => undefined);
+  if (!code) return undefined;
+  const client = simulationClient;
+  const data = encodeMultiSend(stepsToCalls(steps));
+  const now = await chainTime();
+  const last = deadline - 10;
+  const times = [last, now + 480, now + 360, now + 240, now + 120, now + 60].filter(
+    (time, i, all) => time > now && time <= last && all.indexOf(time) === i,
+  );
+  for (const time of times) {
+    try {
+      await client.call({
+        account: SIMULATION_SENDER,
+        to: safe,
+        data,
+        stateOverride: [{ address: safe, code }],
+        blockOverrides: { time: BigInt(time) },
+      });
+      return time;
+    } catch (error) {
+      // the RPC failing: it can't tell
+      if (!(error instanceof BaseError) || !error.walk((e) => e instanceof ExecutionRevertedError)) return undefined;
+    }
+  }
+  throw new SafeLeverageError("The swap quotes expire within a minute, too soon for a Safe to execute them: try again.");
+}
+
+/**
+ * Until when a plan's batch is to be executed, in unix seconds: as simulated, else
+ * KyberSwap's deadline, or 2 minutes for Enso, whose routes can expire sooner, to be
+ * safe. KyberSwap's batches revert past it; Enso's can still go through, at the
+ * minimums set from their quotes.
+ */
+export const safeSwapExpiry = (swap: SafeSwapInfo) =>
+  swap.validUntil ?? (swap.aggregator === "kyberswap" ? swap.deadline : swap.quotedAt + 120);
+
+/** A plan, simulated: what the form shows before it's proposed. Its swaps, if any, simulated ahead in time too. */
 export async function checkedSafePlan(plan: SafeLeveragePlan, account = requireAccount()): Promise<SafeLeveragePlan> {
-  return { ...plan, gas: await simulateSafeBatch(account, plan.steps) };
+  const gas = await simulateSafeBatch(account, plan.steps);
+  if (!plan.swap) return { ...plan, gas };
+  // swaps' minimums and recipients are only known good simulated
+  if (gas === undefined) throw new SafeLeverageError(UNSIMULATED);
+  return { ...plan, gas, swap: { ...plan.swap, validUntil: await swapBatchValidUntil(account, plan.steps, plan.swap.deadline) } };
 }
 
 // ---------------------------------------------------------------------------
@@ -619,18 +1447,39 @@ export async function checkedSafePlan(plan: SafeLeveragePlan, account = requireA
 const NEEDS_BATCH =
   "A Safe leverages in one batched transaction, and this connection can't batch: connect the Safe with the wallet list's Safe (WalletConnect), or open FiRM as a Safe App.";
 
+// the plan, simulated, proposed as one batch; one with swaps, followed with its expiry.
+// Sized again as it's sent, it can't fall short of the minimum shown past the
+// slippage: the form then shows the new figures, for the user to check first
+async function proposePlan(
+  plan: SafeLeveragePlan,
+  account: Address,
+  shown: { minOut?: bigint; slippagePerc: string },
+): Promise<Hash> {
+  if (shown.minOut !== undefined && plan.minOut < lessBps(shown.minOut, slippageBps(shown.slippagePerc))) {
+    const queries = getQueryClient();
+    void queries.invalidateQueries({ queryKey: ["firm", "safe-leverage-up"] });
+    void queries.invalidateQueries({ queryKey: ["firm", "safe-leverage-down"] });
+    throw new SafeLeverageError("Prices moved since the figures shown: check the new ones, then try again.");
+  }
+  const checked = await checkedSafePlan(plan, account);
+  const expiresAt = checked.swap ? safeSwapExpiry(checked.swap) * 1000 : undefined;
+  return sendTxCalls(checked.steps, { batchOnly: NEEDS_BATCH, expiresAt });
+}
+
 /** Leverage up from a Safe: sized again on the chain as it's sent, simulated, then proposed as one batch. */
 export async function txSafeLeverageUp(params: SafeLeverageUpParams): Promise<Hash> {
   const account = requireAccount();
-  const plan = await planSafeLeverageUp(params, account);
-  await simulateSafeBatch(account, plan.steps);
-  return sendTxCalls(plan.steps, { batchOnly: NEEDS_BATCH });
+  return proposePlan(await planSafeLeverageUp(params, account), account, {
+    minOut: params.shownMinOut,
+    slippagePerc: params.slippagePerc,
+  });
 }
 
 /** Deleverage from a Safe, the same way. */
 export async function txSafeLeverageDown(params: SafeLeverageDownParams): Promise<Hash> {
   const account = requireAccount();
-  const plan = await planSafeLeverageDown(params, account);
-  await simulateSafeBatch(account, plan.steps);
-  return sendTxCalls(plan.steps, { batchOnly: NEEDS_BATCH });
+  return proposePlan(await planSafeLeverageDown(params, account), account, {
+    minOut: params.shownMinOut,
+    slippagePerc: params.slippagePerc,
+  });
 }

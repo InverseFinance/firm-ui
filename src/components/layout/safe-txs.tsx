@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowUpRight, ShieldCheck, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import {
   getSafeHistoryUrl,
   getSafeQueueUrl,
@@ -62,6 +63,33 @@ function statusText(tx: SafeTx) {
 
 const openTab = (url: string) => () => window.open(url, "_blank");
 
+/** The time its owners have left to execute it, its swap data expiring then. */
+function ExpiryCountdown({ expiresAt }: { expiresAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (time >= expiresAt) clearInterval(timer);
+    }, 1_000);
+    return () => clearInterval(timer);
+  }, [expiresAt]);
+
+  const left = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  if (!left) {
+    return (
+      <p className="mt-1 text-xs text-destructive">
+        Its swap quotes expired: reject it in your Safe, then try again.
+      </p>
+    );
+  }
+  return (
+    <p className={cn("mt-1 text-xs tabular-nums", left <= 120 ? "text-warning" : "text-muted-foreground")}>
+      Execute within {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}: its swap quotes expire then
+    </p>
+  );
+}
+
 function SafeTxCard({ tx }: { tx: SafeTx }) {
   return (
     <div className="flex items-start gap-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg">
@@ -69,6 +97,8 @@ function SafeTxCard({ tx }: { tx: SafeTx }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{tx.label}</p>
         <p className="text-xs text-muted-foreground">{statusText(tx)}</p>
+        {/* once its execution is sent, its block decides */}
+        {!!tx.expiresAt && tx.status !== "executing" && <ExpiryCountdown expiresAt={tx.expiresAt} />}
         <a
           // its own page once the service knows it as a Safe tx (its hash may be the executing tx's)
           href={tx.nonce === undefined ? getSafeQueueUrl(tx.safe) : getSafeTxUrl(tx.safe, tx.hash)}

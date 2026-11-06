@@ -202,10 +202,14 @@ async function resolveApprovals(steps: TxStep[], owner: Address, inOneTx: boolea
   return calls;
 }
 
-/** The Safe now has it in its queue: followed until its owners execute it (SafeTxs reports how it went). */
-function followSafe(hash: Hash, safe: Address, threshold?: number): Promise<Hash> {
-  const key = trackSafeTx({ hash, safe, label: currentTxLabel() ?? "Transaction" });
-  emitSafeProposal({ key, safe, hash, threshold });
+/**
+ * The Safe now has it in its queue: followed until its owners execute it (SafeTxs
+ * reports how it went). `expiresAt` (ms): when it's to be executed by, e.g. its
+ * swap quotes expiring, which SafeTxs counts down to.
+ */
+function followSafe(hash: Hash, safe: Address, threshold?: number, expiresAt?: number): Promise<Hash> {
+  const key = trackSafeTx({ hash, safe, label: currentTxLabel() ?? "Transaction", expiresAt });
+  emitSafeProposal({ key, safe, hash, threshold, expiresAt });
   return waitForSafeTx(key);
 }
 
@@ -242,8 +246,8 @@ async function confirmTx(hash: Hash, account: Address, maybeSafe: boolean): Prom
   }
 }
 
-/** A batch the wallet ran as one transaction, to its receipt; `maybeSafe` as for confirmTx. */
-async function confirmBatch(id: string, account: Address, maybeSafe: boolean): Promise<Hash> {
+/** A batch the wallet ran as one transaction, to its receipt; `maybeSafe` as for confirmTx, `expiresAt` as for followSafe. */
+async function confirmBatch(id: string, account: Address, maybeSafe: boolean, expiresAt?: number): Promise<Hash> {
   let status: Awaited<ReturnType<typeof waitForCallsStatus>>;
   try {
     status = await waitForCallsStatus(wagmiConfig, { id, timeout: maybeSafe ? 60_000 : 10 * 60_000 });
@@ -251,8 +255,8 @@ async function confirmBatch(id: string, account: Address, maybeSafe: boolean): P
     if (maybeSafe && err instanceof WaitForCallsStatusTimeoutError) {
       const safe = await fetchSafeAccount(account).catch(() => undefined);
       // a Safe's batch id is its safeTxHash
-      if (safe) return followSafe(id as Hash, account, safe.threshold);
-      return confirmBatch(id, account, safe === undefined);
+      if (safe) return followSafe(id as Hash, account, safe.threshold, expiresAt);
+      return confirmBatch(id, account, safe === undefined, expiresAt);
     }
     throw err;
   }
@@ -274,8 +278,13 @@ async function confirmBatch(id: string, account: Address, maybeSafe: boolean): P
  *
  * `batchOnly`: the calls only work together (e.g. a Safe's leverage loop), so
  * they're never sent one by one; the message says why when the wallet can't batch.
+ * `expiresAt` (ms): when the batch's swap quotes expire, for a Safe's owners to
+ * execute it before.
  */
-export async function sendTxCalls(steps: TxStep[], { batchOnly }: { batchOnly?: string } = {}): Promise<Hash> {
+export async function sendTxCalls(
+  steps: TxStep[],
+  { batchOnly, expiresAt }: { batchOnly?: string; expiresAt?: number } = {},
+): Promise<Hash> {
   const { address: account, connector } = getAccount(wagmiConfig);
   if (!account) throw new Error("Wallet not connected");
 
@@ -303,7 +312,9 @@ export async function sendTxCalls(steps: TxStep[], { batchOnly }: { batchOnly?: 
       forceAtomic: true,
     });
     // a Safe's batch id is its safeTxHash
-    return isSafe ? followSafe(id as Hash, account, threshold) : confirmBatch(id, account, safe === undefined);
+    return isSafe
+      ? followSafe(id as Hash, account, threshold, expiresAt)
+      : confirmBatch(id, account, safe === undefined, expiresAt);
   }
 
   let last: Hash | undefined;

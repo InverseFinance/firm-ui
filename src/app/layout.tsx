@@ -66,9 +66,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <link rel="apple-touch-icon" href="https://inverse.finance/assets/apple-touch.png" />
         <link rel="icon" type="image/png" href="https://www.inverse.finance/assets/v2/dola-small.png"></link>
-        <script
-          src={`/blockaid.js`}
-        />
         <script dangerouslySetInnerHTML={{ __html: SKIN_INIT }} />
          <script
             async

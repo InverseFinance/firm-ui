@@ -135,21 +135,50 @@ export function SellCollateralModal({
 
   // a Safe's rounds, once the sale is sized
   const { isSafe } = useMultisig(market.borrowController);
+  // clearing the debt: the Safe's rounds sell more if their swaps give less than quoted
   const safeParams = useMemo(
     () =>
       isSafe && open && amount && !quoting
-        ? { market, aleData, sell: parseUnits(amount, decimals), extraDola: 0n, slippagePerc: slippage }
+        ? { market, aleData, sell: parseUnits(amount, decimals), extraDola: 0n, slippagePerc: slippage, repayAll: !isExit }
         : null,
-    [isSafe, open, amount, quoting, market, aleData, decimals, slippage],
+    [isSafe, open, amount, quoting, market, aleData, decimals, slippage, isExit],
   );
   const safe = useSafeLeverageDownPlan(safeParams);
   const waitingForSafePlan = !!safeParams && !safe.error && (safe.isLoading || !safe.plan);
+  // a Safe's swaps go through routes still valid when its owners execute them: what
+  // they sell, give and repay, and their impact, are its plan's, not the engine's quote's
+  const safeSwap = safeParams && !safe.isLoading ? safe.plan?.swap : undefined;
+  const shown =
+    safeSwap && safe.plan
+      ? {
+          collateral: safeSwap.collateral,
+          dolaOut: safeSwap.dola,
+          minDolaOut: Number(formatUnits(safe.plan.minOut, 18)),
+          debtRepaid: Number(formatUnits(safe.plan.repaid, 18)),
+          toWallet: safeSwap.idle,
+          impact:
+            dolaMarketPrice !== undefined
+              ? swapPriceImpact("down", safeSwap.dola, safeSwap.collateral, market.price, dolaMarketPrice)
+              : undefined,
+        }
+      : { collateral, dolaOut, minDolaOut, debtRepaid, toWallet, impact: priceImpact };
+  // the Safe's rounds, sized up once already, still repaying short of the whole debt
+  const safeLeavesDebt = !isExit && !!safeSwap && !!safe.plan && safe.plan.repaid < position.debtRaw;
 
   function submit() {
     if (!amount) return;
     run(copy.action, () =>
       isSafe
-        ? txSafeLeverageDown({ market, aleData, sell: parseUnits(amount, decimals), extraDola: 0n, slippagePerc: slippage })
+        ? txSafeLeverageDown({
+            market,
+            aleData,
+            sell: parseUnits(amount, decimals),
+            extraDola: 0n,
+            slippagePerc: slippage,
+            repayAll: !isExit,
+            // what it's sized again to can't fall short of what the dialog shows
+            shownMinOut: safe.isLoading ? undefined : safe.plan?.minOut,
+          })
         : txLeverageDown(market, aleData, amount, minDolaOut, "0", slippage),
     );
   }
@@ -181,25 +210,25 @@ export function SellCollateralModal({
               {!isExit && (
                 <ImpactRow
                   label="Collateral sold"
-                  value={`≈ ${formatNumber(collateral, 4)} ${market.name}`}
+                  value={`≈ ${formatNumber(shown.collateral, 4)} ${market.name}`}
                   loading={quoting}
                 />
               )}
               <ImpactRow
                 label="Quote"
-                value={`≈ ${collateral ? formatNumber(dolaOut / collateral, 4) : "n/a"} DOLA per ${market.underlying.symbol}`}
+                value={`≈ ${shown.collateral ? formatNumber(shown.dolaOut / shown.collateral, 4) : "n/a"} DOLA per ${market.underlying.symbol}`}
                 loading={quoting}
               />
-              <PriceImpactRow label="Price impact" impact={priceImpact} loading={quoting || dolaPriceLoading} />
+              <PriceImpactRow label="Price impact" impact={shown.impact} loading={quoting || dolaPriceLoading} />
               <ImpactRow
                 label="DOLA from collateral sale"
-                value={`≈ ${formatNumber(dolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
+                value={`≈ ${formatNumber(shown.dolaOut, 2)} (min ${formatNumber(shown.minDolaOut, 2)})`}
                 loading={quoting}
               />
-              <ImpactRow label="Debt repaid" value={`≈ ${formatNumber(debtRepaid, 2)}`} loading={quoting} />
+              <ImpactRow label="Debt repaid" value={`≈ ${formatNumber(shown.debtRepaid, 2)}`} loading={quoting} />
               <ImpactRow
                 label="DOLA sent to your wallet"
-                value={`≈ ${formatNumber(toWallet, 2)}`}
+                value={`≈ ${formatNumber(shown.toWallet, 2)}`}
                 loading={quoting}
               />
             </div>
@@ -207,19 +236,25 @@ export function SellCollateralModal({
             <PositionSummary
               market={market}
               position={position}
-              depositsDelta={-collateral}
-              debtDelta={-debtRepaid}
+              depositsDelta={-shown.collateral}
+              debtDelta={-shown.debtRepaid}
               accountDbr={accountDbr}
             />
 
             {error && (
               <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
             )}
-            <PriceImpactWarning impact={priceImpact} />
+            <PriceImpactWarning impact={shown.impact} />
             {shortfall && (
               <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
                 Selling all your {market.name} wouldn&apos;t repay your whole debt at the current quote.
                 Repay part of it from your wallet first, then clear the rest.
+              </p>
+            )}
+            {safeLeavesDebt && (
+              <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
+                At the Safe&apos;s swap prices this repays ≈ {formatNumber(shown.debtRepaid, 2)} of your{" "}
+                {formatNumber(position.debt, 2)} DOLA debt: the rest stays to repay from your Safe afterwards.
               </p>
             )}
             {safeParams && !error && !shortfall && (

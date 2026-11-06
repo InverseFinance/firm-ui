@@ -82,17 +82,21 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
             action: viewTx(hash),
           });
         },
-        onSafeProposal: ({ safe: safeAddress, hash, threshold }) => {
+        onSafeProposal: ({ safe: safeAddress, hash, threshold, expiresAt }) => {
           viaSafe = true;
           setWaitingForSafe(true);
+          const goesThrough =
+            threshold && threshold > 1
+              ? `It goes through once ${threshold} owners have signed it and one executes it`
+              : "It goes through once it's executed in your Safe";
           toast.info(`${label} sent to your Safe`, {
             id: toastId,
-            description:
-              threshold && threshold > 1
-                ? `It goes through once ${threshold} owners have signed it and one executes it.`
-                : "It goes through once it's executed in your Safe.",
+            // a batch with swaps is to be executed before its swap quotes expire
+            description: expiresAt
+              ? `${goesThrough}, before ${new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: its swap quotes expire then.`
+              : `${goesThrough}.`,
             action: { label: "View in Safe", onClick: () => window.open(getSafeTxUrl(safeAddress, hash), "_blank") },
-            duration: 10_000,
+            duration: expiresAt ? 20_000 : 10_000,
           });
         },
       });

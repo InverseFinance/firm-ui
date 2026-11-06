@@ -19,6 +19,7 @@ import {
   checkedSafePlan,
   planSafeLeverageDown,
   planSafeLeverageUp,
+  supportsSwapRounds,
   type SafeLeverageDownParams,
   type SafeLeveragePlan,
   type SafeLeverageUpParams,
@@ -26,6 +27,10 @@ import {
 import type { FirmMarket } from "@/types/firm";
 
 type SafePlanState = { plan: SafeLeveragePlan | undefined; error: string | undefined; isLoading: boolean };
+
+// a plan with swaps asks the aggregators a few times per round: sized again less often
+const planRefetchInterval = (params: { market: FirmMarket; aleData: AleData } | null) =>
+  params && supportsSwapRounds(params.market, params.aleData) ? 60_000 : 30_000;
 
 // a sizing that can't be done says why; anything else (the RPC...) is a retry away
 const safePlanError = (error: unknown) =>
@@ -50,6 +55,7 @@ export function useSafeLeverageUpPlan(params: SafeLeverageUpParams | null): Safe
       params?.market.address,
       params?.initialDeposit.toString(),
       params?.depositIsDola,
+      params?.depositIsUnderlying,
       params?.borrow.toString(),
       params?.dbrDays,
       params?.slippagePerc,
@@ -57,7 +63,7 @@ export function useSafeLeverageUpPlan(params: SafeLeverageUpParams | null): Safe
     enabled: !!params && !!address,
     queryFn: async () => checkedSafePlan(await planSafeLeverageUp(params!, address!), address!),
     staleTime: 20_000,
-    refetchInterval: 30_000,
+    refetchInterval: planRefetchInterval(params),
     retry: false,
     placeholderData: keepPreviousData,
   });
@@ -78,12 +84,13 @@ export function useSafeLeverageDownPlan(params: SafeLeverageDownParams | null): 
       params?.market.address,
       params?.sell.toString(),
       params?.extraDola.toString(),
+      params?.repayAll,
       params?.slippagePerc,
     ],
     enabled: !!params && !!address,
     queryFn: async () => checkedSafePlan(await planSafeLeverageDown(params!, address!), address!),
     staleTime: 20_000,
-    refetchInterval: 30_000,
+    refetchInterval: planRefetchInterval(params),
     retry: false,
     placeholderData: keepPreviousData,
   });
