@@ -249,6 +249,25 @@ const EXECUTION_MARGIN_BLOCKS = 64n;
 // the widest log query sent
 const LOG_RANGE_BLOCKS = 10_000n;
 
+/**
+ * How a Safe's execution in a transaction went, from its event in the logs: a Safe
+ * below 1.3, or one given a safeTxGas or a gas price, executes a failing tx without
+ * reverting, its receipt a success all the same. Undefined when the Safe executed
+ * nothing there.
+ */
+export function safeExecutionStatus(
+  logs: readonly { address: string; topics: readonly string[] }[] | undefined,
+  safe: Address,
+): "success" | "failed" | undefined {
+  // the last one: a Safe tx executed inside it logs its event first
+  const event = logs?.findLast((log) => {
+    const topic = log.topics[0]?.toLowerCase();
+    return log.address.toLowerCase() === safe.toLowerCase() && (topic === EXECUTION_SUCCESS || topic === EXECUTION_FAILURE);
+  });
+  if (!event) return undefined;
+  return event.topics[0]?.toLowerCase() === EXECUTION_SUCCESS ? "success" : "failed";
+}
+
 // how a Safe tx went and the tx that executed it, from the Safe's event for it since it was sent
 async function findExecution(tx: SafeTx): Promise<Partial<SafeTx> | undefined> {
   const client = getPublicClient(wagmiConfig);
@@ -294,7 +313,11 @@ export async function pollSafeTxOnChain(tx: SafeTx): Promise<Partial<SafeTx>> {
       getTransactionReceipt(wagmiConfig, { hash }).catch(() => undefined),
       getTransaction(wagmiConfig, { hash }).catch(() => undefined),
     ]);
-    if (receipt) return { status: receipt.status === "success" ? "success" : "failed", txHash: receipt.transactionHash };
+    if (receipt) {
+      // the Safe's event over the receipt's status, a success for a failed execution too
+      const status = safeExecutionStatus(receipt.logs, tx.safe) ?? (receipt.status === "success" ? "success" : "failed");
+      return { status, txHash: receipt.transactionHash };
+    }
     if (sent) Object.assign(update, { status: "executing", txHash: sent.hash, missingSince: undefined });
     // dropped, or replaced in the owner's wallet (sped up...): its hash is the only one known
     else if (tx.status === "executing") update.missingSince = tx.missingSince ?? Date.now();

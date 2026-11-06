@@ -31,7 +31,7 @@ import { mainnet } from "wagmi/chains";
 import { wagmiConfig } from "@/lib/wagmi";
 import { ERC20_ABI } from "@/config/abis";
 import { getQueryClient } from "@/lib/query-client";
-import { fetchSafeAccount, trackSafeTx, waitForSafeTx } from "@/lib/safe";
+import { fetchSafeAccount, safeExecutionStatus, SafeTxError, trackSafeTx, waitForSafeTx } from "@/lib/safe";
 import { SAFE_WALLETCONNECT_ID } from "@/lib/safe-walletconnect";
 import { currentTxLabel, emitSafeProposal, emitTxHash } from "@/lib/tx-events";
 
@@ -228,6 +228,8 @@ async function confirmTx(hash: Hash, account: Address, maybeSafe: boolean): Prom
     });
     if (replacement) throw new Error(replacement === "cancelled" ? "Cancelled in your wallet" : "Replaced in your wallet by another transaction");
     if (receipt.status !== "success") throw new Error("Transaction reverted");
+    // a Safe the RPC couldn't tell, executed at once: its execution can fail without the tx reverting
+    if (safeExecutionStatus(receipt.logs, account) === "failed") throw new SafeTxError("failed", receipt.transactionHash);
     return receipt.transactionHash;
   } catch (err) {
     if (maybeSafe && err instanceof WaitForTransactionReceiptTimeoutError) {
@@ -257,6 +259,10 @@ async function confirmBatch(id: string, account: Address, maybeSafe: boolean): P
   const hash = status.receipts?.[status.receipts.length - 1]?.transactionHash;
   if (hash) emitTxHash(hash);
   if (status.status !== "success") throw new Error("Transaction reverted");
+  // the same, when the wallet's receipts carry their logs
+  if (status.receipts?.some((receipt) => safeExecutionStatus(receipt.logs, account) === "failed")) {
+    throw new SafeTxError("failed", hash);
+  }
   return hash ?? (id as Hash);
 }
 
