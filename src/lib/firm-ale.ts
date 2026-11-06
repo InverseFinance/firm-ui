@@ -234,7 +234,49 @@ export type LeverageImpact = {
   collateralAmount: number; // collateral acquired (up) or withdrawn (down)
   errorMsg?: string;
   bestProxyName?: string;
+  /** priced at the oracle because the pool couldn't be read: no real rate, so no price impact */
+  oracleEstimate?: boolean;
 };
+
+/** A swap's price impact. */
+export type PriceImpact = {
+  /** value received over value given, less one, in percent: negative is a loss */
+  perc: number;
+  /** the same difference in USD */
+  usd: number;
+};
+
+/** Loss, in percent of the value swapped, from which a price impact is flagged... */
+export const PRICE_IMPACT_WARN_PERC = 1;
+/** ...and from which it's flagged as high. */
+export const PRICE_IMPACT_HIGH_PERC = 3;
+
+export type PriceImpactLevel = "low" | "medium" | "high";
+
+export function priceImpactLevel(perc: number): PriceImpactLevel {
+  return -perc >= PRICE_IMPACT_HIGH_PERC ? "high" : -perc >= PRICE_IMPACT_WARN_PERC ? "medium" : "low";
+}
+
+/**
+ * Price impact of the swap behind a leverage (DOLA → collateral) or a deleverage
+ * (collateral → DOLA): what it returns against what it gives, the collateral at the
+ * market's oracle price and DOLA at its market price. Counting DOLA at $1 would read
+ * its distance from the peg as impact: below $1, every leverage would show a loss
+ * and every deleverage a gain. Undefined unless both sides have a value.
+ */
+export function swapPriceImpact(
+  direction: "up" | "down",
+  dolaAmount: number,
+  collateralAmount: number,
+  collateralPrice: number,
+  dolaMarketPrice: number,
+): PriceImpact | undefined {
+  const dolaUsd = dolaAmount * dolaMarketPrice;
+  const collateralUsd = collateralAmount * collateralPrice;
+  if (!(dolaUsd > 0) || !(collateralUsd > 0)) return undefined;
+  const [given, received] = direction === "up" ? [dolaUsd, collateralUsd] : [collateralUsd, dolaUsd];
+  return { perc: (received / given - 1) * 100, usd: received - given };
+}
 
 /**
  * Leverage up: for a target leverage level, how much DOLA must be borrowed and
@@ -315,7 +357,7 @@ export async function getLeverageUpImpact(
         isManualAmount ? exactDolaAmount : (baseWorthFallback * leverageLevel - baseWorthFallback) * dolaPrice,
       );
       const totalDolaConverted = dolaAmount + (initialDepositIsDola ? initialDeposit : 0);
-      return { dolaAmount, collateralAmount: (totalDolaConverted * dolaPrice) / market.price };
+      return { dolaAmount, collateralAmount: (totalDolaConverted * dolaPrice) / market.price, oracleEstimate: true };
     }
   }
 
@@ -380,7 +422,7 @@ export async function getLeverageDownImpact(
     } catch {
       // legacy no-signer fallback: oracle-price estimate
       const dolaAmount = (collateralToWithdraw * market.price) / dolaPrice;
-      return { dolaAmount, collateralAmount: collateralToWithdraw };
+      return { dolaAmount, collateralAmount: collateralToWithdraw, oracleEstimate: true };
     }
   }
   const sellToken = swapTokenFor(market, aleData);
@@ -420,6 +462,8 @@ export type CoverDebtSale = {
   /** whether the sale's minimum out repays the whole debt — false only when even
    *  selling every last unit of collateral falls short */
   covers: boolean;
+  /** `dolaOut` is an oracle-price estimate (see `LeverageImpact`) */
+  oracleEstimate?: boolean;
   errorMsg?: string;
 };
 
@@ -446,7 +490,7 @@ export async function getCollateralToCoverDebt(
   const target = debt * (1 + coverDebtMargin(market));
   // rounded up at 8 places at most; everything goes in as the exact balance so
   // rounding can't ask the escrow for more than it holds
-  const sale = (collateral: number, dolaOut: number, covers: boolean): CoverDebtSale => {
+  const sale = (collateral: number, impact: LeverageImpact, covers: boolean): CoverDebtSale => {
     const places = Math.min(decimals, 8);
     const rounded = (Math.ceil(collateral * 10 ** places) / 10 ** places).toFixed(places);
     const sellsAll = parseFloat(rounded) >= deposits;
@@ -457,8 +501,9 @@ export async function getCollateralToCoverDebt(
           ? rounded.replace(/\.?0+$/, "")
           : rounded,
       collateral: sellsAll ? deposits : collateral,
-      dolaOut,
+      dolaOut: impact.dolaAmount,
       covers,
+      oracleEstimate: impact.oracleEstimate,
     };
   };
 
@@ -471,8 +516,8 @@ export async function getCollateralToCoverDebt(
     const minOut = impact.dolaAmount * slipFactor;
     // the oracle guess is only a starting point, an amount counts once a quote
     // for exactly that size confirms it
-    if (round > 0 && minOut >= target) return sale(collateral, impact.dolaAmount, true);
-    if (collateral >= deposits) return sale(deposits, impact.dolaAmount, minOut >= debt);
+    if (round > 0 && minOut >= target) return sale(collateral, impact, true);
+    if (collateral >= deposits) return sale(deposits, impact, minOut >= debt);
     // the nudge stays well under the margin, or it would be the real overshoot
     collateral = Math.min(deposits, collateral * (target / minOut) * 1.0001);
   }

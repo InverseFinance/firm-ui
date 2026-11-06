@@ -27,11 +27,16 @@ import {
   LeverageSlider,
   SlippageInput,
   ImpactRow,
+  PriceImpactRow,
+  PriceImpactWarning,
+  formatPriceImpactPerc,
+  formatPriceImpactUsd,
+  priceImpactTone,
 } from "@/components/markets/leverage-controls";
 import { useDolaBalance, useDolaBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
-import { useDolaPrice, useDbrPrice } from "@/hooks/use-markets";
+import { useDolaMarketPrice, useDbrPrice } from "@/hooks/use-markets";
 import {
   useAleData,
   useAleUnderlying,
@@ -75,6 +80,7 @@ import {
   maxLeverage,
   getCollateralToCoverDebt,
   coverDebtMarginText,
+  swapPriceImpact,
   type LeverageDepositAsset,
 } from "@/lib/firm-ale";
 
@@ -448,7 +454,9 @@ export function BorrowForm({
   const { address, isConnected } = useAccount();
   const dolaBalance = useDolaBalance();
   const dolaRaw = useDolaBalanceRaw();
-  const dolaPrice = useDolaPrice();
+  // DOLA's market price: sizing falls back to $1 while it loads, the price impact waits for it
+  const { price: dolaMarketPrice, isLoading: dolaPriceLoading } = useDolaMarketPrice();
+  const dolaPrice = dolaMarketPrice ?? 1;
   const { aleData } = useAleData(market);
   // vault collateral whose ALE swaps the underlying: leverage can take the underlying too
   const underlying = useAleUnderlying(market, aleData);
@@ -682,7 +690,9 @@ export function BorrowForm({
   // the slider commits on release, so a pending quote is the only stale case
   // No boost means no query runs — and a disabled query keeps reporting its
   // previous data as placeholder, which would otherwise leave the loaders up.
-  const upPending = useLeverage && canLeverageUp && hasLeverageBoost && (upLoading || overrideSettling);
+  // (only while leveraging up: the level and a typed amount outlive a switch to
+  // deleverage, where the collateral input re-keys the idle query)
+  const upPending = leverageUpActive && canLeverageUp && hasLeverageBoost && (upLoading || overrideSettling);
 
   const isValidLeverageUp = canLeverageUp && leverageUpActive && hasLeverageBoost;
   const levDola = isValidLeverageUp ? (upImpact?.dolaAmount ?? 0) : 0;
@@ -714,6 +724,24 @@ export function BorrowForm({
   const downDolaOut = leverageDownActive ? (downImpact?.dolaAmount ?? 0) : 0;
   const minDolaOut = downDolaOut * slipFactor;
   const debtReducedByDeleverage = Math.min(minDolaOut, position.debt);
+
+  // Price impact of the swap, on the amounts the tx sends (the trade the quote
+  // describes): leverage sells the borrowed DOLA, plus a DOLA deposit converted
+  // along with it, for collateral; deleverage sells collateral for DOLA.
+  const upPriceImpact =
+    isValidLeverageUp && !upPending && !upImpact?.oracleEstimate && dolaMarketPrice !== undefined
+      ? swapPriceImpact(
+          "up",
+          effectiveLevDola + (depositIsDola ? colNum : 0),
+          expectedCollateralAdded,
+          market.price,
+          dolaMarketPrice,
+        )
+      : undefined;
+  const downPriceImpact =
+    leverageDownActive && colNum > 0 && !downLoading && !downImpact?.oracleEstimate && dolaMarketPrice !== undefined
+      ? swapPriceImpact("down", downDolaOut, colNum, market.price, dolaMarketPrice)
+      : undefined;
 
   // pre-fill a deleverage that repays the whole debt: just enough collateral for
   // the sale's minimum out to cover it, with `coverDebtMargin` to spare
@@ -1177,6 +1205,15 @@ export function BorrowForm({
                         <span>Quote <span className="font-bold text-foreground">{formatNumber(quote, 4)}</span> DOLA/{market.underlying.symbol}</span>
                       )}
                     </p>
+                    {upPriceImpact && (
+                      <p>
+                        Price impact{" "}
+                        <span className={cn("font-bold", priceImpactTone(upPriceImpact))}>
+                          {formatPriceImpactPerc(upPriceImpact.perc)}
+                        </span>{" "}
+                        (≈ {formatPriceImpactUsd(upPriceImpact.usd)})
+                      </p>
+                    )}
                   </>
                 )}
               </div>
@@ -1363,6 +1400,11 @@ export function BorrowForm({
               value={`≈ ${formatNumber(downDolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
               loading={downLoading}
             />
+            <PriceImpactRow
+              label="Price impact"
+              impact={downPriceImpact}
+              loading={downLoading || dolaPriceLoading}
+            />
             <ImpactRow
               label="Debt repaid"
               value={`≈ ${formatNumber(debtReducedByDeleverage + debtNum, 2)} DOLA`}
@@ -1466,6 +1508,11 @@ export function BorrowForm({
                 value={`${formatNumber(quote, 4)} DOLA per ${market.underlying.symbol}`}
                 loading={upPending}
               />
+              <PriceImpactRow
+                label="Price impact:"
+                impact={upPriceImpact}
+                loading={upPending || dolaPriceLoading}
+              />
               <ImpactRow
                 label="DOLA borrowed for the boost:"
                 value={`${formatNumber(effectiveLevDola, 2)}`}
@@ -1518,6 +1565,7 @@ export function BorrowForm({
                 </div>
               }
             </div>
+            <PriceImpactWarning impact={upPriceImpact} />
           </div>
 
           <div className="border-t border-border/60 pt-4">
@@ -1625,6 +1673,11 @@ export function BorrowForm({
                   value={`${formatNumber(downDolaOut / colNum, 4)} DOLA per ${market.underlying.symbol}`}
                   loading={downLoading}
                 />
+                <PriceImpactRow
+                  label="Price impact:"
+                  impact={downPriceImpact}
+                  loading={downLoading || dolaPriceLoading}
+                />
                 <ImpactRow
                   label="DOLA from collateral sale:"
                   value={`≈ ${formatNumber(downDolaOut, 2)} (min ${formatNumber(minDolaOut, 2)})`}
@@ -1645,6 +1698,7 @@ export function BorrowForm({
               </div>
             )}
 
+            <PriceImpactWarning impact={downPriceImpact} />
             {/* e.g. a level that leaves less than the minimum debt — worth knowing before OK */}
             {colNum > 0 && error && <Msg tone="error">{error}</Msg>}
           </div>
@@ -1745,6 +1799,8 @@ export function BorrowForm({
       )}
 
       {error && <Msg tone="error">{error}</Msg>}
+      {/* the leverage settings may be closed, the swap's cost still shows by the button */}
+      {!error && <PriceImpactWarning impact={upPriceImpact ?? downPriceImpact} />}
       {!error && borrowingNow && autoBuyDbr && estimateFailed && (
         <Msg tone="warn">Could not estimate the DBR cost.</Msg>
       )}
