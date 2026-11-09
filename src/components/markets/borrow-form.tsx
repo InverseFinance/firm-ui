@@ -850,6 +850,10 @@ export function BorrowForm({
   const safeUp = useSafeLeverageUpPlan(upPending ? null : safeUpParams);
   const safeDown = useSafeLeverageDownPlan(safeDownParams);
   const safePlan = safeUpParams ? safeUp : safeDownParams ? safeDown : null;
+  // a Safe's rounds go once they're sized and their batch simulates: until then, as
+  // their note says, there's nothing to send, nor to settle the settings on with OK
+  const waitingForSafePlan =
+    !!safePlan && !safePlan.error && (safePlan.isLoading || (!!safeUpParams && upPending) || !safePlan.plan);
   // a Safe swapping in rounds deposits each swap's minimum, what they give over it
   // staying in the Safe (lib/firm-safe-leverage): its plan's sum once sized, routed as
   // the Safe's swaps are, the quote's minimum until then
@@ -864,7 +868,7 @@ export function BorrowForm({
       direction={safeUpParams ? "up" : "down"}
       plan={safePlan.plan}
       error={safePlan.error}
-      isLoading={safePlan.isLoading || (!!safeUpParams && upPending)}
+      isLoading={waitingForSafePlan}
     />
   );
   // a Safe's swaps go through routes still valid when its owners execute them, at a
@@ -1181,8 +1185,6 @@ export function BorrowForm({
   // contracts can't borrow on FiRM unless whitelisted
   const blockedContractBorrow = borrowingNow && isNotWhitelistedContract;
   const recipientMissing = onBehalfActive && recipient.status !== "ok";
-  // a Safe's rounds go once they're sized and their batch simulates
-  const waitingForSafePlan = !!safePlan && !safePlan.error && (safePlan.isLoading || !safePlan.plan);
   const canSubmit =
     isConnected && hasInput && !error && !needsDbrWarning && !isPending && !waitingForEstimate &&
     !waitingForLeverage && !sellDbrIncomplete && !blockedContractBorrow && !recipientMissing &&
@@ -1823,7 +1825,7 @@ export function BorrowForm({
             >
               Cancel leverage
             </Button>
-            <Button size="sm" onClick={() => {
+            <Button size="sm" disabled={waitingForSafePlan} onClick={() => {
               if (!hasLeverageBoost) {
                 handleLeverageToggle(false, true);
               }
@@ -1959,7 +1961,7 @@ export function BorrowForm({
             >
               Cancel deleverage
             </Button>
-            <Button size="sm" onClick={() => {
+            <Button size="sm" disabled={waitingForSafePlan} onClick={() => {
               if (colNum <= 0) handleLeverageToggle(false, false);
               setDelevModalOpen(false);
             }}>
