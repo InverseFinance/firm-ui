@@ -46,7 +46,15 @@ import { ADDRESSES } from "@/config/addresses";
 import { nonProxySwapEstimate, SDOLA_ADDRESS } from "@/lib/curve-lp";
 import { approxDbrAndDolaNeeded, buyDbrSteps, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx";
 import { approval, contractCall, sendTxCalls, type TxCall, type TxStep } from "@/lib/tx-send";
-import { encodeTransformer, getAleSellQuote, type AleData, type AleQuote, type AleSwapFor } from "@/lib/firm-ale";
+import {
+  encodeTransformer,
+  getAleSellQuote,
+  PRICE_IMPACT_WARN_PERC,
+  type AleData,
+  type AleQuote,
+  type AleRouteHop,
+  type AleSwapFor,
+} from "@/lib/firm-ale";
 import type { FirmMarket } from "@/types/firm";
 
 const DOLA = ADDRESSES.DOLA as Address;
@@ -84,6 +92,9 @@ export class SafeLeverageError extends Error {
   }
 }
 
+/** The swap service had no route for a swap, asked a few times. */
+class NoSwapRouteError extends SafeLeverageError {}
+
 export type SafeLeveragePlan = {
   /** borrow-and-deposit, or withdraw-and-repay, rounds */
   rounds: number;
@@ -99,8 +110,8 @@ export type SafeLeveragePlan = {
 };
 
 export type SafeSwapInfo = {
-  /** the aggregator every swap goes through, as the ale-proxy names it */
-  aggregator: string;
+  /** the aggregators its swaps go through, as the ale-proxy names them, in the rounds' order */
+  aggregators: string[];
   /** unix seconds the swap data was built at, and the deadline it was built with */
   quotedAt: number;
   deadline: number;
@@ -111,6 +122,8 @@ export type SafeSwapInfo = {
    *  DOLA down, in units */
   idle: number;
   idleSymbol: string;
+  /** whether the form takes what stays as a deposit (not an underlying it can't deposit) */
+  idleDepositable: boolean;
   /** the trade, in units, for its price impact: DOLA swapped and the collateral expected
    *  for it (up), or collateral sold and the DOLA expected (down) */
   dola: number;
@@ -575,6 +588,16 @@ export async function planSafeLeverageDown(p: SafeLeverageDownParams, account = 
 // leave the difference to whoever trades around the batch, a tighter one revert at a
 // smaller move than the user allows.
 //
+// Each round is routed alone, so they all go through the pools best for its size on
+// today's prices: in a thin one, the earlier rounds drain it for the next. A round
+// that can't go through anymore is routed around the pool they sent the most through
+// (an aggregator's own names for it, from the routes it gives), then the next one
+// (MAX_SWAP_REROUTES), the next rounds too, as long as what it gives then holds up
+// against its own quote as they weren't (MAX_REROUTED_IMPACT_BPS). An aggregator
+// that can't route around a pool (Enso) hands that round and the next ones to
+// KyberSwap, which can; a vault KyberSwap doesn't route is swapped through an
+// underlying it does, the Safe going in and out of the vaults itself (vaultPath).
+//
 // KyberSwap's swap data stops at a deadline, SAFE_SWAP_VALIDITY_S away. Enso's has
 // none of its own (a batch through it can go through later, its minimums holding),
 // but its routes can expire sooner, which the batch's simulation ahead in time finds
@@ -582,6 +605,8 @@ export async function planSafeLeverageDown(p: SafeLeverageDownParams, account = 
 
 const AGGREGATOR_NAMES: Record<string, string> = { kyberswap: "KyberSwap", enso: "Enso" };
 export const aggregatorName = (aggregator: string) => AGGREGATOR_NAMES[aggregator] ?? aggregator;
+/** The aggregators a batch's swaps go through, by name ("Enso and KyberSwap"). */
+export const aggregatorsName = (aggregators: string[]) => aggregators.map(aggregatorName).join(" and ");
 
 // a round's first build, on top of the earlier rounds' price impact, for the routes
 // differing between quotes
@@ -597,6 +622,12 @@ const SWAP_ROUND_TIGHTER_BPS = 3n;
 const SWAP_ROUND_ATTEMPTS = 4;
 // past this a round's swap moves the price too much to go on
 const MAX_SWAP_SLIPPAGE_BPS = 1_000n;
+// a round past it, its route's pools drained by the rounds before it, is routed around
+// them, one at a time (the most drained first) and this many at most...
+const MAX_SWAP_REROUTES = 2;
+// ...as long as what it gives then, after the rounds before it, isn't more than the
+// form's price impact warning under its own quote as they weren't
+const MAX_REROUTED_IMPACT_BPS = BigInt(Math.round(PRICE_IMPACT_WARN_PERC * 100));
 
 type SwapRound = {
   amountIn: bigint;
@@ -610,6 +641,70 @@ type SwapRound = {
   call: TxCall;
   /** the aggregator's quote for everything swapped up to this round included */
   quotedUpTo: bigint;
+  /** the route its swap goes through, as the aggregator describes it */
+  route?: AleRouteHop[];
+};
+
+/**
+ * Where a batch's rounds swap, from their aggregator's routes: what each venue took
+ * from the rounds so far (in the token sold), and the venues the next rounds are
+ * routed around, drained by the earlier ones. A venue is a pool where the aggregator
+ * can route around one (KyberSwap), a whole protocol otherwise (Enso). `poolsUnknown`:
+ * some rounds went through an aggregator that doesn't say its pools.
+ */
+type SwapVenues = { used: Map<string, bigint>; excluded: Set<string>; poolsUnknown: boolean };
+const newSwapVenues = (): SwapVenues => ({ used: new Map(), excluded: new Set(), poolsUnknown: false });
+
+const POOL_EXCLUDING_AGGREGATORS = new Set(["kyberswap"]);
+// the hops that trade: Enso's others deposit, redeem, wrap..., which the route can't do without
+const TRADING_HOP_ACTIONS = new Set(["swap", "encodedswap"]);
+
+/** What a round's route sends through each venue it trades in, of the `amount` it sells. */
+function routeVenues(route: AleRouteHop[] | undefined, aggregator: string, amount: bigint): Map<string, bigint> {
+  const venues = new Map<string, bigint>();
+  if (!route?.length) return venues;
+  if (POOL_EXCLUDING_AGGREGATORS.has(aggregator)) {
+    // its hops chain through other tokens, split over pools at each step: what reaches
+    // a token is what the hops into it carry, shared by the hops out of it as they take it
+    const hops = route.map((hop) => ({ hop, from: hop.tokenIn[0], to: hop.tokenOut[0], amountIn: Number(hop.amountIn || 0) }));
+    const outflow = new Map<string, number>();
+    for (const { from, amountIn } of hops) outflow.set(from, (outflow.get(from) ?? 0) + amountIn);
+    const produced = new Set(hops.map(({ to }) => to));
+    const reaching = new Map<string, number>();
+    const carried = hops.map(() => 0);
+    // the tokens nothing in it swaps into are what it sells; a few passes settle the rest
+    for (let pass = 0; pass < hops.length; pass++) {
+      reaching.clear();
+      hops.forEach(({ from, to }, i) => {
+        if (!produced.has(from)) reaching.set(from, 1);
+        reaching.set(to, (reaching.get(to) ?? 0) + carried[i]);
+      });
+      hops.forEach(({ from, amountIn }, i) => {
+        const total = outflow.get(from) ?? 0;
+        carried[i] = (reaching.get(from) ?? 0) * (total > 0 ? amountIn / total : 1);
+      });
+    }
+    hops.forEach(({ hop }, i) => {
+      const share = BigInt(Math.round(Math.min(carried[i], 1) * 1e6));
+      for (const pool of hop.pools) venues.set(`pool:${pool}`, (venues.get(`pool:${pool}`) ?? 0n) + (amount * share) / 1_000_000n);
+    });
+    return venues;
+  }
+  // its swaps' protocols: not the aggregator's own steps, nor one the route also needs
+  // for more than a swap (the vault it deposits in)
+  const needed = new Set(route.filter((hop) => !TRADING_HOP_ACTIONS.has(hop.action)).map((hop) => hop.protocol));
+  for (const hop of route) {
+    if (TRADING_HOP_ACTIONS.has(hop.action) && hop.protocol !== "enso" && !needed.has(hop.protocol)) {
+      venues.set(`protocol:${hop.protocol}`, amount);
+    }
+  }
+  return venues;
+}
+
+/** The exclusions `aggregator` takes for `excluded` venues: those in its own names (the rounds can go through two). */
+const exclusionsOf = (excluded: Set<string>, aggregator: string): Pick<AleSwapFor, "excludedPools" | "excludedProtocols"> => {
+  const of = (kind: string) => [...excluded].filter((venue) => venue.startsWith(`${kind}:`)).map((venue) => venue.slice(kind.length + 1));
+  return POOL_EXCLUDING_AGGREGATORS.has(aggregator) ? { excludedPools: of("pool") } : { excludedProtocols: of("protocol") };
 };
 
 const bpsToPerc = (bps: bigint) => (Number(bps) / 100).toString();
@@ -670,7 +765,7 @@ async function aleQuote(
     if (attempt >= ALE_PROXY_RETRY_MS.length) break;
     await new Promise((resolve) => setTimeout(resolve, ALE_PROXY_RETRY_MS[attempt]));
   }
-  throw new SafeLeverageError(last?.msg || "No swap route came back for the Safe's rounds: try again.");
+  throw new NoSwapRouteError(last?.msg || "No swap route came back for the Safe's rounds: try again.");
 }
 
 /**
@@ -692,26 +787,17 @@ async function quoteSwapRound(q: {
   deadline: number;
   /** the first round's, for the next ones */
   aggregator?: string;
+  /** the batch's: this round's route is added to its venues, and the ones it's routed around */
+  venues: SwapVenues;
   check: SwapCheck;
 }): Promise<SwapRound> {
-  const swapFor: AleSwapFor = { recipient: q.account, deadline: q.deadline, aggregator: q.aggregator };
-  let slippage = q.slippageBps;
-  // what the earlier rounds' swaps leave this one: its own quote, against what
-  // everything up to it gets less what came before it got
-  let alone: bigint | undefined;
-  let marginal: bigint | undefined;
-  let quotedUpTo: bigint | undefined;
-  if (q.swappedBefore > 0n) {
-    const [aloneQuote, upToQuote] = await Promise.all([
-      aleQuote(q.buyToken, q.sellToken, q.amount, slippage, true, swapFor),
-      aleQuote(q.buyToken, q.sellToken, q.swappedBefore + q.amount, slippage, true, swapFor),
-    ]);
-    alone = BigInt(aloneQuote.buyAmount!);
-    quotedUpTo = BigInt(upToQuote.buyAmount!);
-    marginal = quotedUpTo > q.quotedBefore ? quotedUpTo - q.quotedBefore : 0n;
-    const impactBps = alone > marginal ? ((alone - marginal) * BPS + alone - 1n) / alone : 0n;
-    slippage += impactBps + SWAP_ROUND_BUFFER_BPS;
-  }
+  let aggregator = q.aggregator;
+  const swapFor = (rerouted: boolean): AleSwapFor => ({
+    recipient: q.account,
+    deadline: q.deadline,
+    aggregator,
+    ...(rerouted ? exclusionsOf(q.venues.excluded, aggregator ?? "") : {}),
+  });
   // every round's swap is routed on today's pools, which the rounds before it drain:
   // in a thin market, a big trade only goes through split over transactions, which
   // arbitrage refills the pools between
@@ -721,14 +807,41 @@ async function quoteSwapRound(q: {
         ? "Swapping this much in rounds would move the price too much: lower the amount or the leverage."
         : "Selling this much in one batch would move the price too much: deleverage part of it first (Repay & Withdraw, with Leverage), and the rest in another transaction.",
     );
-  const build = async (slip: bigint) => {
-    const swap = await aleQuote(q.buyToken, q.sellToken, q.amount, slip, false, swapFor);
+
+  // what the earlier rounds' swaps leave this one, routed as they were: its own quote
+  // (`alone`), against what everything up to it gets less what came before it got.
+  // Routed around pools they drained, it's held to that quote of its own instead
+  const rerouted = q.venues.excluded.size > 0;
+  let startSlippage = q.slippageBps;
+  let alone: bigint | undefined;
+  let marginal: bigint | undefined;
+  let quotedUpTo: bigint | undefined;
+  // the last route the aggregator gave for it, the pools it drains told by it
+  let lastRoute: AleRouteHop[] | undefined;
+  if (q.swappedBefore > 0n && !rerouted) {
+    const [aloneQuote, upToQuote] = await Promise.all([
+      aleQuote(q.buyToken, q.sellToken, q.amount, startSlippage, true, swapFor(false)),
+      aleQuote(q.buyToken, q.sellToken, q.swappedBefore + q.amount, startSlippage, true, swapFor(false)),
+    ]);
+    alone = BigInt(aloneQuote.buyAmount!);
+    lastRoute = aloneQuote.route;
+    quotedUpTo = BigInt(upToQuote.buyAmount!);
+    marginal = quotedUpTo > q.quotedBefore ? quotedUpTo - q.quotedBefore : 0n;
+    const impactBps = alone > marginal ? ((alone - marginal) * BPS + alone - 1n) / alone : 0n;
+    startSlippage += impactBps + SWAP_ROUND_BUFFER_BPS;
+  } else if (rerouted) {
+    alone = BigInt((await aleQuote(q.buyToken, q.sellToken, q.amount, startSlippage, true, swapFor(false))).buyAmount!);
+    startSlippage += SWAP_ROUND_BUFFER_BPS;
+  }
+
+  const build = async (slip: bigint, rerouting: boolean) => {
+    const swap = await aleQuote(q.buyToken, q.sellToken, q.amount, slip, false, swapFor(rerouting));
     // an ale-proxy predating swaps for an account builds them for the ALE, which would get the output
     if (swap.recipient?.toLowerCase() !== q.account.toLowerCase()) {
       throw new SafeLeverageError("The swap service can't build swaps for a Safe yet: try again later.");
     }
-    const aggregator = swap.bestProxyName;
-    if (!aggregator || !swap.exchangeProxy || !swap.allowanceTarget) {
+    const builtBy = swap.bestProxyName;
+    if (!builtBy || !swap.exchangeProxy || !swap.allowanceTarget) {
       throw new SafeLeverageError("The swap service sent incomplete swap data: try again.");
     }
     // the router the Safe calls, and the one it approves
@@ -736,10 +849,11 @@ async function quoteSwapRound(q: {
     if (!allowed.every(Boolean)) {
       throw new SafeLeverageError("The swap service sent a router the leverage engine doesn't use: try again later.");
     }
-    swapFor.aggregator = aggregator;
+    aggregator = builtBy;
+    lastRoute = swap.route;
     const call: TxCall = { to: swap.exchangeProxy, data: swap.data, value: BigInt(swap.value || "0") };
     // its own minimum derives from what it was built on
-    return { swap, aggregator, call, built: BigInt(swap.swapAmountOut || swap.buyAmount!) };
+    return { swap, aggregator: builtBy, call, built: BigInt(swap.swapAmountOut || swap.buyAmount!) };
   };
 
   // the slippage putting the swap's minimum the user's slippage and `margin` under what
@@ -756,60 +870,120 @@ async function quoteSwapRound(q: {
       : looseBy < -SWAP_ROUND_TIGHTER_BPS
         ? -SWAP_ROUND_TIGHTER_BPS - looseBy
         : 0n;
-  // the round holding that landed closest to it so far, the tighter one on a tie
-  let closest: { round: SwapRound; looseBy: bigint } | undefined;
-  const closer = (looseBy: bigint) =>
-    !closest || off(looseBy) < off(closest.looseBy) || (off(looseBy) === off(closest.looseBy) && looseBy < closest.looseBy);
-  for (let attempt = 0; attempt < SWAP_ROUND_ATTEMPTS && slippage <= MAX_SWAP_SLIPPAGE_BPS; attempt++) {
-    const { swap, aggregator, call, built } = await build(slippage);
-    // a basis point under the swap's own minimum, for rounding: what the call after it
-    // deposits or repays
-    const minOut = (built * (BPS - slippage - 1n)) / BPS;
-    const round = (expectedOut: bigint): SwapRound => ({
-      amountIn: q.amount,
-      minOut,
-      expectedOut,
-      aggregator,
-      spender: swap.allowanceTarget,
-      call,
-      quotedUpTo: quotedUpTo ?? BigInt(swap.buyAmount!),
-    });
-    // run after the rounds before it, as the Safe will: what it really gets then, and
-    // whether its minimum holds (the quotes above can't see a thin pool the rounds share)
-    const checked = await q.check(call, swap.allowanceTarget);
-    if (checked === "unchecked") {
-      // the batch's simulation, failing where the calls before it do, says why
-      return round(alone && marginal !== undefined && marginal < alone ? (built * marginal) / alone : built);
+
+  /**
+   * Its swap, built until its minimum sits where it should, from `start`, and run
+   * after the rounds before it each time; nothing when no build holds (or, routed
+   * around drained pools, when what it gives falls too far under its own quote).
+   */
+  const buildRound = async (start: bigint, rerouting: boolean): Promise<SwapRound | undefined> => {
+    let slippage = start;
+    // the round holding that landed closest to it so far, the tighter one on a tie
+    let closest: { round: SwapRound; looseBy: bigint } | undefined;
+    const closer = (looseBy: bigint) =>
+      !closest || off(looseBy) < off(closest.looseBy) || (off(looseBy) === off(closest.looseBy) && looseBy < closest.looseBy);
+    for (let attempt = 0; attempt < SWAP_ROUND_ATTEMPTS && slippage <= MAX_SWAP_SLIPPAGE_BPS; attempt++) {
+      const { swap, aggregator, call, built } = await build(slippage, rerouting);
+      // a basis point under the swap's own minimum, for rounding: what the call after it
+      // deposits or repays
+      const minOut = (built * (BPS - slippage - 1n)) / BPS;
+      const round = (expectedOut: bigint): SwapRound => ({
+        amountIn: q.amount,
+        minOut,
+        expectedOut,
+        aggregator,
+        spender: swap.allowanceTarget,
+        call,
+        quotedUpTo: quotedUpTo ?? BigInt(swap.buyAmount!),
+        route: swap.route,
+      });
+      // run after the rounds before it, as the Safe will: what it really gets then, and
+      // whether its minimum holds (the quotes above can't see a thin pool the rounds share)
+      const checked = await q.check(call, swap.allowanceTarget);
+      if (checked === "unchecked") {
+        // the batch's simulation, failing where the calls before it do, says why
+        return round(alone && marginal !== undefined && marginal < alone ? (built * marginal) / alone : built);
+      }
+      if (checked.ok) {
+        // it must pay the Safe what the call after it uses, or the Safe's own tokens would
+        if (!checked.out) throw new SafeLeverageError("The swap service's swap doesn't pay the Safe: try again later.");
+        if (checked.out >= minOut) {
+          // routed around drained pools, through others that may be thin: not at a price
+          // the form would warn about, against its own quote before the rounds
+          if (rerouting && alone !== undefined && checked.out * BPS < alone * (BPS - MAX_REROUTED_IMPACT_BPS)) return;
+          // a minimum further under what it gives would leave the difference to whoever
+          // trades around the batch, a closer one revert at a smaller move than the user
+          // allows: built again at the slippage it needs (a new quote, which can land a
+          // little off again)
+          const needed = slippageFrom(checked.out, built, SWAP_ROUND_MARGIN_BPS);
+          const looseBy = slippage - needed;
+          if (!off(looseBy)) return round(checked.out);
+          if (closer(looseBy)) closest = { round: round(checked.out), looseBy };
+          slippage = needed;
+          continue;
+        }
+      }
+      // its minimum doesn't hold there (or is over what it gives): what it really gets,
+      // its widest minimum run the same way, sets a slippage that holds (with room for
+      // the next build's route differing), tightened from there
+      if (attempt === SWAP_ROUND_ATTEMPTS - 1) break;
+      const probe = await build(MAX_SWAP_SLIPPAGE_BPS, rerouting);
+      const probed = await q.check(probe.call, probe.swap.allowanceTarget);
+      if (probed === "unchecked" || !probed.ok || !probed.out) break;
+      const needed = slippageFrom(probed.out, probe.built, SWAP_ROUND_BUFFER_BPS);
+      slippage = needed > slippage ? needed : slippage + SWAP_ROUND_BUFFER_BPS;
     }
-    if (checked.ok) {
-      // it must pay the Safe what the call after it uses, or the Safe's own tokens would
-      if (!checked.out) throw new SafeLeverageError("The swap service's swap doesn't pay the Safe: try again later.");
-      if (checked.out >= minOut) {
-        // a minimum further under what it gives would leave the difference to whoever
-        // trades around the batch, a closer one revert at a smaller move than the user
-        // allows: built again at the slippage it needs (a new quote, which can land a
-        // little off again)
-        const needed = slippageFrom(checked.out, built, SWAP_ROUND_MARGIN_BPS);
-        const looseBy = slippage - needed;
-        if (!off(looseBy)) return round(checked.out);
-        if (closer(looseBy)) closest = { round: round(checked.out), looseBy };
-        slippage = needed;
+    // its builds spent: the closest one that held
+    return closest?.round;
+  };
+  // routed around drained pools, there may be no route left
+  const buildRerouted = (start: bigint) =>
+    buildRound(start, true).catch((err) => {
+      if (err instanceof NoSwapRouteError) return undefined;
+      throw err;
+    });
+
+  let round = await (rerouted ? buildRerouted(startSlippage) : buildRound(startSlippage, false));
+  // past what the pools the rounds before it went through can still take: routed
+  // around the one they sent the most through, of those its route goes through, then
+  // the next one
+  const dolaSold = q.sellToken.toLowerCase() === DOLA.toLowerCase();
+  const byShare = (shares: Map<string, bigint>) => (a: string, b: string) =>
+    shares.get(a)! === shares.get(b)! ? 0 : shares.get(a)! > shares.get(b)! ? -1 : 1;
+  let switched = false;
+  for (let reroutes = 0; !round && q.swappedBefore > 0n && reroutes < MAX_SWAP_REROUTES; ) {
+    // an aggregator that can't route around a pool (Enso: only around an outside
+    // aggregator it goes through, the next one likely through the same pool): KyberSwap
+    // can, for this round and the next ones, where it routes the token
+    if (!switched && !POOL_EXCLUDING_AGGREGATORS.has(aggregator ?? "")) {
+      switched = true;
+      const token = dolaSold ? q.buyToken : q.sellToken;
+      if (await kyberRoutes(token, dolaSold ? "up" : "down", q.amount, q.account)) {
+        aggregator = "kyberswap";
+        round = await buildRerouted(q.slippageBps + SWAP_ROUND_BUFFER_BPS);
         continue;
       }
     }
-    // its minimum doesn't hold there (or is over what it gives): what it really gets,
-    // its widest minimum run the same way, sets a slippage that holds (with room for
-    // the next build's route differing), tightened from there
-    if (attempt === SWAP_ROUND_ATTEMPTS - 1) break;
-    const probe = await build(MAX_SWAP_SLIPPAGE_BPS);
-    const probed = await q.check(probe.call, probe.swap.allowanceTarget);
-    if (probed === "unchecked" || !probed.ok || !probed.out) break;
-    const needed = slippageFrom(probed.out, probe.built, SWAP_ROUND_BUFFER_BPS);
-    slippage = needed > slippage ? needed : slippage + SWAP_ROUND_BUFFER_BPS;
+    const used = q.venues.used;
+    const routed = routeVenues(lastRoute, aggregator ?? "", q.amount);
+    let drained = [...routed.keys()].filter((venue) => used.has(venue) && !q.venues.excluded.has(venue)).sort(byShare(used));
+    // after rounds through an aggregator that doesn't say its pools, none of this one's
+    // may show as used: the one its own route sends the most through, likely the same
+    if (!drained.length && q.venues.poolsUnknown && POOL_EXCLUDING_AGGREGATORS.has(aggregator ?? "")) {
+      drained = [...routed.keys()].filter((venue) => !q.venues.excluded.has(venue)).sort(byShare(routed));
+    }
+    if (!drained.length) break;
+    q.venues.excluded.add(drained[0]);
+    reroutes++;
+    round = await buildRerouted(q.slippageBps + SWAP_ROUND_BUFFER_BPS);
   }
-  // its builds spent: the closest one that held
-  if (closest) return closest.round;
-  throw tooMuch();
+  if (!round) throw tooMuch();
+  // where it swaps, for the rounds after it
+  for (const [venue, sent] of routeVenues(round.route, round.aggregator, q.amount)) {
+    q.venues.used.set(venue, (q.venues.used.get(venue) ?? 0n) + sent);
+  }
+  if (!POOL_EXCLUDING_AGGREGATORS.has(round.aggregator)) q.venues.poolsUnknown = true;
+  return round;
 }
 
 /**
@@ -864,16 +1038,17 @@ function swapInfo(
   rounds: SwapRound[],
   used: bigint[],
   deadline: number,
-  idle: { decimals: number; symbol: string },
+  idle: { decimals: number; symbol: string; depositable: boolean },
   trade: { dola: bigint; collateral: bigint; collateralDecimals: number },
 ): SafeSwapInfo {
   const left = rounds.reduce((sum, round, i) => sum + (round.expectedOut > used[i] ? round.expectedOut - used[i] : 0n), 0n);
   return {
-    aggregator: rounds[0].aggregator,
+    aggregators: [...new Set(rounds.map((round) => round.aggregator))],
     quotedAt: deadline - SAFE_SWAP_VALIDITY_S,
     deadline,
     idle: Number(formatUnits(left, idle.decimals)),
     idleSymbol: idle.symbol,
+    idleDepositable: idle.depositable,
     dola: Number(formatUnits(trade.dola, 18)),
     collateral: Number(formatUnits(trade.collateral, trade.collateralDecimals)),
   };
@@ -892,38 +1067,77 @@ const ERC4626_VAULT_HELPER_ABI = parseAbi([
 const VAULT_HELPER_REDEEM_ABI = parseAbi([
   "function convertFromCollateral(address user, uint256 amount, bytes data) returns (uint256)",
 ]);
+// an ERC4626 vault, as the Safe uses one itself
+const ERC4626_VAULT_ABI = parseAbi([
+  "function asset() view returns (address)",
+  "function decimals() view returns (uint8)",
+  "function symbol() view returns (string)",
+  "function convertToAssets(uint256 shares) view returns (uint256)",
+  "function deposit(uint256 assets, address receiver) returns (uint256)",
+  "function withdraw(uint256 assets, address receiver, address owner) returns (uint256)",
+]);
 
-/** How the token the ALE swaps becomes the market's collateral and back, the Safe making the calls. */
+/** What a call pulls from the Safe, which it approves. */
+type Pull = { token: Address; spender: Address; amount: bigint };
+/** Calls turning one token into another for the Safe, what they pull from it, and what they give it at least. */
+type Conversion = { calls: TxCall[]; pulls: Pull[]; out: bigint };
+
+/** One approval per token and spender, for all the calls pull. */
+function approvalsFor(pulls: Pull[]): TxStep[] {
+  const totals = new Map<string, Pull>();
+  for (const pull of pulls) {
+    const key = `${pull.token}:${pull.spender}`.toLowerCase();
+    totals.set(key, { ...pull, amount: (totals.get(key)?.amount ?? 0n) + pull.amount });
+  }
+  return [...totals.values()].map((pull) => approval(pull.token, pull.spender, pull.amount));
+}
+
+const marketDeposit = (market: FirmMarket, account: Address, amount: bigint): Conversion => ({
+  calls: [contractCall({ address: market.address as Address, abi: F2_MARKET_ABI, functionName: "deposit", args: [account, amount] })],
+  pulls: [{ token: market.collateral as Address, spender: market.address as Address, amount }],
+  out: amount,
+});
+
+/** How the token a Safe's rounds swap becomes the market's collateral and back, the Safe making the calls. */
 type SwapConversion = {
-  /** the collateral, or the vault's underlying */
+  /** the collateral, or an underlying of it */
   token: Address;
   symbol: string;
   decimals: number;
-  /** collateral that depositing `amount` swap tokens credits at least */
-  collateralFor: (amount: bigint) => bigint;
-  /** swap tokens that redeeming `amount` collateral gives at least */
-  tokenFor: (amount: bigint) => bigint;
-  /** who pulls the swap tokens to deposit them: the market, or the vault's helper */
-  depositSpender: Address;
-  deposit: (amount: bigint) => TxCall;
-  /** a vault's: the helper pulling the withdrawn shares, and the call redeeming them */
-  redeem?: { spender: Address; call: (amount: bigint) => TxCall };
+  /** swapped tokens to collateral, deposited in the market for the Safe */
+  deposit: (amount: bigint) => Conversion;
+  /** withdrawn collateral to swapped tokens: nothing to do where they're the collateral */
+  redeem: (amount: bigint) => Conversion;
+  /** the tokens and spenders its deposits pull, and its redemptions: all of them approved in the simulations */
+  depositSpenders: { token: Address; spender: Address }[];
+  redeemSpenders: { token: Address; spender: Address }[];
+  /** whether the form takes the swapped token as a deposit too (a vault helper's underlying) */
+  takesTokenDeposit: boolean;
 };
 
-async function swapConversion(market: FirmMarket, aleData: AleData, account: Address): Promise<SwapConversion> {
+async function swapConversion(
+  market: FirmMarket,
+  aleData: AleData,
+  account: Address,
+  direction: "up" | "down",
+  /** what's swapped: DOLA borrowed (up), collateral sold (down) */
+  amount: bigint,
+): Promise<SwapConversion> {
   const marketAddress = market.address as Address;
   const collateral = market.collateral as Address;
   const decimals = market.decimals ?? 18;
   if (aleData.buySellToken.toLowerCase() === collateral.toLowerCase()) {
+    const vaults = market.isERC4626Collateral ? await vaultPath(collateral, decimals, direction, amount, account) : undefined;
+    if (vaults) return vaultConversion(market, account, vaults);
     return {
       token: collateral,
       symbol: market.name,
       decimals,
-      collateralFor: (amount) => amount,
-      tokenFor: (amount) => amount,
-      depositSpender: marketAddress,
-      deposit: (amount) =>
-        contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "deposit", args: [account, amount] }),
+      deposit: (amount) => marketDeposit(market, account, amount),
+      redeem: (amount) => ({ calls: [], pulls: [], out: amount }),
+      depositSpenders: [{ token: collateral, spender: marketAddress }],
+      redeemSpenders: [],
+      takesTokenDeposit: false,
     };
   }
   // the vault's share price now, in underlying per whole share; both vaults' underlying
@@ -934,30 +1148,170 @@ async function swapConversion(market: FirmMarket, aleData: AleData, account: Add
     : await readContract(wagmiConfig, { address: collateral, abi: VAULT_ABI, functionName: "pricePerShare" });
   if (!rate) throw new SafeLeverageError("The vault's share price can't be read right now: try again.");
   const helper = aleData.helper;
+  const underlying = aleData.buySellToken;
   // the market's address for an ERC4626 helper, nothing for st-yCRV's
   const data = encodeTransformer(market, 0n);
   return {
-    token: aleData.buySellToken,
+    token: underlying,
     symbol: market.underlyingSymbol ?? market.name,
     decimals,
-    // rounded down, and a bit under, for the vault's own rounding and its price moving
-    collateralFor: (amount) => lessBps((amount * unit) / rate, 1n),
-    tokenFor: (amount) => lessBps((amount * rate) / unit, 2n),
-    depositSpender: helper,
-    deposit: (amount) =>
-      market.isERC4626Collateral
-        ? contractCall({
-            address: helper,
-            abi: ERC4626_VAULT_HELPER_ABI,
-            functionName: "convertToCollateralAndDeposit",
-            args: [amount, account, data],
-          })
-        : contractCall({ address: helper, abi: YEARN_VAULT_HELPER_ABI, functionName: "convertToCollateralAndDeposit", args: [amount, data] }),
-    redeem: {
-      spender: helper,
-      call: (amount) =>
+    deposit: (amount) => ({
+      calls: [
+        market.isERC4626Collateral
+          ? contractCall({
+              address: helper,
+              abi: ERC4626_VAULT_HELPER_ABI,
+              functionName: "convertToCollateralAndDeposit",
+              args: [amount, account, data],
+            })
+          : contractCall({ address: helper, abi: YEARN_VAULT_HELPER_ABI, functionName: "convertToCollateralAndDeposit", args: [amount, data] }),
+      ],
+      pulls: [{ token: underlying, spender: helper, amount }],
+      // rounded down, and a bit under, for the vault's own rounding and its price moving
+      out: lessBps((amount * unit) / rate, 1n),
+    }),
+    redeem: (amount) => ({
+      calls: [
         contractCall({ address: helper, abi: VAULT_HELPER_REDEEM_ABI, functionName: "convertFromCollateral", args: [account, amount, data] }),
+      ],
+      pulls: [{ token: collateral, spender: helper, amount }],
+      out: lessBps((amount * rate) / unit, 2n),
+    }),
+    depositSpenders: [{ token: underlying, spender: helper }],
+    redeemSpenders: [{ token: collateral, spender: helper }],
+    takesTokenDeposit: true,
+  };
+}
+
+// A vault the aggregators route only as a whole (through Enso, which can't route
+// around a pool, so the rounds can't get past one they drain), whose underlying, or
+// the underlying's underlying..., KyberSwap routes: the rounds swap that, and the Safe
+// deposits it into the vaults itself, or withdraws it from them (ysyBOLD: BOLD, into
+// yBOLD, then ysyBOLD). Vaults this deep at most:
+const MAX_VAULT_DEPTH = 3;
+
+/** A vault the Safe goes through: the underlying it takes, and its share price now. */
+type VaultLevel = { vault: Address; asset: Address; unit: bigint; rate: bigint };
+
+// Whether KyberSwap swaps `amount` of a token for DOLA (down) or DOLA for it (up): at a
+// price the swap service's best quote doesn't beat by more than this, as KyberSwap
+// sometimes routes a token only through a pool too thin to use (ysyBOLD to DOLA,
+// 2026-11: 50k for under 100 DOLA). Asked once a session per token and size.
+const KYBER_FAIR_BPS = 100n;
+const kyberRoutable = new Map<string, Promise<boolean>>();
+function kyberRoutes(token: Address, direction: "up" | "down", amount: bigint, account: Address): Promise<boolean> {
+  const key = `${direction}:${token.toLowerCase()}:${amount.toString().length}`;
+  const known = kyberRoutable.get(key);
+  if (known) return known;
+  const [buy, sell] = direction === "up" ? [token, DOLA] : [DOLA, token];
+  const quote = (aggregator?: string) =>
+    paced(() => getAleSellQuote(buy, sell, amount.toString(), "0.1", true, { recipient: account, aggregator }), 1);
+  const asked = Promise.all([quote("kyberswap"), quote()]).then(
+    ([kyber, best]) => {
+      const kyberOut = kyber.bestProxyName === "kyberswap" ? BigInt(kyber.buyAmount || "0") : 0n;
+      return kyberOut > 0n && kyberOut * BPS >= BigInt(best.buyAmount || "0") * (BPS - KYBER_FAIR_BPS);
     },
+    // the swap service didn't answer: not for now, asked again next time
+    () => {
+      kyberRoutable.delete(key);
+      return false;
+    },
+  );
+  kyberRoutable.set(key, asked);
+  return asked;
+}
+
+/** The vault's underlying and share price, with the underlying's decimals and symbol; nothing for a token that isn't one. */
+async function readVaultLevel(vault: Address, unit: bigint) {
+  try {
+    const [asset, rate] = await Promise.all([
+      readContract(wagmiConfig, { address: vault, abi: ERC4626_VAULT_ABI, functionName: "asset" }),
+      readContract(wagmiConfig, { address: vault, abi: ERC4626_VAULT_ABI, functionName: "convertToAssets", args: [unit] }),
+    ]);
+    const [decimals, symbol] = await Promise.all([
+      readContract(wagmiConfig, { address: asset, abi: ERC4626_VAULT_ABI, functionName: "decimals" }),
+      readContract(wagmiConfig, { address: asset, abi: ERC4626_VAULT_ABI, functionName: "symbol" }),
+    ]);
+    return rate > 0n ? { level: { vault, asset, unit, rate }, decimals: Number(decimals), symbol } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The vaults between a collateral KyberSwap doesn't route (fairly) and the first
+ * underlying it does, if any, for an `amount` of DOLA (up) or collateral (down).
+ */
+async function vaultPath(
+  collateral: Address,
+  decimals: number,
+  direction: "up" | "down",
+  amount: bigint,
+  account: Address,
+): Promise<{ levels: VaultLevel[]; token: Address; symbol: string; decimals: number } | undefined> {
+  if (await kyberRoutes(collateral, direction, amount, account)) return undefined;
+  const levels: VaultLevel[] = [];
+  let vault = collateral;
+  let vaultDecimals = decimals;
+  // down, what's sold at each level: the collateral, then what it's worth in each underlying
+  let sold = amount;
+  for (let depth = 0; depth < MAX_VAULT_DEPTH; depth++) {
+    const read = await readVaultLevel(vault, 10n ** BigInt(vaultDecimals));
+    if (!read) return undefined;
+    levels.push(read.level);
+    sold = (sold * read.level.rate) / read.level.unit;
+    if (await kyberRoutes(read.level.asset, direction, direction === "up" ? amount : sold, account)) {
+      return { levels, token: read.level.asset, symbol: read.symbol, decimals: read.decimals };
+    }
+    vault = read.level.asset;
+    vaultDecimals = read.decimals;
+  }
+  return undefined;
+}
+
+function vaultConversion(
+  market: FirmMarket,
+  account: Address,
+  path: { levels: VaultLevel[]; token: Address; symbol: string; decimals: number },
+): SwapConversion {
+  const { levels } = path;
+  return {
+    token: path.token,
+    symbol: path.symbol,
+    decimals: path.decimals,
+    // into each vault from the deepest, what it mints rounded down and a bit under (for
+    // its price moving until the batch is executed) going into the next, then the market
+    deposit: (amount) => {
+      const calls: TxCall[] = [];
+      const pulls: Pull[] = [];
+      let assets = amount;
+      for (const { vault, asset, unit, rate } of [...levels].reverse()) {
+        calls.push(contractCall({ address: vault, abi: ERC4626_VAULT_ABI, functionName: "deposit", args: [assets, account] }));
+        pulls.push({ token: asset, spender: vault, amount: assets });
+        assets = lessBps((assets * unit) / rate, 1n);
+      }
+      const deposited = marketDeposit(market, account, assets);
+      return { calls: [...calls, ...deposited.calls], pulls: [...pulls, ...deposited.pulls], out: assets };
+    },
+    // out of each vault from the collateral's, what its shares are worth rounded down and
+    // a bit under, withdrawn exactly: unlike a redemption, a withdrawal reverts rather
+    // than take a loss the vault would report then
+    redeem: (amount) => {
+      const calls: TxCall[] = [];
+      let assets = amount;
+      for (const { vault, unit, rate } of levels) {
+        assets = lessBps((assets * rate) / unit, 2n);
+        calls.push(contractCall({ address: vault, abi: ERC4626_VAULT_ABI, functionName: "withdraw", args: [assets, account, account] }));
+      }
+      // its own shares: nothing to approve
+      return { calls, pulls: [], out: assets };
+    },
+    depositSpenders: [
+      ...levels.map(({ vault, asset }) => ({ token: asset, spender: vault })),
+      { token: market.collateral as Address, spender: market.address as Address },
+    ],
+    redeemSpenders: [],
+    takesTokenDeposit: false,
   };
 }
 
@@ -965,15 +1319,15 @@ async function swapConversion(market: FirmMarket, aleData: AleData, account: Add
  * The rounds that borrow `borrow` DOLA into collateral for the connected Safe on an
  * aggregator market: each borrows what the collateral so far allows (with the
  * margin), swaps it and deposits the swap's minimum (converted by the vault's helper,
- * where the ALE swaps the underlying), until it's all borrowed.
+ * where the ALE swaps the underlying, or by the vaults, see vaultPath), until it's
+ * all borrowed.
  */
 async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Promise<SafeLeveragePlan> {
   const { market } = p;
-  const collateral = market.collateral as Address;
   if (p.depositIsDola) throw new SafeLeverageError("On this market, a Safe's leverage starts from a collateral deposit.");
   if (p.borrow <= 0n) throw new SafeLeverageError("Nothing to borrow.");
-  const [s, conversion] = await Promise.all([readMarketState(market, account), swapConversion(market, p.aleData, account)]);
-  if (p.depositIsUnderlying && !conversion.redeem) {
+  const [s, conversion] = await Promise.all([readMarketState(market, account), swapConversion(market, p.aleData, account, "up", p.borrow)]);
+  if (p.depositIsUnderlying && !conversion.takesTokenDeposit) {
     throw new SafeLeverageError("This market's leverage starts from a collateral deposit.");
   }
   const margin = swapRoundMarginBps(market);
@@ -990,29 +1344,40 @@ async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Pr
   const marketAddress = market.address as Address;
   const borrowCall = (amount: bigint) =>
     contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "borrow", args: [amount] });
-  // the batch's calls, as the rounds are sized: each round's swap is checked after them
+  // the batch's calls, as the rounds are sized (each round's swap is checked after
+  // them), and what they pull from the Safe
   const done: TxCall[] = [];
-  if (p.initialDeposit > 0n) {
-    done.push(
-      p.depositIsUnderlying
+  const pulls: Pull[] = [];
+  // an underlying deposit counts for the shares it mints
+  const initial =
+    p.initialDeposit > 0n
+      ? p.depositIsUnderlying
         ? conversion.deposit(p.initialDeposit)
-        : contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "deposit", args: [account, p.initialDeposit] }),
-    );
+        : marketDeposit(market, account, p.initialDeposit)
+      : undefined;
+  if (initial) {
+    done.push(...initial.calls);
+    pulls.push(...initial.pulls);
   }
+  // all of it, in the simulations: DOLA for every router so far too, the rounds before
+  // a switch to KyberSwap having gone through another
   const checkApprovals = (router: Address) => [
-    approveAll(collateral, marketAddress),
-    approveAll(conversion.token, conversion.depositSpender),
-    approveAll(DOLA, router),
+    approveAll(market.collateral as Address, marketAddress),
+    ...conversion.depositSpenders.map(({ token, spender }) => approveAll(token, spender)),
+    ...[...new Set([...rounds.map((round) => round.spender), router])].map((spender) => approveAll(DOLA, spender)),
   ];
 
-  // an underlying deposit counts for the shares it mints
-  let deposits = s.deposits + (p.depositIsUnderlying ? conversion.collateralFor(p.initialDeposit) : p.initialDeposit);
+  let deposits = s.deposits + (initial?.out ?? 0n);
   let debt = s.debt;
   let remaining = p.borrow;
   let swapped = 0n;
   let quoted = 0n;
   let aggregator: string | undefined;
+  // where the rounds swap, and the pools they've drained
+  const venues = newSwapVenues();
   const rounds: SwapRound[] = [];
+  // what each round deposits at least, in collateral
+  const depositedOut: bigint[] = [];
   while (remaining > 0n) {
     if (rounds.length >= SAFE_MAX_SWAP_ROUNDS) {
       throw new SafeLeverageError(
@@ -1039,45 +1404,42 @@ async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Pr
       account,
       deadline,
       aggregator,
+      venues,
       check: swapCheck(account, conversion.token, checkApprovals, () => [...done, borrow]),
     });
+    const deposited = conversion.deposit(round.minOut);
     rounds.push(round);
-    done.push(borrow, round.call, conversion.deposit(round.minOut));
+    depositedOut.push(deposited.out);
+    done.push(borrow, round.call, ...deposited.calls);
+    pulls.push(...deposited.pulls);
     aggregator = round.aggregator;
     debt += amount;
     remaining -= amount;
     swapped += amount;
     quoted = round.quotedUpTo;
-    deposits += conversion.collateralFor(round.minOut);
+    deposits += deposited.out;
   }
   if (dbr && borrowRoom(s, deposits, debt, margin) < dbr.dolaIn) {
     throw new SafeLeverageError("Not enough borrowing power left for the DBR purchase: lower the leverage.");
   }
 
-  // what the deposits pull: the swaps' minimums, and an underlying initial deposit (all
-  // through the vault's helper), or a collateral one (the market), the same where the
-  // collateral is what's swapped
-  const swapsMin = rounds.reduce((sum, round) => sum + round.minOut, 0n);
-  const steps: TxStep[] = [
-    approval(collateral, marketAddress, p.depositIsUnderlying ? 0n : p.initialDeposit),
-    approval(conversion.token, conversion.depositSpender, swapsMin + (p.depositIsUnderlying ? p.initialDeposit : 0n)),
-    ...routerApprovals(DOLA, rounds),
-    ...done,
-  ];
+  // what the deposits pull: the swaps' minimums, and the initial deposit, each through
+  // the calls converting it (the vault's helper, the vaults) or the market
+  const steps: TxStep[] = [...approvalsFor(pulls), ...routerApprovals(DOLA, rounds), ...done];
   if (dbr) steps.push(borrowCall(dbr.dolaIn), ...(await buyDbrSteps(dbr.dolaIn, dbr.minDbr, account)));
   return {
     rounds: rounds.length,
     steps,
-    minOut: rounds.reduce((sum, round) => sum + conversion.collateralFor(round.minOut), 0n),
+    minOut: depositedOut.reduce((sum, out) => sum + out, 0n),
     repaid: 0n,
     swap: swapInfo(
       rounds,
       rounds.map((round) => round.minOut),
       deadline,
-      { decimals: conversion.decimals, symbol: conversion.symbol },
+      { decimals: conversion.decimals, symbol: conversion.symbol, depositable: conversion.token === market.collateral || conversion.takesTokenDeposit },
       {
         dola: swapped,
-        collateral: rounds.reduce((sum, round) => sum + conversion.collateralFor(round.expectedOut), 0n),
+        collateral: rounds.reduce((sum, round) => sum + conversion.deposit(round.expectedOut).out, 0n),
         collateralDecimals: market.decimals ?? 18,
       },
     ),
@@ -1087,12 +1449,15 @@ async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Pr
 /**
  * The rounds that sell `sell` collateral for the connected Safe's debt on an
  * aggregator market: each withdraws what the debt left allows (with the margin),
- * swaps it (redeemed for the underlying first, where the ALE swaps that) and repays
- * the swap's minimum. DOLA past the debt stays in the Safe, as the ALE would send it
- * there.
+ * swaps it (redeemed for the underlying first, where the ALE swaps that, or withdrawn
+ * from the vaults, see vaultPath) and repays the swap's minimum. DOLA past the debt
+ * stays in the Safe, as the ALE would send it there.
  */
 async function planSwapLeverageDown(p: SafeLeverageDownParams, account: Address): Promise<SafeLeveragePlan> {
-  const [s, conversion] = await Promise.all([readMarketState(p.market, account), swapConversion(p.market, p.aleData, account)]);
+  const [s, conversion] = await Promise.all([
+    readMarketState(p.market, account),
+    swapConversion(p.market, p.aleData, account, "down", p.sell),
+  ]);
   const plan = await planSwapDownRounds(p, account, s, conversion);
   // a sale meant to clear the debt is sized on the leverage engine's quotes; the Safe's
   // swaps, through routes that still hold when it's executed, can give less: sized up
@@ -1111,7 +1476,6 @@ async function planSwapDownRounds(
   conversion: SwapConversion,
 ): Promise<SafeLeveragePlan> {
   const { market } = p;
-  const collateral = market.collateral as Address;
   const margin = swapRoundMarginBps(market);
   const slippage = slippageBps(p.slippagePerc);
   if (p.sell <= 0n) throw new SafeLeverageError("Nothing to sell.");
@@ -1122,11 +1486,15 @@ async function planSwapDownRounds(
   const marketAddress = market.address as Address;
   const repayCall = (amount: bigint) =>
     contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "repay", args: [account, amount] });
-  // the batch's calls, as the rounds are sized: each round's swap is checked after them
+  // the batch's calls, as the rounds are sized (each round's swap is checked after
+  // them), and what they pull from the Safe
   const done: TxCall[] = p.extraDola > 0n ? [repayCall(p.extraDola)] : [];
+  const pulls: Pull[] = [];
+  // all of it, in the simulations: the token for every router so far too, the rounds
+  // before a switch to KyberSwap having gone through another
   const checkApprovals = (router: Address) => [
-    ...(conversion.redeem ? [approveAll(collateral, conversion.redeem.spender)] : []),
-    approveAll(conversion.token, router),
+    ...conversion.redeemSpenders.map(({ token, spender }) => approveAll(token, spender)),
+    ...[...new Set([...rounds.map((round) => round.spender), router])].map((spender) => approveAll(conversion.token, spender)),
     approveAll(DOLA, marketAddress),
   ];
 
@@ -1136,6 +1504,8 @@ async function planSwapDownRounds(
   let swapped = 0n;
   let quoted = 0n;
   let aggregator: string | undefined;
+  // where the rounds swap, and the pools they've drained
+  const venues = newSwapVenues();
   const rounds: SwapRound[] = [];
   const repays: bigint[] = [];
   while (remaining > 0n) {
@@ -1149,28 +1519,31 @@ async function planSwapDownRounds(
       throw new SafeLeverageError("Your debt leaves no collateral to withdraw: repay some debt from the wallet first.");
     }
     const amount = min(remaining, room);
-    // withdrawn, redeemed for the underlying where that's what's swapped
+    // withdrawn, and converted to what's swapped where that's an underlying
+    const redeemed = conversion.redeem(amount);
     const out = [
       contractCall({ address: marketAddress, abi: F2_MARKET_ABI, functionName: "withdraw", args: [amount] }),
-      ...(conversion.redeem ? [conversion.redeem.call(amount)] : []),
+      ...redeemed.calls,
     ];
-    // what the round sells: the collateral withdrawn, or the underlying it redeems for at least
+    // what the round sells: the collateral withdrawn, or the underlying it gives at least
     const round = await quoteSwapRound({
       sellToken: conversion.token,
       buyToken: DOLA,
-      amount: conversion.tokenFor(amount),
+      amount: redeemed.out,
       swappedBefore: swapped,
       quotedBefore: quoted,
       slippageBps: slippage,
       account,
       deadline,
       aggregator,
+      venues,
       check: swapCheck(account, DOLA, checkApprovals, () => [...done, ...out]),
     });
     const repay = min(round.minOut, debt);
     rounds.push(round);
     repays.push(repay);
     done.push(...out, round.call, ...(repay > 0n ? [repayCall(repay)] : []));
+    pulls.push(...redeemed.pulls);
     aggregator = round.aggregator;
     deposits -= amount;
     remaining -= amount;
@@ -1181,7 +1554,7 @@ async function planSwapDownRounds(
 
   const repaid = p.extraDola + repays.reduce((sum, repay) => sum + repay, 0n);
   const steps: TxStep[] = [
-    ...(conversion.redeem ? [approval(collateral, conversion.redeem.spender, p.sell)] : []),
+    ...approvalsFor(pulls),
     ...routerApprovals(conversion.token, rounds),
     approval(DOLA, marketAddress, repaid),
     ...done,
@@ -1195,7 +1568,7 @@ async function planSwapDownRounds(
       rounds,
       repays,
       deadline,
-      { decimals: 18, symbol: "DOLA" },
+      { decimals: 18, symbol: "DOLA", depositable: false },
       {
         dola: rounds.reduce((sum, round) => sum + round.expectedOut, 0n),
         collateral: p.sell,
@@ -1429,7 +1802,7 @@ async function swapBatchValidUntil(safe: Address, steps: TxStep[], deadline: num
  * minimums set from their quotes.
  */
 export const safeSwapExpiry = (swap: SafeSwapInfo) =>
-  swap.validUntil ?? (swap.aggregator === "kyberswap" ? swap.deadline : swap.quotedAt + 120);
+  swap.validUntil ?? (swap.aggregators.includes("kyberswap") ? swap.deadline : swap.quotedAt + 120);
 
 /** A plan, simulated: what the form shows before it's proposed. Its swaps, if any, simulated ahead in time too. */
 export async function checkedSafePlan(plan: SafeLeveragePlan, account = requireAccount()): Promise<SafeLeveragePlan> {

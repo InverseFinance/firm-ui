@@ -89,7 +89,7 @@ import {
   type LeverageDepositAsset,
 } from "@/lib/firm-ale";
 import {
-  aggregatorName,
+  aggregatorsName,
   safeMaxBoostBorrow,
   supportsSafeLeverage,
   supportsSwapRounds,
@@ -758,7 +758,21 @@ export function BorrowForm({
   const upPending = leverageUpActive && canLeverageUp && hasLeverageBoost && (upLoading || overrideSettling);
 
   const isValidLeverageUp = canLeverageUp && leverageUpActive && hasLeverageBoost;
-  const levDola = isValidLeverageUp ? (upImpact?.dolaAmount ?? 0) : 0;
+  const quotedLevDola = isValidLeverageUp ? (upImpact?.dolaAmount ?? 0) : 0;
+  // A Safe's rounds are sized for the level's amount, which is quoted again every 12s
+  // and can come back a rounding step off: that would size them all over again,
+  // sometimes before they're done. So for a Safe it follows the quote when an input
+  // changes, not when it's only quoted again
+  const levInputs = [
+    market.address, leverageLevel.toFixed(2), initialCollateral, colNum, depositIsDola, depositIsUnderlying,
+    aleSlippage, autoRoundDola, position.deposits, position.debt,
+  ].join("|");
+  const [heldLevDola, setHeldLevDola] = useState<{ inputs: string; dola: number } | null>(null);
+  useEffect(() => {
+    if (!safeLeverage || upPending || !(quotedLevDola > 0)) return;
+    setHeldLevDola((held) => (held?.inputs === levInputs && held.dola > 0 ? held : { inputs: levInputs, dola: quotedLevDola }));
+  }, [safeLeverage, upPending, quotedLevDola, levInputs]);
+  const levDola = safeLeverage && heldLevDola?.inputs === levInputs ? heldLevDola.dola : quotedLevDola;
   // The effective DOLA amount for the transaction:
   // - manual input → exact typed value
   // - slider/leverage input with auto-round → rounded value
@@ -892,7 +906,7 @@ export function BorrowForm({
   const shownDownDolaOut = safeDownParams && safeSwap ? safeSwap.dola : downDolaOut;
   const shownMinDolaOut = safeDownParams && safeSwapMinOut !== undefined ? safeSwapMinOut : minDolaOut;
   const shownDebtReduced = Math.min(shownMinDolaOut, position.debt);
-  const shownAggregator = safeSwap ? aggregatorName(safeSwap.aggregator) : upImpact?.bestProxyName;
+  const shownAggregator = safeSwap ? aggregatorsName(safeSwap.aggregators) : upImpact?.bestProxyName;
 
   // pre-fill a deleverage that repays the whole debt: just enough collateral for
   // the sale's minimum out to cover it, with `coverDebtMargin` to spare

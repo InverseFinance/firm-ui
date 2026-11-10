@@ -83,6 +83,24 @@ export type AleQuote = {
   swapAmountOut?: string;
   /** swap data: who it pays (the ALE unless swapping for an account itself) */
   recipient?: string;
+  /** the route it goes through, when the aggregator describes it */
+  route?: AleRouteHop[];
+};
+
+/** One step of a swap's route, in the aggregator's own names (the ale-proxy's RouteHop). */
+export type AleRouteHop = {
+  /** KyberSwap's source id (e.g. "uniswap-v3"), Enso's standard or the aggregator it goes through; "enso" for its own steps */
+  protocol: string;
+  /** KyberSwap's hops are all "swap"; Enso's: "swap", "deposit", "redeem"... */
+  action: string;
+  /** the pools it trades in, lowercase, when the aggregator says */
+  pools: string[];
+  tokenIn: string[];
+  tokenOut: string[];
+  /** KyberSwap: what goes into the hop, and the split path it's on */
+  amountIn?: string;
+  amountOut?: string;
+  path?: number;
 };
 
 /**
@@ -95,6 +113,9 @@ export type AleSwapFor = {
   deadline?: number;
   /** the one aggregator to quote, e.g. the same for every swap of a batch */
   aggregator?: string;
+  /** routed around these, in the aggregator's names from a route it gave: pools (KyberSwap only) and protocols */
+  excludedPools?: string[];
+  excludedProtocols?: string[];
 };
 
 export async function getAleSellQuote(
@@ -107,7 +128,9 @@ export async function getAleSellQuote(
 ): Promise<AleQuote> {
   const method = priceOnly ? "quote" : "swap";
   const forAccount = swapFor
-    ? `&recipient=${swapFor.recipient}${swapFor.deadline ? `&deadline=${swapFor.deadline}` : ""}${swapFor.aggregator ? `&aggregator=${swapFor.aggregator}` : ""}`
+    ? `&recipient=${swapFor.recipient}${swapFor.deadline ? `&deadline=${swapFor.deadline}` : ""}${swapFor.aggregator ? `&aggregator=${swapFor.aggregator}` : ""}` +
+      (swapFor.excludedPools?.length ? `&excludedPools=${swapFor.excludedPools.join(",")}` : "") +
+      (swapFor.excludedProtocols?.length ? `&excludedProtocols=${swapFor.excludedProtocols.map(encodeURIComponent).join(",")}` : "")
     : "";
   const url = `${API_BASE}/f2/ale-proxy?method=${method}&buyToken=${buyToken.toLowerCase()}&sellToken=${sellToken.toLowerCase()}&sellAmount=${sellAmount}&slippagePercentage=${slippagePercentage}${forAccount}`;
   const controller = new AbortController();

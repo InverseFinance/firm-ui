@@ -2,7 +2,7 @@
 
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 import { smartShortNumber } from "@/lib/format";
-import { aggregatorName, safeSwapExpiry, type SafeLeveragePlan } from "@/lib/firm-safe-leverage";
+import { aggregatorsName, safeSwapExpiry, type SafeLeveragePlan } from "@/lib/firm-safe-leverage";
 
 // a small amount by its significant digits (0.00042 BTC is worth telling apart from 0)
 const formatAmount = (value: number) => (value >= 1 ? smartShortNumber(value, 2) : String(Number(value.toPrecision(2))));
@@ -44,7 +44,7 @@ export function SafeRoundsNote({
           <span className="font-semibold text-foreground">Note:</span>
           {" Safe multisigs loop via batched transactions instead of using the ALE ("}
           {`${plan.rounds} round${plan.rounds > 1 ? "s" : ""}`}
-          {swap ? ` through ${aggregatorName(swap.aggregator)}` : ""}
+          {swap ? ` through ${aggregatorsName(swap.aggregators)}` : ""}
           {plan.gas ? `, ≈ ${smartShortNumber(Number(plan.gas), 1)} gas` : ""}
           {")."}
           {swap && (
@@ -55,7 +55,7 @@ export function SafeRoundsNote({
               </span>
               {" of proposing it: its swap quotes expire then."}
               {swap.idle > 0 &&
-                ` About ${formatAmount(swap.idle)} ${swap.idleSymbol} stays in your Safe${direction === "up" ? ": deposit it afterwards" : ""}.`}
+                ` About ${formatAmount(swap.idle)} ${swap.idleSymbol} stays in your Safe${direction === "up" && swap.idleDepositable ? ": deposit it afterwards" : ""}.`}
             </>
           )}
         </div>
