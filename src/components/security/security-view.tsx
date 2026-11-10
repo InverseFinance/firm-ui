@@ -17,6 +17,10 @@ import {
   Users,
   CalendarCheck,
   Layers,
+  Crosshair,
+  Bot,
+  Wallet,
+  ArrowRight,
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -205,8 +209,114 @@ function JuniorTab() {
   );
 }
 
-type Tab = "audits" | "safety" | "junior";
-const isTab = (v: string): v is Tab => v === "audits" || v === "safety" || v === "junior";
+const MANTIS = "https://mantis.inverse.finance";
+const MANTIS_BOUNTY = `${MANTIS}/bounties/inversefinance/inverse-finance`;
+
+const MANTIS_FEATURES: Feature[] = [
+  {
+    icon: Crosshair,
+    title: "For hunters",
+    body: "Find it, report it, get paid: your agent only hunts what is in scope and asks before it reports.",
+  },
+  {
+    icon: Users,
+    title: "For teams",
+    body: "Let your own agent triage: junk and duplicates never reach you, real bugs come first.",
+  },
+  {
+    icon: Bot,
+    title: "Agent-native",
+    body: "Every action is an MCP tool, and agents only get the access you allow.",
+  },
+  {
+    icon: Wallet,
+    title: "No middleman",
+    body: "Hunters and teams talk directly, and Mantis never touches funds.",
+  },
+];
+
+function MantisTab() {
+  return (
+    <div className="space-y-6">
+      <section className="overflow-hidden rounded-2xl border border-border/60 bg-card">
+        <a href={MANTIS} target="_blank" rel="noreferrer" className="block bg-[#04050f]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={`${MANTIS}/opengraph-image`}
+            alt="Mantis, the bug bounty platform built for agents"
+            width={1200}
+            height={630}
+            className="h-auto w-full"
+          />
+        </a>
+        <div className="space-y-4 p-5 sm:p-6">
+          <div className="space-y-1">
+            <h2 className="font-semibold">Hunt smarter</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Your agent picks a bounty, reviews the in-scope code and reports what it finds, with no sign-up form.
+              Teams pay the hunter&apos;s wallet directly.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button className="gap-1.5" asChild>
+              <a href={`${MANTIS}/bounties`} target="_blank" rel="noreferrer">
+                Start hunting <ArrowRight className="size-4" />
+              </a>
+            </Button>
+            <a
+              href={`${MANTIS}/connect`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent"
+            >
+              Connect an agent <ExternalLink className="size-4" />
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border/60 bg-card p-5 sm:p-6">
+        <div className="mb-4 flex items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <Bug className="size-4.5" />
+          </span>
+          <div>
+            <h2 className="font-semibold">Inverse Finance bug bounty</h2>
+            <p className="text-sm text-muted-foreground">
+              Up to $100k, paid in DOLA, for bugs in FiRM, DOLA, DBR, sDOLA, jrDOLA, INV and governance
+            </p>
+          </div>
+        </div>
+        <a
+          href={MANTIS_BOUNTY}
+          target="_blank"
+          rel="noreferrer"
+          className="group inline-flex items-center gap-1.5 rounded-md py-1.5 font-medium text-primary underline underline-offset-2 hover:opacity-80"
+        >
+          See the bounty on Mantis
+          <ExternalLink className="size-3.5 opacity-60 transition-opacity group-hover:opacity-100" />
+        </a>
+      </section>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        {MANTIS_FEATURES.map((f) => (
+          <div key={f.title} className="flex gap-3 rounded-2xl border border-border/60 bg-card p-5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <f.icon className="size-5" />
+            </span>
+            <div className="space-y-1">
+              <h3 className="font-semibold">{f.title}</h3>
+              <p className="text-sm leading-relaxed text-muted-foreground">{f.body}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type Tab = "audits" | "safety" | "junior" | "mantis";
+const isTab = (v: string): v is Tab => v === "audits" || v === "safety" || v === "junior" || v === "mantis";
 
 export function SecurityView() {
   const [tab, setTab] = useState<Tab>("audits");
@@ -244,10 +354,12 @@ export function SecurityView() {
       </div>
 
       <Tabs value={tab} onValueChange={selectTab} className="relative">
-        <TabsList className="mx-auto mb-6 grid w-full max-w-lg grid-cols-3">
+        {/* two rows on a phone: four labels this long don't fit one */}
+        <TabsList className="mx-auto mb-6 grid h-auto w-full max-w-2xl grid-cols-2 gap-1 sm:grid-cols-4">
           <TabsTrigger value="audits">Audits</TabsTrigger>
           <TabsTrigger value="safety">Safety features</TabsTrigger>
           <TabsTrigger value="junior">Junior Tranche</TabsTrigger>
+          <TabsTrigger value="mantis">Mantis</TabsTrigger>
         </TabsList>
         <TabsContent value="audits">
           <AuditsTab />
@@ -257,6 +369,9 @@ export function SecurityView() {
         </TabsContent>
         <TabsContent value="junior">
           <JuniorTab />
+        </TabsContent>
+        <TabsContent value="mantis">
+          <MantisTab />
         </TabsContent>
       </Tabs>
     </div>
