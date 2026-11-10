@@ -7,6 +7,7 @@ import {
   getAccount,
   getBytecode,
   getCapabilities,
+  getTransactionReceipt,
   readContract,
   sendCalls,
   sendTransaction,
@@ -213,6 +214,28 @@ function followSafe(hash: Hash, safe: Address, threshold?: number, expiresAt?: n
   return waitForSafeTx(key);
 }
 
+// A sent transaction's receipt is also asked for this often, besides viem's wait:
+// that one asks only once the RPC's block number moves, and the wallet's can lag
+// (MetaMask looks for new blocks every 20s and answers eth_blockNumber from there,
+// which left the step after a transaction, e.g. a leverage's permit after its
+// approval, waiting up to ~25s more).
+// Asked through the wallet, a receipt from a newer block also moves MetaMask's view
+// up to it, so the next transaction it estimates sees this one
+const RECEIPT_POLL_MS = 2_000;
+
+/** `hash`'s receipt, once the RPC has one; never settles once `signal` aborts. */
+function pollReceipt(hash: Hash, signal: AbortSignal) {
+  return new Promise<Awaited<ReturnType<typeof getTransactionReceipt>>>((resolve) => {
+    const ask = async () => {
+      const receipt = await getTransactionReceipt(wagmiConfig, { hash }).catch(() => undefined);
+      if (signal.aborted) return;
+      if (receipt) resolve(receipt);
+      else setTimeout(ask, RECEIPT_POLL_MS);
+    };
+    void ask();
+  });
+}
+
 /**
  * A transaction the account sent, to its receipt. `maybeSafe`: the RPC couldn't
  * tell whether the account is a Safe as it was sent, and a Safe's hash never gets
@@ -221,8 +244,9 @@ function followSafe(hash: Hash, safe: Address, threshold?: number, expiresAt?: n
 async function confirmTx(hash: Hash, account: Address, maybeSafe: boolean): Promise<Hash> {
   emitTxHash(hash);
   let replacement: "cancelled" | "replaced" | undefined;
+  const polling = new AbortController();
   try {
-    const receipt = await waitForTransactionReceipt(wagmiConfig, {
+    const waited = waitForTransactionReceipt(wagmiConfig, {
       hash,
       ...(maybeSafe ? { timeout: 60_000 } : {}),
       // changed in the wallet: a sped-up one is the same call, the others aren't
@@ -230,6 +254,11 @@ async function confirmTx(hash: Hash, account: Address, maybeSafe: boolean): Prom
         if (reason !== "repriced") replacement = reason;
       },
     });
+    // it goes on after a receipt polled first, its outcome of no use by then
+    waited.catch(() => {});
+    let receipt = await Promise.race([waited, pollReceipt(hash, polling.signal)]);
+    // a reverted one: the wait says why
+    if (receipt.status !== "success") receipt = await waited;
     if (replacement) throw new Error(replacement === "cancelled" ? "Cancelled in your wallet" : "Replaced in your wallet by another transaction");
     if (receipt.status !== "success") throw new Error("Transaction reverted");
     // a Safe the RPC couldn't tell, executed at once: its execution can fail without the tx reverting
@@ -243,6 +272,8 @@ async function confirmTx(hash: Hash, account: Address, maybeSafe: boolean): Prom
       return confirmTx(hash, account, safe === undefined);
     }
     throw err;
+  } finally {
+    polling.abort();
   }
 }
 
