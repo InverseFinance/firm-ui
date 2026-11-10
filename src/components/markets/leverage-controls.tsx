@@ -267,10 +267,34 @@ export function LeverageSlider({
   );
 }
 
-export function SlippageInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+/** What max slippage means where a Safe swaps in rounds (lib/firm-safe-leverage). */
+export const SAFE_ROUNDS_SLIPPAGE_HINT =
+  "For a Safe, it applies to each round: its minimum sits this much under what its swap gives after the " +
+  "rounds before it. A bigger price move before it's executed reverts the batch, costing only gas. Execute it " +
+  "through a private RPC (e.g. MEV Blocker, Flashbots Protect) so it can't be sandwiched.";
+
+export function SlippageInput({
+  value,
+  onChange,
+  hint,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  /** what it means here, in an ⓘ beside it */
+  hint?: string;
+}) {
   return (
     <div className="flex items-center justify-between text-sm">
-      <span className="text-muted-foreground">Max swap slippage</span>
+      {hint ? (
+        <TooltipProvider delayDuration={200}>
+          <span className="inline-flex items-center gap-1 text-muted-foreground">
+            Max swap slippage
+            <InfoTip label="Max swap slippage" hint={hint} />
+          </span>
+        </TooltipProvider>
+      ) : (
+        <span className="text-muted-foreground">Max swap slippage</span>
+      )}
       <div className="flex items-center gap-1">
         <Input
           inputMode="decimal"

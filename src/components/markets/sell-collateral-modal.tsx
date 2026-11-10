@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   SlippageInput,
+  SAFE_ROUNDS_SLIPPAGE_HINT,
   ImpactRow,
   PriceImpactRow,
   PriceImpactWarning,
@@ -31,7 +32,7 @@ import {
   swapPriceImpact,
   type AleData,
 } from "@/lib/firm-ale";
-import { txSafeLeverageDown } from "@/lib/firm-safe-leverage";
+import { supportsSwapRounds, txSafeLeverageDown } from "@/lib/firm-safe-leverage";
 import { formatNumber } from "@/lib/format";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 
@@ -204,7 +205,11 @@ export function SellCollateralModal({
         {/* a crash in the quote details stays inside the dialog, which can still be closed */}
         <ErrorBoundary name={copy.title}>
           <div className="space-y-4">
-            <SlippageInput value={slippage} onChange={setSlippage} />
+            <SlippageInput
+              value={slippage}
+              onChange={setSlippage}
+              hint={isSafe && supportsSwapRounds(market, aleData) ? SAFE_ROUNDS_SLIPPAGE_HINT : undefined}
+            />
 
             <div className="space-y-1 rounded-xl border border-border/70 bg-muted/30 p-4">
               {!isExit && (

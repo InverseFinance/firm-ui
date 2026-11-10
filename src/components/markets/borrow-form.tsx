@@ -28,6 +28,7 @@ import { DepositOnBehalf, useRecipient } from "@/components/markets/deposit-on-b
 import {
   LeverageSlider,
   SlippageInput,
+  SAFE_ROUNDS_SLIPPAGE_HINT,
   ImpactRow,
   PriceImpactRow,
   PriceImpactWarning,
@@ -871,7 +872,9 @@ export function BorrowForm({
   // a Safe swapping in rounds deposits each swap's minimum, what they give over it
   // staying in the Safe (lib/firm-safe-leverage): its plan's sum once sized, routed as
   // the Safe's swaps are, the quote's minimum until then
-  const safeSwapsUp = safeLeverage && supportsSwapRounds(market, aleData);
+  // a Safe swapping in rounds (an aggregator market), either way
+  const safeSwapRounds = safeLeverage && supportsSwapRounds(market, aleData);
+  const safeSwapsUp = safeSwapRounds;
   const safeSwapsCollateral =
     safeSwapsUp && safeUp.plan?.swap && !safeUp.isLoading
       ? Number(formatUnits(safeUp.plan.minOut, market.decimals ?? 18))
@@ -1640,7 +1643,7 @@ export function BorrowForm({
 
       {leverageDownActive && colNum > 0 && (
         <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
-          <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
+          <SlippageInput value={aleSlippage} onChange={setAleSlippage} hint={safeSwapRounds ? SAFE_ROUNDS_SLIPPAGE_HINT : undefined} />
           <div className="space-y-1 border-t border-border/60 pt-2">
             <ImpactRow
               label="DOLA from collateral sale"
@@ -1747,7 +1750,7 @@ export function BorrowForm({
                     : "Enter an initial deposit to leverage."}
               </Msg>
             )}
-            <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
+            <SlippageInput value={aleSlippage} onChange={setAleSlippage} hint={safeSwapRounds ? SAFE_ROUNDS_SLIPPAGE_HINT : undefined} />
 
             <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-sm">
               <ImpactRow
@@ -1912,7 +1915,7 @@ export function BorrowForm({
             />
             {coverDebtNotes}
 
-            <SlippageInput value={aleSlippage} onChange={setAleSlippage} />
+            <SlippageInput value={aleSlippage} onChange={setAleSlippage} hint={safeSwapRounds ? SAFE_ROUNDS_SLIPPAGE_HINT : undefined} />
 
             {colNum > 0 && (
               <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-sm">
