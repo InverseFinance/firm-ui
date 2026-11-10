@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Loader2, ShieldCheck } from "lucide-react";
 import { smartShortNumber } from "@/lib/format";
 import { aggregatorsName, safeSwapExpiry, type SafeLeveragePlan } from "@/lib/firm-safe-leverage";
 
@@ -34,10 +34,15 @@ export function SafeRoundsNote({
   const swap = isLoading ? undefined : plan?.swap;
   // how long its swap quotes last once it's proposed, to the minute
   const minutes = swap ? Math.max(1, Math.round((safeSwapExpiry(swap) - swap.quotedAt) / 60)) : 0;
+  const sizing = isLoading || !plan;
   return (
     <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-      <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-      {isLoading || !plan ? (
+      {sizing ? (
+        <Loader2 aria-hidden className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
+      ) : (
+        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+      )}
+      {sizing ? (
         <div>Sizing the Safe&apos;s looping rounds…</div>
       ) : (
         <div>
