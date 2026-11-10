@@ -38,7 +38,7 @@ export function SafeRoundsNote({
     <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
       <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
       {isLoading || !plan ? (
-        <div>Sizing the Safe&apos;s rounds…</div>
+        <div>Sizing the Safe&apos;s looping rounds…</div>
       ) : (
         <div>
           <span className="font-semibold text-foreground">Note:</span>

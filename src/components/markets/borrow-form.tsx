@@ -1366,7 +1366,7 @@ export function BorrowForm({
       : waitingForEstimate && hasInput
         ? "Estimating DBR cost…"
         : waitingForSafePlan && hasInput
-          ? "Sizing the Safe's rounds…"
+          ? "Sizing the Safe's looping rounds…"
           : leverageUpActive
             ? "Leverage up"
             : leverageDownActive

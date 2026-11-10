@@ -276,7 +276,7 @@ export function SellCollateralModal({
               ) : quoting ? (
                 "Fetching quote…"
               ) : waitingForSafePlan ? (
-                "Sizing the Safe's rounds…"
+                "Sizing the Safe's looping rounds…"
               ) : (
                 copy.action
               )}
