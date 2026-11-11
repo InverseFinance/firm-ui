@@ -51,11 +51,11 @@ export type MultisigInfo = {
   canSignPermits: boolean;
 };
 
-/** Whether the connected wallet batches calls into one transaction (see lib/tx-send). */
-export function useCanBatch(): boolean {
+/** Whether the connected wallet batches calls into one transaction (see lib/tx-send): undefined until it's known. */
+export function useCanBatch(): boolean | undefined {
   const { address, connector } = useAccount();
   const { data } = useQuery({ ...canBatchQuery(connector, address), enabled: !!address && !!connector });
-  return data ?? false;
+  return data;
 }
 
 /**

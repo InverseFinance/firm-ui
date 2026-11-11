@@ -1829,8 +1829,17 @@ export async function checkedSafePlan(plan: SafeLeveragePlan, account = requireA
 // Transactions
 // ---------------------------------------------------------------------------
 
-const NEEDS_BATCH =
-  "A Safe leverages in one batched transaction, and this connection can't batch: connect the Safe with the wallet list's Safe (WalletConnect), or open FiRM as a Safe App.";
+/**
+ * Why a Safe can't leverage through this connection: it doesn't batch (EIP-5792).
+ * Rabby's Safe accounts don't: Rabby makes each request its own Safe transaction,
+ * one call (no wallet_sendCalls; it drops a request's delegatecall `operation`).
+ */
+export function safeBatchUnsupported(connector?: { id: string; name: string }): string {
+  const ways = "open FiRM as a Safe App in Safe{Wallet}, or connect the Safe with the wallet list's Safe (WalletConnect).";
+  return /rabby/i.test(`${connector?.id} ${connector?.name}`)
+    ? `A Safe leverages in one batched transaction, and Rabby sends a Safe's transactions one call at a time: ${ways}`
+    : `A Safe leverages in one batched transaction, and this connection can't batch: ${ways}`;
+}
 
 // the plan, simulated, proposed as one batch; one with swaps, followed with its expiry.
 // Sized again as it's sent, it can't fall short of the minimum shown past the
@@ -1848,7 +1857,7 @@ async function proposePlan(
   }
   const checked = await checkedSafePlan(plan, account);
   const expiresAt = checked.swap ? safeSwapExpiry(checked.swap) * 1000 : undefined;
-  return sendTxCalls(checked.steps, { batchOnly: NEEDS_BATCH, expiresAt });
+  return sendTxCalls(checked.steps, { batchOnly: safeBatchUnsupported(getAccount(wagmiConfig).connector), expiresAt });
 }
 
 /** Leverage up from a Safe: sized again on the chain as it's sent, simulated, then proposed as one batch. */

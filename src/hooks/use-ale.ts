@@ -19,11 +19,13 @@ import {
   checkedSafePlan,
   planSafeLeverageDown,
   planSafeLeverageUp,
+  safeBatchUnsupported,
   supportsSwapRounds,
   type SafeLeverageDownParams,
   type SafeLeveragePlan,
   type SafeLeverageUpParams,
 } from "@/lib/firm-safe-leverage";
+import { useCanBatch } from "@/hooks/use-multisig";
 import type { FirmMarket } from "@/types/firm";
 
 type SafePlanState = { plan: SafeLeveragePlan | undefined; error: string | undefined; isLoading: boolean };
@@ -45,8 +47,28 @@ const safePlanError = (error: unknown) =>
  * simulated (see lib/firm-safe-leverage): what the form shows, and whether it can
  * be sent. The transaction sizes them again as it's sent.
  */
+/**
+ * What a plan's query tells the form. A Safe whose connection can't batch couldn't
+ * send its rounds (see safeBatchUnsupported): it's told so, without sizing them.
+ */
+function planState(
+  query: { data?: SafeLeveragePlan; error: unknown; isFetching: boolean; isPlaceholderData: boolean },
+  asked: boolean,
+  canBatch: boolean | undefined,
+  connector: { id: string; name: string } | undefined,
+): SafePlanState {
+  if (asked && canBatch === false) return { plan: undefined, error: safeBatchUnsupported(connector), isLoading: false };
+  return {
+    plan: query.data,
+    error: safePlanError(query.error),
+    isLoading:
+      (asked && canBatch === undefined) || (query.isFetching && !query.data && !query.error) || query.isPlaceholderData,
+  };
+}
+
 export function useSafeLeverageUpPlan(params: SafeLeverageUpParams | null): SafePlanState {
-  const { address } = useAccount();
+  const { address, connector } = useAccount();
+  const canBatch = useCanBatch();
   const query = useQuery({
     queryKey: [
       "firm",
@@ -60,22 +82,19 @@ export function useSafeLeverageUpPlan(params: SafeLeverageUpParams | null): Safe
       params?.dbrDays,
       params?.slippagePerc,
     ],
-    enabled: !!params && !!address,
+    enabled: !!params && !!address && canBatch === true,
     queryFn: async () => checkedSafePlan(await planSafeLeverageUp(params!, address!), address!),
     staleTime: 20_000,
     refetchInterval: planRefetchInterval(params),
     retry: false,
     placeholderData: keepPreviousData,
   });
-  return {
-    plan: query.data,
-    error: safePlanError(query.error),
-    isLoading: (query.isFetching && !query.data && !query.error) || query.isPlaceholderData,
-  };
+  return planState(query, !!params && !!address, canBatch, connector);
 }
 
 export function useSafeLeverageDownPlan(params: SafeLeverageDownParams | null): SafePlanState {
-  const { address } = useAccount();
+  const { address, connector } = useAccount();
+  const canBatch = useCanBatch();
   const query = useQuery({
     queryKey: [
       "firm",
@@ -87,18 +106,14 @@ export function useSafeLeverageDownPlan(params: SafeLeverageDownParams | null): 
       params?.repayAll,
       params?.slippagePerc,
     ],
-    enabled: !!params && !!address,
+    enabled: !!params && !!address && canBatch === true,
     queryFn: async () => checkedSafePlan(await planSafeLeverageDown(params!, address!), address!),
     staleTime: 20_000,
     refetchInterval: planRefetchInterval(params),
     retry: false,
     placeholderData: keepPreviousData,
   });
-  return {
-    plan: query.data,
-    error: safePlanError(query.error),
-    isLoading: (query.isFetching && !query.data && !query.error) || query.isPlaceholderData,
-  };
+  return planState(query, !!params && !!address, canBatch, connector);
 }
 
 /** On-chain ALE routing config for a market (also tells if leverage is available). */
