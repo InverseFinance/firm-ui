@@ -991,10 +991,12 @@ async function quoteSwapRound(q: {
  * `approvals` of everything they pull), then the swap, as the Safe (Multicall3's
  * code in its place, each call allowed to fail), reading what it pays the Safe in
  * `token`. "unchecked" when the calls before it fail (the batch's own simulation
- * then says why); throws when no RPC can run it.
+ * then says why) or simulations are off (SKIP_SAFE_SIMULATION); throws when no RPC
+ * can run it.
  */
 function swapCheck(safe: Address, token: Address, approvals: (spender: Address) => TxCall[], done: () => TxCall[]): SwapCheck {
   return async (swap, spender) => {
+    if (SKIP_SAFE_SIMULATION) return "unchecked";
     const code = await codeOf(MULTICALL3).catch(() => undefined);
     if (!code) throw new SafeLeverageError(UNSIMULATED);
     const balance: TxCall = { to: token, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "balanceOf", args: [safe] }) };
@@ -1606,6 +1608,15 @@ const simulationClient = createPublicClient({
 });
 const UNSIMULATED =
   "The Safe's swaps can't be simulated right now, and they're only proposed once checked: try again in a moment.";
+// Dev only: NEXT_PUBLIC_SKIP_SAFE_SIMULATION=true proposes Safe batches unsimulated, for
+// a wallet whose RPC is a fork (e.g. a Tenderly Virtual TestNet). The app reads through
+// it, but these simulations run on mainnet, which doesn't have the fork's balances or
+// whitelisting. Each swap's minimum then comes from the quotes alone.
+const SKIP_SAFE_SIMULATION =
+  process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_SKIP_SAFE_SIMULATION === "true";
+if (SKIP_SAFE_SIMULATION && typeof window !== "undefined") {
+  console.warn("Safe batches are proposed unsimulated (NEXT_PUBLIC_SKIP_SAFE_SIMULATION).");
+}
 
 /** The chain's time, unix seconds: KyberSwap's deadline goes by it, not by this computer's clock. */
 async function chainTime(): Promise<number> {
@@ -1806,6 +1817,7 @@ export const safeSwapExpiry = (swap: SafeSwapInfo) =>
 
 /** A plan, simulated: what the form shows before it's proposed. Its swaps, if any, simulated ahead in time too. */
 export async function checkedSafePlan(plan: SafeLeveragePlan, account = requireAccount()): Promise<SafeLeveragePlan> {
+  if (SKIP_SAFE_SIMULATION) return plan;
   const gas = await simulateSafeBatch(account, plan.steps);
   if (!plan.swap) return { ...plan, gas };
   // swaps' minimums and recipients are only known good simulated
