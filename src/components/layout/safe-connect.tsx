@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAccount, useConfig } from "wagmi";
 import { connect, switchAccount } from "@wagmi/core";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { ArrowUpRight, Check, Copy, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { getSafeAppUrl, useSafeAccount } from "@/lib/safe";
 import { useSafePairingUri } from "@/lib/safe-walletconnect";
+import { isSafeConnector } from "@/lib/tx-send";
 
 /**
  * Opened as a Safe App (in Safe{Wallet}'s iframe), the account is the Safe:
@@ -43,6 +46,88 @@ export function SafeAppConnect() {
   }, [config, connector?.id, status]);
 
   return null;
+}
+
+// "Don't show again" (this browser), and shown already (this tab's session)
+const HINT_OFF_KEY = "firm:safe-app-hint-off";
+const HINT_SHOWN_KEY = "firm:safe-app-hint-shown";
+const HINT_TOAST_ID = "safe-app-hint";
+
+// storage can be blocked (a private window, site data off): the hint then just shows again
+const readFlag = (storage: () => Storage, key: string) => {
+  try {
+    return storage().getItem(key) === "1";
+  } catch {
+    return false;
+  }
+};
+const writeFlag = (storage: () => Storage, key: string, on: boolean) => {
+  try {
+    if (on) storage().setItem(key, "1");
+    else storage().removeItem(key);
+  } catch {
+    // not kept
+  }
+};
+
+/**
+ * A Safe connected some other way than as a Safe App (the wallet list's Safe over
+ * WalletConnect, a wallet holding it like Rabby): a toast suggesting FiRM opened
+ * in Safe{Wallet} as a custom Safe App, where it connects to the Safe directly and
+ * batches its transactions. Once a session, until "Don't show again".
+ */
+export function SafeAppHint() {
+  const { address, connector, status } = useAccount();
+  const { safe } = useSafeAccount(address);
+  const isSafe = !!safe || isSafeConnector(connector);
+  const inSafeApp = connector?.id === "safe";
+  const shown = useRef(false);
+
+  useEffect(() => {
+    // in an iframe, e.g. Safe{Wallet}'s before SafeAppConnect has connected its Safe
+    if (status !== "connected" || !address || !isSafe || inSafeApp || window.parent !== window) return;
+    if (shown.current || readFlag(() => localStorage, HINT_OFF_KEY) || readFlag(() => sessionStorage, HINT_SHOWN_KEY)) {
+      return;
+    }
+    shown.current = true;
+    writeFlag(() => sessionStorage, HINT_SHOWN_KEY, true);
+    toast("Open FiRM as a Safe App", {
+      id: HINT_TOAST_ID,
+      description: <SafeAppHintBody url={getSafeAppUrl(address, window.location.origin)} />,
+      duration: 30_000,
+    });
+  }, [status, address, isSafe, inSafeApp]);
+
+  return null;
+}
+
+// its link under the text rather than as the toast's action, which would narrow it
+function SafeAppHintBody({ url }: { url: string }) {
+  const [off, setOff] = useState(() => readFlag(() => localStorage, HINT_OFF_KEY));
+  return (
+    <div className="mt-1 space-y-3">
+      <p>In Safe{"{Wallet}"}, FiRM connects to your Safe directly and batches its transactions into one, which leverage needs.</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <label className="flex cursor-pointer select-none items-center gap-2">
+          <input
+            type="checkbox"
+            checked={off}
+            onChange={(e) => {
+              setOff(e.target.checked);
+              writeFlag(() => localStorage, HINT_OFF_KEY, e.target.checked);
+            }}
+            className="size-3.5 accent-[var(--color-primary)]"
+          />
+          Don&apos;t show again
+        </label>
+        <Button asChild size="sm">
+          <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => toast.dismiss(HINT_TOAST_ID)}>
+            Open in Safe{"{Wallet}"} <ArrowUpRight />
+          </a>
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 // RainbowKit's own test for its phone layout (Android, iPhone, iPad), which shows no

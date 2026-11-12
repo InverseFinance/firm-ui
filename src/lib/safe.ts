@@ -85,6 +85,10 @@ export const getSafeQueueUrl = (safe: Address) => `https://app.safe.global/trans
 
 export const getSafeHistoryUrl = (safe: Address) => `https://app.safe.global/transactions/history?safe=${safeId(safe)}`;
 
+/** The app at `appUrl` opened in Safe{Wallet} as a Safe App for the Safe: a custom one, which it asks to confirm. */
+export const getSafeAppUrl = (safe: Address, appUrl: string) =>
+  `https://app.safe.global/apps/open?safe=${safeId(safe)}&appUrl=${encodeURIComponent(appUrl)}`;
+
 // ---------------------------------------------------------------------------
 // Tracked Safe transactions
 // ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ import { wagmiConfig } from "@/lib/wagmi";
 import { getQueryClient } from "@/lib/query-client";
 import { SkinProvider } from "@/components/theme/skin-provider";
 import { SafeTxs } from "@/components/layout/safe-txs";
-import { SafeAppConnect, SafePairingHelp } from "@/components/layout/safe-connect";
+import { SafeAppConnect, SafeAppHint, SafePairingHelp } from "@/components/layout/safe-connect";
 
 function RainbowKitWithTheme({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
@@ -30,6 +30,8 @@ function RainbowKitWithTheme({ children }: { children: ReactNode }) {
       <SafeAppConnect />
       {/* the link to paste in Safe{Wallet} while the wallet list's Safe pairs */}
       <SafePairingHelp />
+      {/* a Safe connected another way: FiRM suggested as a Safe App */}
+      <SafeAppHint />
       {/* a Safe's transactions, followed until its owners execute them */}
       <SafeTxs />
     </RainbowKitProvider>
