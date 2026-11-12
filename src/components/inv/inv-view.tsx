@@ -107,7 +107,7 @@ export function InvView() {
           <span>
             <span className="font-medium text-foreground">Governance &amp; voting</span>, vote on{" "}
             <b>onchain proposals</b> on the{" "}
-            <Link href="https://inverse.finance/governance" className="text-primary hover:underline">
+            <Link href="https://dao.inverse.finance/governance" className="text-primary hover:underline">
               Governance portal
             </Link>{" "}
             and weigh in on <b>offchain token-gated polls</b> in the{" "}

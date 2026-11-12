@@ -52,7 +52,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isPhasingOut: true,
     phasingOutComment:
       "Borrowing will remain paused for the stETH market as it is phasing out and being replaced by the wstETH market.",
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/160",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/160",
     badgeInfo: "Phasing out",
     badgeProps: grey,
     startingBlock: 16484386,
@@ -74,7 +74,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isInv: false,
     isPhasingOut: true,
     phasingOutComment: "Borrowing will remain paused for the gOHM market as it is phasing out.",
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/163",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/163",
   },
   {
     name: "CRV",
@@ -134,7 +134,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isPhasingOut: true,
     phasingOutComment:
       "Borrowing will remain paused for the cvxFXS market as it is phasing out due to most of the liquidity going to the Fraxtal chain.",
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/277",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/277",
   },
   {
     name: "st-yCRV",
@@ -339,7 +339,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isInv: false,
     isPhasingOut: true,
     phasingOutComment: phasingOutLPComment,
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/277",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/277",
   },
   {
     name: "yv-FraxPyUSD-DOLA",
@@ -361,7 +361,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isInv: false,
     isPhasingOut: true,
     phasingOutComment: phasingOutLPComment,
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/277",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/277",
   },
   {
     name: "FraxBP-DOLA",
@@ -382,7 +382,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isInv: false,
     isPhasingOut: true,
     phasingOutComment: phasingOutLPComment,
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/277",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/277",
   },
   {
     name: "yv-FraxBP-DOLA",
@@ -404,7 +404,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isInv: false,
     isPhasingOut: true,
     phasingOutComment: phasingOutLPComment,
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/277",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/277",
   },
   {
     name: "PT-sUSDe-27MAR25",
@@ -423,7 +423,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     fixedFeed: false,
     isPhasingOut: true,
     phasingOutComment: "New PT market available for sUSDe.",
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/276",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/276",
     aleTransformerType: "marketAddressAndAmountAndPendleData",
     expiry: "2025-03-27T00:00:00.000Z",
   },
@@ -563,7 +563,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isInv: false,
     isPhasingOut: true,
     phasingOutComment: crvUsdPhaseOutComment,
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/350",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/350",
   },
   {
     name: "yv-scrvUSD-sDOLA",
@@ -585,7 +585,7 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     isInv: false,
     isPhasingOut: true,
     phasingOutComment: crvUsdPhaseOutComment,
-    phasingOutLink: "https://www.inverse.finance/governance/proposals/mills/350",
+    phasingOutLink: "https://dao.inverse.finance/governance/proposals/mills/350",
   },
   {
     name: "deUSD-DOLA",

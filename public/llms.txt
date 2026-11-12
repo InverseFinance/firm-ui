@@ -28,7 +28,7 @@ FiRM supports multiple collateral types including WETH, stETH, wstETH, cbBTC, WB
 - Security: https://firm.inverse.finance/security
 - Community: https://firm.inverse.finance/community
 - Documentation: https://docs.inverse.finance
-- Governance: https://www.inverse.finance/governance
+- Governance: https://dao.inverse.finance/governance
 - GitHub: https://github.com/InverseFinance
 - Twitter/X: https://x.com/InverseFinance
 - Discord: https://discord.gg/YpYJC7R5nv
