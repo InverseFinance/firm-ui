@@ -14,7 +14,7 @@ type FixedMarketsResponse = {
  * convex rewards, gov links, phasing-out metadata, etc.).
  */
 export async function fetchMarkets(): Promise<{ markets: FirmMarket[]; timestamp: number }> {
-  const data = await apiGet<FixedMarketsResponse>("/f2/fixed-markets?cacheFirst=true");
+  const data = await apiGet<FixedMarketsResponse>("/f2/fixed-markets?t=1&cacheFirst=true");
   const markets = (data.markets || []).map((live) => {
     const staticCfg: Partial<FirmMarketConfig> = FIRM_MARKETS_BY_ADDRESS[live.address?.toLowerCase()] || {};
     // Static config wins for advanced/hand-maintained flags; live wins for numbers.
