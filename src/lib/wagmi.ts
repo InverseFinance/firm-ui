@@ -14,6 +14,16 @@ import { safeWalletConnectWallet } from "@/lib/safe-walletconnect";
 const projectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "firm-ui-dev";
 
 const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL_MAINNET;
+// another RPC, for when the main one fails: down, rate-limited, timing out
+const fallbackRpcUrl = process.env.NEXT_PUBLIC_RPC_URL_FALLBACK;
+
+/**
+ * The configured RPCs over HTTP, in order: the main one (viem's default for
+ * mainnet when unset), then the fallback. In a fallback transport, a request
+ * that fails on one (an error, a 429, a timeout) goes to the next; a call that
+ * reverts doesn't, as it would anywhere. Each request starts with the main one.
+ */
+export const rpcTransports = [http(rpcUrl || undefined), ...(fallbackRpcUrl ? [http(fallbackRpcUrl)] : [])];
 
 // RainbowKit's Safe App wallet (the Safe, when FiRM is opened in Safe{Wallet}),
 // waiting longer for the Safe's info: Safe{Wallet} can take more than the
@@ -54,12 +64,9 @@ export const wagmiConfig = createConfig({
   transports: {
     // Prefer the connected wallet's own RPC for reads (no third-party rate limits,
     // always in sync with what the wallet sees); fall back to the configured HTTP
-    // RPC (or viem's default public RPC) when no wallet is connected or the
-    // connector transport fails.
-    [mainnet.id]: fallback([
-      unstable_connector(injected),
-      http(rpcUrl || undefined),
-    ]),
+    // RPCs (rpcTransports) when no wallet is connected or the connector transport
+    // fails.
+    [mainnet.id]: fallback([unstable_connector(injected), ...rpcTransports]),
   },
   connectors,
   ssr: true,
@@ -79,5 +86,5 @@ import { createPublicClient } from "viem";
 
 export const httpPublicClient = createPublicClient({
   chain: mainnet,
-  transport: http(rpcUrl || undefined),
+  transport: fallback(rpcTransports),
 });

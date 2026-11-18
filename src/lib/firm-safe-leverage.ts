@@ -39,7 +39,7 @@ import {
   type Hex,
 } from "viem";
 import { mainnet } from "viem/chains";
-import { wagmiConfig } from "@/lib/wagmi";
+import { rpcTransports, wagmiConfig } from "@/lib/wagmi";
 import { getQueryClient } from "@/lib/query-client";
 import { ERC20_ABI, F2_ESCROW_ABI, F2_MARKET_ABI, F2_ORACLE_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
@@ -1600,11 +1600,12 @@ const MULTICALL3_ABI = parseAbi([
 const SIMULATION_SENDER = "0x000000000000000000000000000000000000dEaD" as Address;
 
 // The simulations put other code at the Safe's address, which not every RPC takes:
-// the configured one, then a public one that does. Without them a batch of swaps,
-// its minimums and recipients unchecked, isn't proposed.
+// the configured ones (the main RPC, then its fallback), then a public one that
+// does. Without them a batch of swaps, its minimums and recipients unchecked, isn't
+// proposed.
 const simulationClient = createPublicClient({
   chain: mainnet,
-  transport: fallback([http(process.env.NEXT_PUBLIC_RPC_URL_MAINNET || undefined), http("https://ethereum-rpc.publicnode.com")]),
+  transport: fallback([...rpcTransports, http("https://ethereum-rpc.publicnode.com")]),
 });
 const UNSIMULATED =
   "The Safe's swaps can't be simulated right now, and they're only proposed once checked: try again in a moment.";
