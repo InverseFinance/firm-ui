@@ -91,7 +91,8 @@ const NAV: NavEntry[] = [
         apy: "jrdola",
       },
       {
-        href: "/inv",
+        // the INV page, on its sINV staking tab
+        href: "/inv#sinv",
         label: "sINV",
         logo: SINV_LOGO,
         description: "Staked INV earning DBR",
@@ -115,8 +116,12 @@ const NAV: NavEntry[] = [
   },
 ];
 
-const isActive = (pathname: string, item: NavLink) =>
-  !item.external && (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
+const isActive = (pathname: string, item: NavLink) => {
+  if (item.external) return false;
+  // a link to a tab (/inv#sinv) is active anywhere on its page
+  const path = item.href.split("#")[0];
+  return path === "/" ? pathname === "/" : pathname.startsWith(path);
+};
 
 function ApyPill({ value }: { value: number }) {
   if (!(value > 0)) return null;

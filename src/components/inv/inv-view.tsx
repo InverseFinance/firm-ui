@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, ExternalLink, ShieldCheck, Vote } from "lucide-react";
+import { ArrowUpRight, ExternalLink, HandCoins, ShieldCheck, Vote } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,6 +28,60 @@ const SINV_URL = "https://www.inverse.finance/sINV";
 const INV_DOCS = "https://docs.inverse.finance/inverse-finance/inverse-finance/products/tokens/inv";
 const SINV_LOGO = "https://www.inverse.finance/assets/sINVx128.png";
 const DBR_LOGO = "https://www.inverse.finance/assets/v2/dbr.webp";
+
+// the tabs below, addressable by hash: /inv#sinv opens sINV staking (the header's Earn > sINV)
+const TABS = ["buy", "sinv", "firm"] as const;
+type Tab = (typeof TABS)[number];
+const isTab = (v: string): v is Tab => (TABS as readonly string[]).includes(v);
+
+/**
+ * The open tab, kept in the URL's hash like the Community and Security pages' tabs.
+ * A Next <Link> to a hash of the page it's already on (the header's Earn > sINV, the
+ * revenue-sharing line) changes the URL with pushState, which fires no hashchange,
+ * so a click on a link to one of these tabs selects it too (and scrolls to it).
+ */
+function useHashTab(): [Tab, (v: string) => void] {
+  const [tab, setTab] = useState<Tab>("buy");
+
+  useEffect(() => {
+    const fromHash = () => {
+      const h = window.location.hash.slice(1);
+      if (isTab(h)) setTab(h);
+      // back to plain /inv
+      else if (!h) setTab("buy");
+    };
+    const onClick = (e: MouseEvent) => {
+      // a link opened in a new tab or window leaves this page as it is
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || link.target === "_blank") return;
+      const url = new URL(link.href);
+      const h = url.hash.slice(1);
+      if (url.origin !== window.location.origin || url.pathname !== window.location.pathname || !isTab(h)) return;
+      setTab(h);
+      // Next scrolls to a new hash, not to the one the URL already has: do it then,
+      // once the click's updates (the mobile menu closing) are in
+      if (url.hash === window.location.hash) {
+        setTimeout(() => document.getElementById(h)?.scrollIntoView());
+      }
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    document.addEventListener("click", onClick);
+    return () => {
+      window.removeEventListener("hashchange", fromHash);
+      document.removeEventListener("click", onClick);
+    };
+  }, []);
+
+  const selectTab = (v: string) => {
+    if (!isTab(v)) return;
+    setTab(v);
+    window.history.replaceState(null, "", `#${v}`);
+  };
+
+  return [tab, selectTab];
+}
 
 function ApyStat({ label, value, loading }: { label: string; value: string; loading?: boolean }) {
   return (
@@ -77,6 +132,9 @@ export function InvView() {
   // the FiRM INV market is where INV is deposited to earn claimable DBR
   const invMarket = markets.find((m) => m.isInv);
   const dbrApr = (invMarket?.supplyApy ?? 0) + (invMarket?.extraApy ?? 0);
+  // sINV's headline yield, as in the header's Earn menu: realized, else projected
+  const sInvApy = sInv.apy > 0 ? sInv.apy : sInv.projectedApy;
+  const [tab, selectTab] = useHashTab();
 
   return (
     <Card className="space-y-5 p-6">
@@ -129,6 +187,32 @@ export function InvView() {
             .
           </span>
         </li>
+        <li className="flex items-start gap-2.5">
+          <HandCoins className="mt-0.5 size-4 shrink-0 text-primary" />
+          <span>
+            <span className="font-medium text-foreground">Revenue sharing (sINV)</span>, stake INV in the{" "}
+            <Link href="/inv#sinv" className="text-primary hover:underline">
+              sINV vault
+            </Link>{" "}
+            to earn a share of FiRM&apos;s DBR revenue, auto-compounded into more INV
+            {sInv.isLoading ? (
+              <>
+                {/* Skeleton's look on a span: Skeleton is a div, which can't sit in this line */}
+                , currently <span className="inline-block h-4 w-20 animate-pulse rounded-md bg-muted/60 align-[-3px]" />
+              </>
+            ) : (
+              sInvApy > 0 && (
+                <>
+                  , currently{" "}
+                  <span className="whitespace-nowrap font-semibold tabular-nums text-success">
+                    {formatPercent(sInvApy)} APY
+                  </span>
+                </>
+              )
+            )}
+            .
+          </span>
+        </li>
       </ul>
 
 
@@ -167,7 +251,12 @@ export function InvView() {
       </div>
 
       {/* one surface for all three actions */}
-      <Tabs defaultValue="buy" className="border-t border-border/60 pt-5">
+      <Tabs value={tab} onValueChange={selectTab} className="relative border-t border-border/60 pt-5">
+        {/* what /inv#buy, #sinv and #firm scroll to, clear of the sticky header and the
+            news banner under it (a bar on mobile, a pill on desktop) */}
+        {TABS.map((t) => (
+          <span key={t} id={t} aria-hidden className="absolute top-0 scroll-mt-28" />
+        ))}
         <TabsList className="grid h-auto w-full grid-cols-3">
           <TabsTrigger value="buy">Buy</TabsTrigger>
           <TabsTrigger value="sinv">Stake (sINV)</TabsTrigger>
