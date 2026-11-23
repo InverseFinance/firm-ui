@@ -96,6 +96,7 @@ export const LP_PAIR_IMAGES: Record<string, string> = {
   "0x3175df0976dfa876431c2e9ee6bc45b65d3473cc": "https://assets.coingecko.com/coins/images/13422/small/frax_logo.png?1608476506", // crvFRAX (FraxBP)
   "0xa5588f7cdf560811710a2d82d3c9c99769db1dcb": "https://assets.coingecko.com/coins/images/31212/standard/PYUSD_Logo_%282%29.png?1696530039", // FRAXPYUSD pool
   "0x57ab1e0003f623289cd798b1824be09a793e4bec": "https://assets.coingecko.com/coins/images/54836/standard/reusd-icon-black-200px.png?1741970002",
+  "0x9bf2b2f57a2968a0e81546ed50cbbbb7c9d6e05e": "https://www.swanusd.com/tokens/swanusd.svg", // SwanUSD (as on the sSwanUSD market)
 };
 
 /** Both pair-token logos for an LP market, or null when not applicable. */
