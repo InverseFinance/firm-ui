@@ -932,6 +932,26 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
       startingBlock: 26298376,
       isInv: false,
   },
+  {
+      name: 'swanUSD-DOLA',
+      collateral: '0x123B0134930BD5cF8f26b3E3c621acbc791A294b',
+      address: '0xCCfD76343a09F9B12347eFBCeAB8Df8b4191524E',
+      nonProxySwapType: 'nonProxySwapNG',
+      escrowImplementation: '0x498838E3866C8DA3d26eddF479642eDf9df4E857',
+      helper: true,
+      oracleType: "chainlink+CurveLP",
+      badgeInfo: 'Stake DAO Strategy',
+      hasClaimableRewards: true,
+      isStakedaoStrategy: true,
+      rewardTypeLabel: 'Claimable APR',
+      badgeProps: { bgColor: 'success', color: 'contrastMainTextColor' },
+      startingBlock: 26476812,
+      aleTransformerType: 'marketAddressAndAmount',
+      isAleWithoutSwap: true,
+      rewardVault: '0xfb77f231D8006A5da17503aa3EF38bFd2092453F',
+      rewardAccountant: '0x93b4B9bd266fFA8AF68e39EDFa8cFe2A62011Ce0',
+      isInv: false,
+  },
 ];
 
 export const FIRM_MARKETS_BY_ADDRESS: Record<string, FirmMarketConfig> = Object.fromEntries(
