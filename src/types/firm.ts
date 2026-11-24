@@ -63,6 +63,9 @@ export type FirmMarketConfig = {
   rewardAccountant?: string;
   hasClaimableRewards?: boolean;
   isStakedaoStrategy?: boolean
+  /** While a market's rewards accrue but can't be read or claimed yet: shown to
+   *  depositors in the rewards card instead of the amounts and the claim button. */
+  rewardsPendingNote?: string;
   hasStakingLikeRewards?: boolean;
   rewardTypeLabel?: string;
   claimMethod?: string;

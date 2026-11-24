@@ -35,6 +35,7 @@ import { getQueryClient } from "@/lib/query-client";
 import { fetchSafeAccount, safeExecutionStatus, SafeTxError, trackSafeTx, waitForSafeTx } from "@/lib/safe";
 import { SAFE_WALLETCONNECT_ID } from "@/lib/safe-walletconnect";
 import { currentTxLabel, emitSafeProposal, emitTxHash } from "@/lib/tx-events";
+import { delegationOf } from "@/lib/eip7702";
 
 /**
  * One call of a transaction. `write` keeps the contract call it encodes, so the
@@ -145,7 +146,7 @@ export async function accountCanSignPermits(): Promise<boolean> {
   const { address, connector } = getAccount(wagmiConfig);
   if (!address || isSafeConnector(connector)) return false;
   const [safe, code] = await Promise.all([fetchSafeAccount(address), getBytecode(wagmiConfig, { address })]);
-  return !safe && (!code || code === "0x" || code.toLowerCase().startsWith("0xef0100"));
+  return !safe && (!code || code === "0x" || !!delegationOf(code));
 }
 
 // ---------------------------------------------------------------------------

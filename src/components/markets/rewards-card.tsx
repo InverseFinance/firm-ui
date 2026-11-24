@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Address } from "viem";
 import { useAccount } from "wagmi";
-import { Gift } from "lucide-react";
+import { Gift, Hourglass } from "lucide-react";
 import type { FirmMarket } from "@/types/firm";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -40,11 +40,14 @@ export function RewardsCard({
   market,
   escrow,
   title,
+  hasDeposits = false,
 }: {
   market: FirmMarket;
   escrow: Address | null;
   /** overrides the default heading — the dashboard labels each card by market */
   title?: string;
+  /** collateral in the escrow: a market's `rewardsPendingNote` is for depositors */
+  hasDeposits?: boolean;
 }) {
   const { address: account } = useAccount();
   const { rewards, extraRewardPools, totalUsd, isLoading, refetch } = useMarketRewards(market, escrow);
@@ -53,7 +56,9 @@ export function RewardsCard({
   if (!market.hasClaimableRewards) return null;
 
   const visible = rewards.filter((r) => r.balanceUsd >= 0.1 || (!r.price && r.balance > 0));
-  const hasClaimable = visible.length > 0 && totalUsd > 0.001;
+  // rewards that accrue but can't be read or claimed yet: the note stands in for amounts and claim
+  const pendingNote = escrow && hasDeposits ? market.rewardsPendingNote : undefined;
+  const hasClaimable = !pendingNote && visible.length > 0 && totalUsd > 0.001;
 
   const claim = async (escrowAddress: Address) => {
     const hash = await run("Claim rewards", () => txClaimRewards(market, escrowAddress, extraRewardPools));
@@ -92,6 +97,11 @@ export function RewardsCard({
           <p className="text-sm text-muted-foreground">
             This market has rewards but you don&apos;t have a position in it yet.
           </p>
+        ) : pendingNote ? (
+          <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+            <Hourglass className="mt-0.5 size-4 shrink-0" />
+            <p>{pendingNote}</p>
+          </div>
         ) : isLoading ? (
           <Skeleton className="h-16 w-full" />
         ) : !hasClaimable ? (

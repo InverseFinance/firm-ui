@@ -8,9 +8,7 @@ import { wagmiConfig } from "@/lib/wagmi";
 import { ADDRESSES } from "@/config/addresses";
 import { useSafeAccount } from "@/lib/safe";
 import { canBatchQuery, isSafeConnector as isSafeConnection } from "@/lib/tx-send";
-
-// EIP-7702: an EOA delegating to a smart-account contract has this designator as its code
-const DELEGATED_EOA_PREFIX = "0xef0100";
+import { delegationOf } from "@/lib/eip7702";
 
 // FiRM borrow controller: borrowing from a contract requires being whitelisted.
 const CONTROLLER_ABI = [
@@ -31,6 +29,11 @@ export const MULTISIG_ABI = [
 export type MultisigInfo = {
   /** the connected address has bytecode → it's a smart contract / smart account */
   hasCode: boolean;
+  /**
+   * an EOA with an EIP-7702 delegation: the contract its code points to. A smart
+   * account to the borrow controller, though it still signs with its own key
+   */
+  delegatedTo?: Address;
   /** looks like a Gnosis Safe / multisig (exposes getOwners), or connected via the Safe app */
   isMultisig: boolean;
   /** whitelisted on the market's borrow controller (contracts may borrow only if so) */
@@ -78,7 +81,7 @@ export function useMultisig(borrowController?: string): MultisigInfo {
       const acc = address as Address;
       const code = await getBytecode(wagmiConfig, { address: acc });
       const hasCode = !!code && code !== "0x";
-      const isDelegatedEoa = !!code?.toLowerCase().startsWith(DELEGATED_EOA_PREFIX);
+      const delegatedTo = delegationOf(code);
 
       let isMultisig = false;
       if (hasCode) {
@@ -106,7 +109,7 @@ export function useMultisig(borrowController?: string): MultisigInfo {
         isWhitelisted = false;
       }
 
-      return { hasCode, isDelegatedEoa, isMultisig, isWhitelisted };
+      return { hasCode, delegatedTo, isMultisig, isWhitelisted };
     },
   });
 
@@ -117,12 +120,13 @@ export function useMultisig(borrowController?: string): MultisigInfo {
 
   return {
     hasCode,
+    delegatedTo: data?.delegatedTo,
     isMultisig,
     isWhitelisted,
     isSafeConnector,
     isProbablySmartAccount: hasCode && !isMultisig,
     isSafe,
     safeThreshold: safe?.threshold,
-    canSignPermits: !isSafe && (!hasCode || !!data?.isDelegatedEoa),
+    canSignPermits: !isSafe && (!hasCode || !!data?.delegatedTo),
   };
 }

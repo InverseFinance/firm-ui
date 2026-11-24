@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { formatUnits, parseUnits, type Address } from "viem";
+import { formatUnits, isAddressEqual, parseUnits, type Address } from "viem";
 import { AlertTriangle, Calculator, Info, Layers, Loader2, Settings2, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -60,7 +60,7 @@ import {
   marketNetApy,
   marketSupplyApy,
 } from "@/lib/firm-math";
-import { formatLeverage, formatNumber, shortenNumber } from "@/lib/format";
+import { formatLeverage, formatNumber, shortAddress, shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   txDeposit,
@@ -97,6 +97,7 @@ import {
   txSafeLeverageDown,
   txSafeLeverageUp,
 } from "@/lib/firm-safe-leverage";
+import { METAMASK_DELEGATOR, METAMASK_SWITCH_BACK_GUIDE } from "@/lib/eip7702";
 
 type Mode = "d&b" | "deposit" | "borrow" | "r&w" | "repay" | "withdraw";
 
@@ -153,6 +154,47 @@ function BatchedApprovalNote({ symbol }: { symbol: string }) {
       <Layers className="size-3.5 shrink-0" />
       Includes the {symbol} approval: one transaction to sign
     </p>
+  );
+}
+
+/**
+ * Why an EOA with an EIP-7702 delegation can't borrow, and its ways out: rather
+ * than a governance whitelisting, another wallet, or revoking the delegation
+ * (MetaMask's own steps when it's MetaMask's smart account).
+ */
+function DelegatedAccountNote({ delegate }: { delegate: Address }) {
+  const isMetaMask = isAddressEqual(delegate, METAMASK_DELEGATOR);
+  return (
+    <>
+      This account is {isMetaMask ? "a MetaMask smart account" : "a smart account"} (EIP-7702 delegation
+      {!isMetaMask && (
+        <>
+          {" "}to{" "}
+          <a
+            href={`https://etherscan.io/address/${delegate}`}
+            target="_blank"
+            rel="noreferrer"
+            title={delegate}
+            className="font-mono font-medium underline"
+          >
+            {shortAddress(delegate, 4, false)}
+          </a>
+        </>
+      )}
+      ), and FiRM doesn&apos;t allow borrowing from non-whitelisted smart accounts, so borrowing is disabled. To
+      borrow, use another wallet, or{" "}
+      {isMetaMask ? (
+        <>
+          <a href={METAMASK_SWITCH_BACK_GUIDE} target="_blank" rel="noreferrer" className="font-medium underline">
+            switch it back to a standard account
+          </a>{" "}
+          in MetaMask
+        </>
+      ) : (
+        "revoke the delegation in your wallet"
+      )}{" "}
+      if you don&apos;t need its smart-account features. You can still deposit, repay and withdraw.
+    </>
   );
 }
 
@@ -499,7 +541,7 @@ export function BorrowForm({
   // vault collateral whose ALE swaps the underlying: leverage can take the underlying too
   const underlying = useAleUnderlying(market, aleData);
   // FiRM blocks borrowing from contracts unless whitelisted
-  const { hasCode, isMultisig, isWhitelisted, isSafe, canSignPermits } = useMultisig(market.borrowController);
+  const { hasCode, delegatedTo, isMultisig, isWhitelisted, isSafe, canSignPermits } = useMultisig(market.borrowController);
   const isNotWhitelistedContract = hasCode && !isWhitelisted;
   // approvals go in the same transaction as the action (lib/tx-send)
   const canBatch = useCanBatch();
@@ -1631,13 +1673,19 @@ export function BorrowForm({
       {/* contract / multisig borrowing on FiRM is gated by a whitelist — flag it right under the borrow input */}
       {(isDebtBorrow(mode) || leverageUpActive) && isNotWhitelistedContract && (
         <Msg tone="error">
-          This {isSafe ? "Safe" : isMultisig ? "multisig" : "smart-contract"} wallet isn&apos;t
-          whitelisted to borrow on FiRM, so borrowing is disabled. Borrowing from contracts requires governance
-          whitelisting, request it on the{" "}
-          <a href="https://forum.inverse.finance" target="_blank" rel="noreferrer" className="font-medium underline">
-            forum
-          </a>
-          . You can still deposit, repay and withdraw.
+          {delegatedTo ? (
+            <DelegatedAccountNote delegate={delegatedTo} />
+          ) : (
+            <>
+              This {isSafe ? "Safe" : isMultisig ? "multisig" : "smart-contract"} wallet isn&apos;t
+              whitelisted to borrow on FiRM, so borrowing is disabled. Borrowing from contracts requires governance
+              whitelisting, request it on the{" "}
+              <a href="https://forum.inverse.finance" target="_blank" rel="noreferrer" className="font-medium underline">
+                forum
+              </a>
+              . You can still deposit, repay and withdraw.
+            </>
+          )}
         </Msg>
       )}
 

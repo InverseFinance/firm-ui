@@ -499,7 +499,7 @@ export function MarketView({ marketName }: { marketName: string }) {
           </ErrorBoundary>
           {market.hasClaimableRewards && (
             <ErrorBoundary name="Claimable rewards" resetKeys={[market.address]}>
-              <RewardsCard market={market} escrow={position.escrow} />
+              <RewardsCard market={market} escrow={position.escrow} hasDeposits={position.deposits > 0} />
             </ErrorBoundary>
           )}
           {/* stays up after a campaign ends: rewards earned during it remain

@@ -59,7 +59,9 @@ export type RewardingPosition = { market: FirmMarket; escrow: Address };
 export function useRewardsPortfolio(positions: RewardingPosition[]) {
   const prices = usePrices();
   const eligible = useMemo(
-    () => positions.filter((p) => p.market.hasClaimableRewards),
+    // rewards not readable yet (rewardsPendingNote) stay out of the totals and claim
+    // list: the market's own card explains it instead
+    () => positions.filter((p) => p.market.hasClaimableRewards && !p.market.rewardsPendingNote),
     [positions],
   );
 
