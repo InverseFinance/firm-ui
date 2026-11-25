@@ -893,6 +893,9 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
       underlyingSymbol: 'invUSD',
       badgeProps: { bgColor: 'success', color: 'contrastMainTextColor' },
       isERC4626Collateral: true,
+      // the ALE converts through its ERC4626 helper since 2026-11-25 (block 26490091),
+      // which takes the market's address as its data
+      aleTransformerType: 'marketAddress',
       startingBlock: 26157005,
       isInv: false,
   },
