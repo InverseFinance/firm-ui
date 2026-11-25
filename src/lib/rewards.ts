@@ -10,7 +10,8 @@
 //   stakingRewardsToken   → escrow.claimable() (that token, ex: SWAN for sSwanUSD),
 //                           claim via escrow.claim()
 //   stakedaoMerkleDistributor → on top of the above: rewards paid to the account itself,
-//                           listed by StakeDAO's hub, claimed from the distributor
+//                           the market's vault's share per StakeDAO's hub, claimed from
+//                           the distributor
 import { getAccount, getTransactionReceipt, readContract } from "@wagmi/core";
 import {
   concat,
@@ -79,11 +80,13 @@ const STAKEDAO_REWARDS_ABI = parseAbi([
 const STAKEDAO_ESCROW_CLAIM_ABI = parseAbi(["function claim(address[] tokens)"]);
 
 // Some StakeDAO strategies pay extra rewards (ex: swanUSD-DOLA's DOLA incentives) from a
-// merkle distributor, to the depositor's wallet rather than its escrow. StakeDAO's hub
-// lists each account's cumulative amounts with their proofs, and claim() pays what's left
-// of them; anyone may claim for an account. The hub's CORS only lets StakeDAO's own sites
-// in, so the browser goes through the same-origin rewrite in next.config.ts.
-const STAKEDAO_MERKLES_URL = "/api/stakedao/v1/merkles";
+// merkle distributor, to the depositor's wallet rather than its escrow. The distributor
+// serves campaigns on many gauges and only knows each account's running total per token:
+// StakeDAO's hub lists those totals with their proofs (merkles), and how much of them
+// each StakeDAO vault earned (breakdown). claim() pays all that's left of a token's
+// total, and anyone may claim for an account. The hub's CORS only lets StakeDAO's own
+// sites in, so the browser goes through the same-origin rewrite in next.config.ts.
+const STAKEDAO_HUB_URL = "/api/stakedao/v1";
 const STAKEDAO_DISTRIBUTOR_ABI = parseAbi([
   "function root() view returns (bytes32)",
   "function claimed(address account, address reward) view returns (uint256)",
@@ -108,6 +111,9 @@ type StakedaoMerkleEntry = {
   tokenObj?: { symbol?: string; decimals?: number; extensions?: { coingeckoId?: string } };
   merkle?: { account?: string; token?: string; amount?: unknown; proof?: Hex[] };
 };
+
+/** The hub's per-vault split of an account's rewards: vault → token → raw amounts. */
+type StakedaoBreakdown = Record<string, Record<string, { claimable?: string }>>;
 
 export type ClaimableReward = {
   token: Address;
@@ -163,10 +169,11 @@ export async function fetchMarketRewards(
   escrow: Address,
   account?: Address,
 ): Promise<MarketRewards> {
+  const { stakedaoMerkleDistributor: distributor, rewardVault: vault } = market;
   const [result, merkleRewards] = await Promise.all([
     fetchMarketRewardsRaw(market, escrow),
-    market.stakedaoMerkleDistributor && account
-      ? fetchStakedaoMerkleRewards(market.stakedaoMerkleDistributor as Address, account)
+    distributor && vault && account
+      ? fetchStakedaoMerkleRewards(distributor as Address, vault as Address, account)
       : [],
   ]);
   const resolved = await resolveUnknownRewards(result.rewards);
@@ -183,18 +190,23 @@ export async function fetchMarketRewards(
 
 // case-insensitive: the hub lowercases addresses, viem checksums them
 const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+// raw token amounts come as decimal strings
+const isUint = (x: unknown): x is string => typeof x === "string" && /^\d+$/.test(x);
 
-/** `account`'s entries for `distributor` on StakeDAO's hub, as claims. `key` only names the cached copy. */
-async function fetchStakedaoMerkleClaims(distributor: Address, account: Address, key: string) {
-  const res = await fetch(`${STAKEDAO_MERKLES_URL}?user=${account}&k=${key}`, { headers: { accept: "application/json" } });
-  if (!res.ok) throw new Error(`StakeDAO merkles ${res.status}`);
-  const entries = (await res.json()) as StakedaoMerkleEntry[];
+/** A StakeDAO hub endpoint's answer for `account`. `key` only names the cached copy. */
+async function stakedaoHubGet<T>(path: string, account: Address, key: string): Promise<T> {
+  const res = await fetch(`${STAKEDAO_HUB_URL}${path}?user=${account}&k=${key}`, { headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`StakeDAO ${path} ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/** `account`'s entries for `distributor` among the hub's merkles, as claims. */
+function toMerkleClaims(entries: StakedaoMerkleEntry[], distributor: Address, account: Address) {
   return entries.flatMap((entry) => {
     const { account: owner, token, amount, proof } = entry.merkle ?? {};
     // the hub also lists other distributors' rewards (ex: vote incentives)
     if (entry.chainId !== 1 || !entry.merkleContract || !sameHex(entry.merkleContract, distributor)) return [];
-    if (!owner || !sameHex(owner, account) || !token || !isAddress(token) || !proof) return [];
-    if (typeof amount !== "string" || !/^\d+$/.test(amount)) return [];
+    if (!owner || !sameHex(owner, account) || !token || !isAddress(token) || !proof || !isUint(amount)) return [];
     const claim: MerkleClaim = { distributor, account, token: getAddress(token), cumulative: BigInt(amount), proof };
     return [{ entry, claim }];
   });
@@ -212,18 +224,37 @@ function provesRoot({ account, token, cumulative, proof }: MerkleClaim, root: He
   return sameHex(computed, root);
 }
 
-/** What's left to claim of `account`'s rewards in a StakeDAO merkle distributor. */
-async function fetchStakedaoMerkleRewards(distributor: Address, account: Address): Promise<ClaimableReward[]> {
+/**
+ * What's left to claim of what `vault` (the market's StakeDAO vault) earned `account` in a
+ * merkle distributor. Claiming it pays all that's left of the token, though: what other
+ * StakeDAO vaults earned the account in it too.
+ */
+async function fetchStakedaoMerkleRewards(
+  distributor: Address,
+  vault: Address,
+  account: Address,
+): Promise<ClaimableReward[]> {
   const root = await readContract(wagmiConfig, { address: distributor, abi: STAKEDAO_DISTRIBUTOR_ABI, functionName: "root" });
   // A new root lands every few hours, and the hub's CDN can keep serving the previous one's
-  // proofs for minutes, which make claims revert. Asking per root gets past that cache once
-  // per root; a copy cached before the hub itself caught up gets one more try past it.
-  let found = await fetchStakedaoMerkleClaims(distributor, account, root);
-  if (found.some(({ claim }) => !provesRoot(claim, root))) {
-    found = await fetchStakedaoMerkleClaims(distributor, account, `${root}-${Date.now()}`);
-  }
+  // answers for minutes; claiming with its proofs reverts. Asking per root gets past that
+  // cache once per root, and a copy cached before the hub itself caught up gets one more try.
+  const fetchHub = (key: string) =>
+    Promise.all([
+      stakedaoHubGet<StakedaoMerkleEntry[]>("/merkles", account, key).then((entries) =>
+        toMerkleClaims(entries, distributor, account),
+      ),
+      stakedaoHubGet<StakedaoBreakdown>("/merkles/breakdown", account, key),
+    ]);
+  let [found, breakdown] = await fetchHub(root);
+  if (found.some(({ claim }) => !provesRoot(claim, root))) [found, breakdown] = await fetchHub(`${root}-${Date.now()}`);
+
+  const earnedHere = Object.entries(breakdown ?? {}).find(([v]) => sameHex(v, vault))?.[1] ?? {};
+  const shareOf = (token: Address) => {
+    const claimable = Object.entries(earnedHere).find(([t]) => sameHex(t, token))?.[1]?.claimable;
+    return isUint(claimable) ? BigInt(claimable) : 0n;
+  };
   // still behind: what it lists couldn't be claimed yet, so it waits for a later refetch
-  const claims = found.filter(({ claim }) => provesRoot(claim, root));
+  const claims = found.filter(({ claim }) => shareOf(claim.token) > 0n && provesRoot(claim, root));
   const claimed = await Promise.all(
     claims.map(({ claim }) =>
       readContract(wagmiConfig, {
@@ -235,16 +266,19 @@ async function fetchStakedaoMerkleRewards(distributor: Address, account: Address
     ),
   );
   return claims.flatMap(({ entry, claim }, i) => {
+    // the hub's tally of past claims can trail the chain's: what's left on-chain caps the share
     const left = claim.cumulative - claimed[i];
-    if (left <= 0n) return [];
+    const share = shareOf(claim.token);
+    const raw = share < left ? share : left;
+    if (raw <= 0n) return [];
     const { tokenObj } = entry;
     const meta = REWARD_TOKENS[claim.token.toLowerCase()] ?? {
       symbol: tokenObj?.symbol ?? `${claim.token.slice(0, 6)}…`,
       decimals: tokenObj?.decimals ?? 18,
       priceKey: tokenObj?.extensions?.coingeckoId ?? tokenObj?.symbol ?? "",
     };
-    const balance = Number(formatUnits(left, meta.decimals));
-    return [{ token: claim.token, ...meta, raw: left, balance, merkle: claim, usdPrice: entry.tokenPriceInUsd }];
+    const balance = Number(formatUnits(raw, meta.decimals));
+    return [{ token: claim.token, ...meta, raw, balance, merkle: claim, usdPrice: entry.tokenPriceInUsd }];
   });
 }
 

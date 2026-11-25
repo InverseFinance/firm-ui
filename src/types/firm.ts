@@ -64,7 +64,8 @@ export type FirmMarketConfig = {
   hasClaimableRewards?: boolean;
   isStakedaoStrategy?: boolean
   /** StakeDAO merkle distributor paying the market's extra rewards to depositors'
-   *  wallets: listed by StakeDAO's hub, claimed from the distributor, not the escrow. */
+   *  wallets: what `rewardVault` earned them, per StakeDAO's hub, claimed from the
+   *  distributor rather than the escrow. */
   stakedaoMerkleDistributor?: string;
   hasStakingLikeRewards?: boolean;
   rewardTypeLabel?: string;
