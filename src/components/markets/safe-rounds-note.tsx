@@ -2,15 +2,28 @@
 
 import { AlertTriangle, Loader2, ShieldCheck } from "lucide-react";
 import { smartShortNumber } from "@/lib/format";
-import { aggregatorsName, safeSwapExpiry, type SafeLeveragePlan } from "@/lib/firm-safe-leverage";
+import { aggregatorsName, safeSwapExpiry, type SafeLeveragePlan, type SafeSwapInfo } from "@/lib/firm-safe-leverage";
 
 // a small amount by its significant digits (0.00042 BTC is worth telling apart from 0)
 const formatAmount = (value: number) => (value >= 1 ? smartShortNumber(value, 2) : String(Number(value.toPrecision(2))));
 
+/** What the batch leaves in the Safe: the swaps' surplus, and what the conversions' margins leave. */
+function staysInSafe(swap: SafeSwapInfo, direction: "up" | "down"): string {
+  const amounts = [...(swap.idle > 0 ? [{ amount: swap.idle, symbol: swap.idleSymbol }] : []), ...(swap.leftovers ?? [])].map(
+    ({ amount, symbol }) => `${formatAmount(amount)} ${symbol}`,
+  );
+  if (!amounts.length) return "";
+  const list = amounts.length > 1 ? `${amounts.slice(0, -1).join(", ")} and ${amounts[amounts.length - 1]}` : amounts[0];
+  // the swaps' surplus alone, which the form takes as a deposit
+  const depositIt = direction === "up" && swap.idleDepositable && swap.idle > 0 && amounts.length === 1;
+  return ` About ${list} ${amounts.length > 1 ? "stay" : "stays"} in your Safe${depositIt ? ": deposit it afterwards" : ""}.`;
+}
+
 /**
  * How a Safe's leverage goes out (lib/firm-safe-leverage): its rounds, batched in
  * one Safe transaction, or why it can't. With swaps: how long their quotes last,
- * and what they give over what the batch uses, left in the Safe.
+ * and what's left in the Safe (what they give over what the batch uses, and what
+ * converting to or from a vault's underlying leaves).
  */
 export function SafeRoundsNote({
   direction,
@@ -59,8 +72,7 @@ export function SafeRoundsNote({
                 {minutes} minute{minutes > 1 ? "s" : ""}
               </span>
               {" of proposing it: its swap quotes expire then."}
-              {swap.idle > 0 &&
-                ` About ${formatAmount(swap.idle)} ${swap.idleSymbol} stays in your Safe${direction === "up" && swap.idleDepositable ? ": deposit it afterwards" : ""}.`}
+              {staysInSafe(swap, direction)}
             </>
           )}
         </div>

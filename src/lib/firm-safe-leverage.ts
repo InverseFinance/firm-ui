@@ -124,6 +124,9 @@ export type SafeSwapInfo = {
   idleSymbol: string;
   /** whether the form takes what stays as a deposit (not an underlying it can't deposit) */
   idleDepositable: boolean;
+  /** what the conversions' margins leave in the Safe too (a vault's underlying, or its
+   *  shares), at today's rates, in units */
+  leftovers: { amount: number; symbol: string }[];
   /** the trade, in units, for its price impact: DOLA swapped and the collateral expected
    *  for it (up), or collateral sold and the DOLA expected (down) */
   dola: number;
@@ -1042,8 +1045,16 @@ function swapInfo(
   deadline: number,
   idle: { decimals: number; symbol: string; depositable: boolean },
   trade: { dola: bigint; collateral: bigint; collateralDecimals: number },
+  conversionsLeft: Leftover[],
 ): SafeSwapInfo {
   const left = rounds.reduce((sum, round, i) => sum + (round.expectedOut > used[i] ? round.expectedOut - used[i] : 0n), 0n);
+  // per token, the rounds' conversions leaving some of the same ones
+  const leftovers = new Map<string, Leftover>();
+  for (const leftover of conversionsLeft) {
+    const key = leftover.token.toLowerCase();
+    const prev = leftovers.get(key);
+    leftovers.set(key, prev ? { ...prev, amount: prev.amount + leftover.amount } : leftover);
+  }
   return {
     aggregators: [...new Set(rounds.map((round) => round.aggregator))],
     quotedAt: deadline - SAFE_SWAP_VALIDITY_S,
@@ -1051,6 +1062,9 @@ function swapInfo(
     idle: Number(formatUnits(left, idle.decimals)),
     idleSymbol: idle.symbol,
     idleDepositable: idle.depositable,
+    leftovers: [...leftovers.values()]
+      .filter((leftover) => leftover.amount > 0n)
+      .map((leftover) => ({ amount: Number(formatUnits(leftover.amount, leftover.decimals)), symbol: leftover.symbol })),
     dola: Number(formatUnits(trade.dola, 18)),
     collateral: Number(formatUnits(trade.collateral, trade.collateralDecimals)),
   };
@@ -1081,8 +1095,10 @@ const ERC4626_VAULT_ABI = parseAbi([
 
 /** What a call pulls from the Safe, which it approves. */
 type Pull = { token: Address; spender: Address; amount: bigint };
-/** Calls turning one token into another for the Safe, what they pull from it, and what they give it at least. */
-type Conversion = { calls: TxCall[]; pulls: Pull[]; out: bigint };
+/** What a conversion leaves in the Safe besides what it gives (its margins), at today's rates. */
+type Leftover = { token: Address; symbol: string; decimals: number; amount: bigint };
+/** Calls turning one token into another for the Safe, what they pull from it, what they give it at least, and what they leave in it. */
+type Conversion = { calls: TxCall[]; pulls: Pull[]; out: bigint; left: Leftover[] };
 
 /** One approval per token and spender, for all the calls pull. */
 function approvalsFor(pulls: Pull[]): TxStep[] {
@@ -1098,6 +1114,7 @@ const marketDeposit = (market: FirmMarket, account: Address, amount: bigint): Co
   calls: [contractCall({ address: market.address as Address, abi: F2_MARKET_ABI, functionName: "deposit", args: [account, amount] })],
   pulls: [{ token: market.collateral as Address, spender: market.address as Address, amount }],
   out: amount,
+  left: [],
 });
 
 /** How the token a Safe's rounds swap becomes the market's collateral and back, the Safe making the calls. */
@@ -1129,14 +1146,16 @@ async function swapConversion(
   const collateral = market.collateral as Address;
   const decimals = market.decimals ?? 18;
   if (aleData.buySellToken.toLowerCase() === collateral.toLowerCase()) {
-    const vaults = market.isERC4626Collateral ? await vaultPath(collateral, decimals, direction, amount, account) : undefined;
+    const vaults = market.isERC4626Collateral
+      ? await vaultPath(collateral, market.name, decimals, direction, amount, account)
+      : undefined;
     if (vaults) return vaultConversion(market, account, vaults);
     return {
       token: collateral,
       symbol: market.name,
       decimals,
       deposit: (amount) => marketDeposit(market, account, amount),
-      redeem: (amount) => ({ calls: [], pulls: [], out: amount }),
+      redeem: (amount) => ({ calls: [], pulls: [], out: amount, left: [] }),
       depositSpenders: [{ token: collateral, spender: marketAddress }],
       redeemSpenders: [],
       takesTokenDeposit: false,
@@ -1171,14 +1190,23 @@ async function swapConversion(
       pulls: [{ token: underlying, spender: helper, amount }],
       // rounded down, and a bit under, for the vault's own rounding and its price moving
       out: lessBps((amount * unit) / rate, 1n),
+      // the helper deposits all the shares it mints
+      left: [],
     }),
-    redeem: (amount) => ({
-      calls: [
-        contractCall({ address: helper, abi: VAULT_HELPER_REDEEM_ABI, functionName: "convertFromCollateral", args: [account, amount, data] }),
-      ],
-      pulls: [{ token: collateral, spender: helper, amount }],
-      out: lessBps((amount * rate) / unit, 2n),
-    }),
+    redeem: (amount) => {
+      // what the shares redeem for at today's rate; the round swaps a bit under, the rest
+      // staying in the Safe
+      const assets = (amount * rate) / unit;
+      const out = lessBps(assets, 2n);
+      return {
+        calls: [
+          contractCall({ address: helper, abi: VAULT_HELPER_REDEEM_ABI, functionName: "convertFromCollateral", args: [account, amount, data] }),
+        ],
+        pulls: [{ token: collateral, spender: helper, amount }],
+        out,
+        left: [{ token: underlying, symbol: market.underlyingSymbol ?? market.name, decimals, amount: assets - out }],
+      };
+    },
     depositSpenders: [{ token: underlying, spender: helper }],
     redeemSpenders: [{ token: collateral, spender: helper }],
     takesTokenDeposit: true,
@@ -1192,8 +1220,8 @@ async function swapConversion(
 // yBOLD, then ysyBOLD). Vaults this deep at most:
 const MAX_VAULT_DEPTH = 3;
 
-/** A vault the Safe goes through: the underlying it takes, and its share price now. */
-type VaultLevel = { vault: Address; asset: Address; unit: bigint; rate: bigint };
+/** A vault the Safe goes through: the underlying it takes, its share price now, and its shares' symbol and decimals. */
+type VaultLevel = { vault: Address; asset: Address; unit: bigint; rate: bigint; symbol: string; decimals: number };
 
 // Whether KyberSwap swaps `amount` of a token for DOLA (down) or DOLA for it (up): at a
 // price the swap service's best quote doesn't beat by more than this, as KyberSwap
@@ -1246,6 +1274,7 @@ async function readVaultLevel(vault: Address, unit: bigint) {
  */
 async function vaultPath(
   collateral: Address,
+  symbol: string,
   decimals: number,
   direction: "up" | "down",
   amount: bigint,
@@ -1254,18 +1283,20 @@ async function vaultPath(
   if (await kyberRoutes(collateral, direction, amount, account)) return undefined;
   const levels: VaultLevel[] = [];
   let vault = collateral;
+  let vaultSymbol = symbol;
   let vaultDecimals = decimals;
   // down, what's sold at each level: the collateral, then what it's worth in each underlying
   let sold = amount;
   for (let depth = 0; depth < MAX_VAULT_DEPTH; depth++) {
     const read = await readVaultLevel(vault, 10n ** BigInt(vaultDecimals));
     if (!read) return undefined;
-    levels.push(read.level);
+    levels.push({ ...read.level, symbol: vaultSymbol, decimals: vaultDecimals });
     sold = (sold * read.level.rate) / read.level.unit;
     if (await kyberRoutes(read.level.asset, direction, direction === "up" ? amount : sold, account)) {
       return { levels, token: read.level.asset, symbol: read.symbol, decimals: read.decimals };
     }
     vault = read.level.asset;
+    vaultSymbol = read.symbol;
     vaultDecimals = read.decimals;
   }
   return undefined;
@@ -1286,27 +1317,35 @@ function vaultConversion(
     deposit: (amount) => {
       const calls: TxCall[] = [];
       const pulls: Pull[] = [];
+      const left: Leftover[] = [];
       let assets = amount;
-      for (const { vault, asset, unit, rate } of [...levels].reverse()) {
+      for (const { vault, asset, unit, rate, symbol, decimals } of [...levels].reverse()) {
         calls.push(contractCall({ address: vault, abi: ERC4626_VAULT_ABI, functionName: "deposit", args: [assets, account] }));
         pulls.push({ token: asset, spender: vault, amount: assets });
-        assets = lessBps((assets * unit) / rate, 1n);
+        const minted = (assets * unit) / rate;
+        assets = lessBps(minted, 1n);
+        // the shares it mints over what goes on
+        left.push({ token: vault, symbol, decimals, amount: minted - assets });
       }
       const deposited = marketDeposit(market, account, assets);
-      return { calls: [...calls, ...deposited.calls], pulls: [...pulls, ...deposited.pulls], out: assets };
+      return { calls: [...calls, ...deposited.calls], pulls: [...pulls, ...deposited.pulls], out: assets, left };
     },
     // out of each vault from the collateral's, what its shares are worth rounded down and
     // a bit under, withdrawn exactly: unlike a redemption, a withdrawal reverts rather
     // than take a loss the vault would report then
     redeem: (amount) => {
       const calls: TxCall[] = [];
-      let assets = amount;
-      for (const { vault, unit, rate } of levels) {
-        assets = lessBps((assets * rate) / unit, 2n);
+      const left: Leftover[] = [];
+      let shares = amount;
+      for (const { vault, unit, rate, symbol, decimals } of levels) {
+        const assets = lessBps((shares * rate) / unit, 2n);
         calls.push(contractCall({ address: vault, abi: ERC4626_VAULT_ABI, functionName: "withdraw", args: [assets, account, account] }));
+        // the shares the withdrawal doesn't take
+        left.push({ token: vault, symbol, decimals, amount: shares - (assets * unit) / rate });
+        shares = assets;
       }
       // its own shares: nothing to approve
-      return { calls, pulls: [], out: assets };
+      return { calls, pulls: [], out: shares, left };
     },
     depositSpenders: [
       ...levels.map(({ vault, asset }) => ({ token: asset, spender: vault })),
@@ -1350,6 +1389,8 @@ async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Pr
   // them), and what they pull from the Safe
   const done: TxCall[] = [];
   const pulls: Pull[] = [];
+  // what the conversions leave in the Safe
+  const left: Leftover[] = [];
   // an underlying deposit counts for the shares it mints
   const initial =
     p.initialDeposit > 0n
@@ -1360,6 +1401,7 @@ async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Pr
   if (initial) {
     done.push(...initial.calls);
     pulls.push(...initial.pulls);
+    left.push(...initial.left);
   }
   // all of it, in the simulations: DOLA for every router so far too, the rounds before
   // a switch to KyberSwap having gone through another
@@ -1414,6 +1456,7 @@ async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Pr
     depositedOut.push(deposited.out);
     done.push(borrow, round.call, ...deposited.calls);
     pulls.push(...deposited.pulls);
+    left.push(...deposited.left);
     aggregator = round.aggregator;
     debt += amount;
     remaining -= amount;
@@ -1444,6 +1487,7 @@ async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Pr
         collateral: rounds.reduce((sum, round) => sum + conversion.deposit(round.expectedOut).out, 0n),
         collateralDecimals: market.decimals ?? 18,
       },
+      left,
     ),
   };
 }
@@ -1492,6 +1536,8 @@ async function planSwapDownRounds(
   // them), and what they pull from the Safe
   const done: TxCall[] = p.extraDola > 0n ? [repayCall(p.extraDola)] : [];
   const pulls: Pull[] = [];
+  // what the conversions leave in the Safe
+  const left: Leftover[] = [];
   // all of it, in the simulations: the token for every router so far too, the rounds
   // before a switch to KyberSwap having gone through another
   const checkApprovals = (router: Address) => [
@@ -1546,6 +1592,7 @@ async function planSwapDownRounds(
     repays.push(repay);
     done.push(...out, round.call, ...(repay > 0n ? [repayCall(repay)] : []));
     pulls.push(...redeemed.pulls);
+    left.push(...redeemed.left);
     aggregator = round.aggregator;
     deposits -= amount;
     remaining -= amount;
@@ -1576,6 +1623,7 @@ async function planSwapDownRounds(
         collateral: p.sell,
         collateralDecimals: market.decimals ?? 18,
       },
+      left,
     ),
   };
 }

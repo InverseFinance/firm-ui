@@ -892,7 +892,8 @@ export function BorrowForm({
   );
   const safeDownParams = useMemo(
     () =>
-      safeLeverage && leverageDownActive && colNum > 0 && aleData
+      // not while extra DOLA leaves the sale no debt: the form says so
+      safeLeverage && leverageDownActive && colNum > 0 && aleData && (debtNum <= 0 || debtNum < position.debt - 1e-9)
         ? {
             market,
             aleData,
@@ -901,7 +902,7 @@ export function BorrowForm({
             slippagePerc: aleSlippage,
           }
         : null,
-    [safeLeverage, leverageDownActive, colNum, aleData, market, col, debt, aleSlippage],
+    [safeLeverage, leverageDownActive, colNum, aleData, market, col, debt, debtNum, position.debt, aleSlippage],
   );
   // sized once the quote it follows has settled, not on every keystroke
   const safeUp = useSafeLeverageUpPlan(upPending ? null : safeUpParams);
@@ -950,7 +951,10 @@ export function BorrowForm({
   const shownMinCollateralOut = safeUpParams && safeSwapMinOut !== undefined ? safeSwapMinOut : minCollateralOut;
   const shownDownDolaOut = safeDownParams && safeSwap ? safeSwap.dola : downDolaOut;
   const shownMinDolaOut = safeDownParams && safeSwapMinOut !== undefined ? safeSwapMinOut : minDolaOut;
-  const shownDebtReduced = Math.min(shownMinDolaOut, position.debt);
+  // the DOLA added from the wallet repays first: the sale repays what it leaves of the
+  // debt, the rest of the sale going to the wallet
+  const saleDebt = Math.max(0, position.debt - debtNum);
+  const shownDebtReduced = Math.min(shownMinDolaOut, saleDebt);
   const shownAggregator = safeSwap ? aggregatorsName(safeSwap.aggregators) : upImpact?.bestProxyName;
 
   // pre-fill a deleverage that repays the whole debt: just enough collateral for
@@ -971,7 +975,7 @@ export function BorrowForm({
     if (res.errorMsg) return setCoverDebt({ pending: false, error: res.errorMsg });
 
     setCol(res.amount);
-    // the sale repays everything: wallet DOLA on top would repay more than the debt, which reverts
+    // the sale repays everything: no wallet DOLA needed on top
     setDebt("");
     setCoverDebt(
       res.covers
@@ -1028,7 +1032,7 @@ export function BorrowForm({
   const clearsDebt =
     coverDebt.pending ||
     (!!coverDebt.coveredAt && col === coverDebt.coveredAt) ||
-    (leverageDownActive && colNum > 0 && !!downImpact && !downLoading && minDolaOut >= position.debt);
+    (leverageDownActive && colNum > 0 && !!downImpact && !downLoading && minDolaOut >= saleDebt);
   const deleverageLevel =
     canSlideDeleverage && !clearsDebt
       ? Math.min(
@@ -1211,8 +1215,11 @@ export function BorrowForm({
     // when selling DBR, the sale proceeds count toward the repayment
     if ((mode === "repay" || mode === "r&w") && debtNum - (sellDbrActive ? minDolaFromDbr : 0) > dolaBalance + 1e-9)
       return "Not enough DOLA in your wallet to repay.";
-    if ((mode === "repay" || mode === "r&w") && !leverageDownActive && debtNum > position.debt + 1e-9)
+    if ((mode === "repay" || mode === "r&w") && debtNum > position.debt + 1e-9)
       return "Repay amount exceeds your debt.";
+    // the sale would have no debt left to repay
+    if (leverageDownActive && colNum > 0 && debtNum > 0 && debtNum >= position.debt - 1e-9)
+      return "The DOLA you add already repays the whole debt: repay without deleveraging.";
     if (sellDbrActive && dbrSellNum > accountDbr.balance + 1e-9)
       return "DBR amount to sell exceeds your balance.";
     if (newDebt > 0 && newDebt < market.minDebt)
@@ -1708,10 +1715,10 @@ export function BorrowForm({
               value={`≈ ${formatNumber(shownDebtReduced + debtNum, 2)} DOLA`}
               loading={downLoading}
             />
-            {shownMinDolaOut > position.debt && (
+            {shownMinDolaOut > saleDebt && (
               <ImpactRow
                 label="DOLA sent to your wallet"
-                value={`≈ ${formatNumber(shownMinDolaOut - position.debt, 2)} DOLA`}
+                value={`≈ ${formatNumber(shownMinDolaOut - saleDebt, 2)} DOLA`}
               />
             )}
           </div>
@@ -1917,7 +1924,7 @@ export function BorrowForm({
               <TrendingDown className="size-5 text-primary" /> Deleverage settings
             </DialogTitle>
             <DialogDescription>
-              Lower the leveraged level of your position by selling collateral to repay debt, and set the
+              <b>Lower</b> the leveraged level of your position by selling collateral to repay debt, and set the
               slippage tolerance.
             </DialogDescription>
           </DialogHeader>
@@ -1987,10 +1994,10 @@ export function BorrowForm({
                   value={`≈ ${formatNumber(shownDebtReduced + debtNum, 2)} DOLA`}
                   loading={downLoading}
                 />
-                {shownMinDolaOut > position.debt && (
+                {shownMinDolaOut > saleDebt && (
                   <ImpactRow
                     label="DOLA sent to your wallet:"
-                    value={`≈ ${formatNumber(shownMinDolaOut - position.debt, 2)} DOLA`}
+                    value={`≈ ${formatNumber(shownMinDolaOut - saleDebt, 2)} DOLA`}
                     loading={downLoading}
                   />
                 )}

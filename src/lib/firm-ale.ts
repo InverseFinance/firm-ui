@@ -24,6 +24,7 @@ import { ADDRESSES } from "@/config/addresses";
 import { getFirmSignature } from "@/lib/firm-sign";
 import { approxDbrAndDolaNeeded, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx";
 import { approval, contractCall, deferred, sendTxCalls } from "@/lib/tx-send";
+import { getQueryClient } from "@/lib/query-client";
 import { API_BASE } from "@/lib/api";
 import { calcNewHealth, theoreticalMaxLeverage } from "@/lib/firm-math";
 import { isStableCollateral } from "@/lib/markets";
@@ -772,12 +773,36 @@ export async function txLeverageDown(
 
   const withdrawBn = parseUnits(collateralToWithdraw, market.decimals);
   const extraDolaBn = parseUnits(extraDolaToRepay || "0", 18);
+  const minDolaBn = parseUnits(minDolaOut.toFixed(18), 18);
+
+  const debtNow = async () =>
+    (await readContract(wagmiConfig, {
+      address: market.address as Address,
+      abi: F2_MARKET_ABI,
+      functionName: "debts",
+      args: [account],
+    })) as bigint;
+  // the ALE repays the sale's DOLA and the extra DOLA together, and a repayment past the
+  // debt reverts: extra DOLA covering it all is refused before anything is approved or signed
+  const checkExtra = (debt: bigint) => {
+    if (extraDolaBn > 0n && extraDolaBn >= debt) {
+      throw new Error("The DOLA you add already repays the whole debt: repay without deleveraging.");
+    }
+  };
+  if (extraDolaBn > 0n) checkExtra(await debtNow());
 
   return sendTxCalls([
     // the ALE pulls the extra DOLA repayment from the user's wallet
     approval(DOLA, ALE, extraDolaBn),
     // quoted and signed once the approval is confirmed
     deferred(async () => {
+      // the debt as it's sent: the sale repays at most what the extra DOLA leaves of it,
+      // the rest of the sale going to the wallet
+      const userDebt = await debtNow();
+      checkExtra(userDebt);
+      const debtLeft = userDebt - extraDolaBn;
+      const dolaToRepay = minDolaBn > debtLeft ? debtLeft : minDolaBn;
+
       // quote: sell collateral → DOLA
       let quote: AleQuote;
       if (market.isAleWithoutSwap) {
@@ -792,20 +817,23 @@ export async function txLeverageDown(
         if (!quote?.data || quote.msg) {
           throw new Error(quote?.validationErrors?.length ? `Swap validation failed: ${quote.validationErrors[0].field} ${quote.validationErrors[0].reason}` : "Getting a swap quote failed");
         }
+        // Quoted again as it's sent, the swap enforces this quote's minimum, all that protects
+        // what the sale gives over the debt (the ALE only checks it covers the repayment).
+        // Like a Safe's, it can't fall short of the minimum shown past the slippage: the
+        // form then shows the new figures, for the user to check first
+        const slippageBps = BigInt(Math.round((parseFloat(slippagePerc) || 0) * 100));
+        const lessSlippage = (amount: bigint) => (amount * (10_000n - slippageBps)) / 10_000n;
+        const quotedOut = BigInt(quote.swapAmountOut || quote.buyAmount || "0");
+        if (quotedOut > 0n && lessSlippage(quotedOut) < lessSlippage(minDolaBn)) {
+          const queries = getQueryClient();
+          void queries.invalidateQueries({ queryKey: ["firm", "leverage-down"] });
+          void queries.invalidateQueries({ queryKey: ["firm", "cover-debt"] });
+          throw new Error("Prices moved since the figures shown: check the new ones, then try again.");
+        }
       }
 
       const sig = await getFirmSignature(market.address as Address, withdrawBn, "WithdrawOnBehalf", ALE);
       const permit = { deadline: sig.deadline, v: sig.v, r: sig.r, s: sig.s };
-
-      // repay at most the current debt
-      const userDebt = (await readContract(wagmiConfig, {
-        address: market.address as Address,
-        abi: F2_MARKET_ABI,
-        functionName: "debts",
-        args: [account],
-      })) as bigint;
-      const minDolaBn = parseUnits(minDolaOut.toFixed(18), 18);
-      const dolaToRepay = minDolaBn > userDebt ? userDebt : minDolaBn;
 
       let helperData: Hex = "0x";
       if (aleData.buySellToken !== zeroAddress && market.aleTransformerType) {
