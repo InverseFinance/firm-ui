@@ -9,10 +9,28 @@
 //                           claim via escrow.claim()
 //   stakingRewardsToken   → escrow.claimable() (that token, ex: SWAN for sSwanUSD),
 //                           claim via escrow.claim()
+//   stakedaoMerkleDistributor → on top of the above: rewards paid to the account itself,
+//                           listed by StakeDAO's hub, claimed from the distributor
 import { getAccount, getTransactionReceipt, readContract } from "@wagmi/core";
-import { erc20Abi, formatUnits, isAddressEqual, parseAbi, parseEventLogs, type Address, type Hash } from "viem";
+import {
+  concat,
+  encodeAbiParameters,
+  encodeFunctionData,
+  erc20Abi,
+  formatUnits,
+  getAddress,
+  isAddress,
+  isAddressEqual,
+  keccak256,
+  parseAbi,
+  parseAbiParameters,
+  parseEventLogs,
+  type Address,
+  type Hash,
+  type Hex,
+} from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
-import { contractCall, sendTxCalls } from "@/lib/tx-send";
+import { contractCall, sendTxCalls, type TxCall } from "@/lib/tx-send";
 import {
   CONVEX_REWARD_POOL_ABI,
   CVX_FXS_REWARDS_ABI,
@@ -60,6 +78,37 @@ const STAKEDAO_REWARDS_ABI = parseAbi([
 // escrow's claim(address[]) overload used by StakeDAO strategy escrows
 const STAKEDAO_ESCROW_CLAIM_ABI = parseAbi(["function claim(address[] tokens)"]);
 
+// Some StakeDAO strategies pay extra rewards (ex: swanUSD-DOLA's DOLA incentives) from a
+// merkle distributor, to the depositor's wallet rather than its escrow. StakeDAO's hub
+// lists each account's cumulative amounts with their proofs, and claim() pays what's left
+// of them; anyone may claim for an account. The hub's CORS only lets StakeDAO's own sites
+// in, so the browser goes through the same-origin rewrite in next.config.ts.
+const STAKEDAO_MERKLES_URL = "/api/stakedao/v1/merkles";
+const STAKEDAO_DISTRIBUTOR_ABI = parseAbi([
+  "function root() view returns (bytes32)",
+  "function claimed(address account, address reward) view returns (uint256)",
+  "function claim(address account, address reward, uint256 claimable, bytes32[] proof) returns (uint256)",
+  "function multicall(bytes[] data) payable returns (bytes[])",
+]);
+
+/** What claiming a merkle-paid reward takes: its cumulative amount and the proof of it. */
+export type MerkleClaim = {
+  distributor: Address;
+  account: Address;
+  token: Address;
+  cumulative: bigint;
+  proof: Hex[];
+};
+
+/** An entry of the hub's merkles endpoint. Other distributors' entries come in other shapes. */
+type StakedaoMerkleEntry = {
+  merkleContract?: string;
+  chainId?: number;
+  tokenPriceInUsd?: number;
+  tokenObj?: { symbol?: string; decimals?: number; extensions?: { coingeckoId?: string } };
+  merkle?: { account?: string; token?: string; amount?: unknown; proof?: Hex[] };
+};
+
 export type ClaimableReward = {
   token: Address;
   symbol: string;
@@ -68,6 +117,10 @@ export type ClaimableReward = {
   image?: string;
   balance: number;
   raw: bigint;
+  /** paid by a merkle distributor rather than through the escrow: how to claim it */
+  merkle?: MerkleClaim;
+  /** the reward source's own price, for tokens the prices API doesn't list */
+  usdPrice?: number;
 };
 
 export type MarketRewards = {
@@ -104,8 +157,18 @@ async function resolveUnknownRewards(rewards: ClaimableReward[]): Promise<Claima
   );
 }
 
-export async function fetchMarketRewards(market: FirmMarket, escrow: Address): Promise<MarketRewards> {
-  const result = await fetchMarketRewardsRaw(market, escrow);
+/** `account` is the escrow's owner: merkle-paid rewards go to it rather than to the escrow. */
+export async function fetchMarketRewards(
+  market: FirmMarket,
+  escrow: Address,
+  account?: Address,
+): Promise<MarketRewards> {
+  const [result, merkleRewards] = await Promise.all([
+    fetchMarketRewardsRaw(market, escrow),
+    market.stakedaoMerkleDistributor && account
+      ? fetchStakedaoMerkleRewards(market.stakedaoMerkleDistributor as Address, account)
+      : [],
+  ]);
   const resolved = await resolveUnknownRewards(result.rewards);
   // merge duplicate tokens (e.g. minted CVX estimate + CVX paid as an extra reward)
   const merged = new Map<string, ClaimableReward>();
@@ -114,7 +177,75 @@ export async function fetchMarketRewards(market: FirmMarket, escrow: Address): P
     const prev = merged.get(key);
     merged.set(key, prev ? { ...prev, balance: prev.balance + r.balance, raw: prev.raw + r.raw } : r);
   }
-  return { ...result, rewards: [...merged.values()] };
+  // merkle-paid rewards stay rows of their own: they're claimed from elsewhere
+  return { ...result, rewards: [...merged.values(), ...merkleRewards] };
+}
+
+// case-insensitive: the hub lowercases addresses, viem checksums them
+const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** `account`'s entries for `distributor` on StakeDAO's hub, as claims. `key` only names the cached copy. */
+async function fetchStakedaoMerkleClaims(distributor: Address, account: Address, key: string) {
+  const res = await fetch(`${STAKEDAO_MERKLES_URL}?user=${account}&k=${key}`, { headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`StakeDAO merkles ${res.status}`);
+  const entries = (await res.json()) as StakedaoMerkleEntry[];
+  return entries.flatMap((entry) => {
+    const { account: owner, token, amount, proof } = entry.merkle ?? {};
+    // the hub also lists other distributors' rewards (ex: vote incentives)
+    if (entry.chainId !== 1 || !entry.merkleContract || !sameHex(entry.merkleContract, distributor)) return [];
+    if (!owner || !sameHex(owner, account) || !token || !isAddress(token) || !proof) return [];
+    if (typeof amount !== "string" || !/^\d+$/.test(amount)) return [];
+    const claim: MerkleClaim = { distributor, account, token: getAddress(token), cumulative: BigInt(amount), proof };
+    return [{ entry, claim }];
+  });
+}
+
+/** Whether `root` proves the claim, checked the way the distributor does (OpenZeppelin's MerkleProof). */
+function provesRoot({ account, token, cumulative, proof }: MerkleClaim, root: Hex): boolean {
+  const leaf = keccak256(
+    keccak256(encodeAbiParameters(parseAbiParameters("address, address, uint256"), [account, token, cumulative])),
+  );
+  const computed = proof.reduce(
+    (node, sibling) => keccak256(BigInt(node) < BigInt(sibling) ? concat([node, sibling]) : concat([sibling, node])),
+    leaf,
+  );
+  return sameHex(computed, root);
+}
+
+/** What's left to claim of `account`'s rewards in a StakeDAO merkle distributor. */
+async function fetchStakedaoMerkleRewards(distributor: Address, account: Address): Promise<ClaimableReward[]> {
+  const root = await readContract(wagmiConfig, { address: distributor, abi: STAKEDAO_DISTRIBUTOR_ABI, functionName: "root" });
+  // A new root lands every few hours, and the hub's CDN can keep serving the previous one's
+  // proofs for minutes, which make claims revert. Asking per root gets past that cache once
+  // per root; a copy cached before the hub itself caught up gets one more try past it.
+  let found = await fetchStakedaoMerkleClaims(distributor, account, root);
+  if (found.some(({ claim }) => !provesRoot(claim, root))) {
+    found = await fetchStakedaoMerkleClaims(distributor, account, `${root}-${Date.now()}`);
+  }
+  // still behind: what it lists couldn't be claimed yet, so it waits for a later refetch
+  const claims = found.filter(({ claim }) => provesRoot(claim, root));
+  const claimed = await Promise.all(
+    claims.map(({ claim }) =>
+      readContract(wagmiConfig, {
+        address: distributor,
+        abi: STAKEDAO_DISTRIBUTOR_ABI,
+        functionName: "claimed",
+        args: [account, claim.token],
+      }),
+    ),
+  );
+  return claims.flatMap(({ entry, claim }, i) => {
+    const left = claim.cumulative - claimed[i];
+    if (left <= 0n) return [];
+    const { tokenObj } = entry;
+    const meta = REWARD_TOKENS[claim.token.toLowerCase()] ?? {
+      symbol: tokenObj?.symbol ?? `${claim.token.slice(0, 6)}…`,
+      decimals: tokenObj?.decimals ?? 18,
+      priceKey: tokenObj?.extensions?.coingeckoId ?? tokenObj?.symbol ?? "",
+    };
+    const balance = Number(formatUnits(left, meta.decimals));
+    return [{ token: claim.token, ...meta, raw: left, balance, merkle: claim, usdPrice: entry.tokenPriceInUsd }];
+  });
 }
 
 async function fetchMarketRewardsRaw(market: FirmMarket, escrow: Address): Promise<MarketRewards> {
@@ -276,24 +407,61 @@ async function fetchMarketRewardsRaw(market: FirmMarket, escrow: Address): Promi
   return none;
 }
 
-/** Claim all rewards of an escrow. Method + args mirror the legacy claim() routing. */
+/**
+ * Claim a position's rewards: those held for the escrow (method + args mirror the legacy
+ * claim() routing), and/or merkle-paid ones from their distributor.
+ */
 export async function txClaimRewards(
   market: FirmMarket,
   escrow: Address,
-  extraRewardPools: Address[] = [],
+  {
+    extraRewardPools = [],
+    merkleClaims = [],
+    viaEscrow = true,
+  }: {
+    /** CVX market only: extra reward pool addresses, needed for claimTo */
+    extraRewardPools?: Address[];
+    merkleClaims?: MerkleClaim[];
+    /** false when only merkle-paid rewards are worth claiming */
+    viaEscrow?: boolean;
+  } = {},
 ): Promise<Hash> {
   const { address: account } = getAccount(wagmiConfig);
   if (!account) throw new Error("Wallet not connected");
 
-  const claim = market.isInv
-    ? contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claimDBR", args: [] })
-    : market.isStakedaoStrategy
-      ? // StakeDAO escrows use claim(address[]) — mirrors legacy claimStakedao
-        contractCall({ address: escrow, abi: STAKEDAO_ESCROW_CLAIM_ABI, functionName: "claim", args: [[CVX_ADDRESS]] })
-      : extraRewardPools.length > 0
-        ? contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claimTo", args: [account, extraRewardPools] })
-        : contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claim", args: [] });
-  return sendTxCalls([claim]);
+  const calls: TxCall[] = [];
+  if (viaEscrow) {
+    calls.push(
+      market.isInv
+        ? contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claimDBR", args: [] })
+        : market.isStakedaoStrategy
+          ? // StakeDAO escrows use claim(address[]) — mirrors legacy claimStakedao
+            contractCall({ address: escrow, abi: STAKEDAO_ESCROW_CLAIM_ABI, functionName: "claim", args: [[CVX_ADDRESS]] })
+          : extraRewardPools.length > 0
+            ? contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claimTo", args: [account, extraRewardPools] })
+            : contractCall({ address: escrow, abi: F2_ESCROW_ABI, functionName: "claim", args: [] }),
+    );
+  }
+  const merkleCall = merkleClaimCall(merkleClaims);
+  if (merkleCall) calls.push(merkleCall);
+  return sendTxCalls(calls);
+}
+
+/** One call for every merkle-paid token: claim(), or the distributor's multicall of them. */
+function merkleClaimCall(claims: MerkleClaim[]): TxCall | undefined {
+  if (!claims.length) return undefined;
+  const args = (c: MerkleClaim) => [c.account, c.token, c.cumulative, c.proof] as const;
+  // a market has one distributor
+  const { distributor } = claims[0];
+  if (claims.length === 1) {
+    return contractCall({ address: distributor, abi: STAKEDAO_DISTRIBUTOR_ABI, functionName: "claim", args: args(claims[0]) });
+  }
+  return contractCall({
+    address: distributor,
+    abi: STAKEDAO_DISTRIBUTOR_ABI,
+    functionName: "multicall",
+    args: [claims.map((c) => encodeFunctionData({ abi: STAKEDAO_DISTRIBUTOR_ABI, functionName: "claim", args: args(c) }))],
+  });
 }
 
 /** What a confirmed claim paid `account` in `token`, from the tx's Transfer logs. */

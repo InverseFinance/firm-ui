@@ -950,8 +950,8 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
       isAleWithoutSwap: true,
       rewardVault: '0xfb77f231D8006A5da17503aa3EF38bFd2092453F',
       rewardAccountant: '0x93b4B9bd266fFA8AF68e39EDFa8cFe2A62011Ce0',
-      // remove once Stake DAO's side is set up and the amounts read right
-      rewardsPendingNote: 'Your rewards are accumulating but not visible yet, amounts and claims will be available shortly after coordination with StakeDAO.',
+      // extra rewards, paid to depositors' wallets by StakeDAO's merkle distributor
+      stakedaoMerkleDistributor: '0xd4898a378ea555595c4e7dbde722b134a3f346d1',
       isInv: false,
   },
 ];

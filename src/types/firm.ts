@@ -63,9 +63,9 @@ export type FirmMarketConfig = {
   rewardAccountant?: string;
   hasClaimableRewards?: boolean;
   isStakedaoStrategy?: boolean
-  /** While a market's rewards accrue but can't be read or claimed yet: shown to
-   *  depositors in the rewards card instead of the amounts and the claim button. */
-  rewardsPendingNote?: string;
+  /** StakeDAO merkle distributor paying the market's extra rewards to depositors'
+   *  wallets: listed by StakeDAO's hub, claimed from the distributor, not the escrow. */
+  stakedaoMerkleDistributor?: string;
   hasStakingLikeRewards?: boolean;
   rewardTypeLabel?: string;
   claimMethod?: string;

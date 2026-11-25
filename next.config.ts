@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
       // with no Access-Control-Allow-Origin at all, so a direct browser call is
       // blocked — proxy it same-origin like the others.
       { source: "/api/merkl/:path*", destination: "https://api.merkl.xyz/:path*" },
+      // StakeDAO's hub (merkle rewards some StakeDAO strategies pay depositors):
+      // its CORS only lets StakeDAO's own sites and localhost in
+      { source: "/api/stakedao/:path*", destination: "https://hub.stakedao.org/:path*" },
       // Safe{Wallet} reads a Safe App's manifest next to the URL it was given,
       // which may be any page: they all get the one in public/
       { source: "/:path+/manifest.json", destination: "/manifest.json" },
