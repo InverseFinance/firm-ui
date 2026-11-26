@@ -246,7 +246,7 @@ function ClaimDestinations({
       ? [{
           id: "vault" as const,
           title: `Deposit in Yearn's ${reward.symbol} vault`,
-          detail: `Yearn stakes it on Monolith and compounds the revenue into ${reward.symbol}`,
+          detail: `Yearn stakes it on Monolith and compounds the revenue into more ${reward.symbol}`,
           rate: {
             value: vaultApy.data?.apy ?? null,
             kind: vaultApy.data?.estimated === false ? "APY" : "Est. APY",
