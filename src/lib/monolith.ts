@@ -1,7 +1,8 @@
 // Monolith (app.monolith.market) is the stablecoin factory behind SwanUSD. A Monolith
 // coin can have a DAO, and staking that DAO's governance token earns a share of the
 // coin market's revenue, paid in the coin. FiRM pays one such token as a reward (SWAN,
-// on the sSwanUSD market), so after a claim the app offers to stake it.
+// on the sSwanUSD market): the rewards card can stake it as it's claimed (FiRM's claim
+// helper, lib/claim-helper), and after a claim to the wallet the app offers to stake it.
 import { readContract } from "@wagmi/core";
 import { parseAbi, type Address, type Hash } from "viem";
 import { wagmiConfig } from "@/lib/wagmi";
@@ -13,11 +14,18 @@ import { ERC20_ABI } from "@/config/abis";
 export type MonolithStaking = {
   /** The DAO's StakedGovToken (sGOV): mints 1:1 for the token, non-transferable, votes once delegated. */
   staker: Address;
+  /** The staked token's symbol. */
+  stakedSymbol: string;
+  /** The DAO's id in Monolith's coin DAO factory, which FiRM's claim helper stakes through. */
+  daoId: number;
   /** The Monolith coin whose market revenue the stakers share, paid in that coin. */
   coinSymbol: string;
   /** Monolith's staking page for the token. */
   url: string;
 };
+
+/** Where a Monolith user sees their positions, stakes included. */
+export const MONOLITH_DASHBOARD_URL = "https://app.monolith.market/dashboard";
 
 /**
  * Reward tokens that are a Monolith DAO's governance token, keyed by lowercase address.
@@ -28,6 +36,9 @@ const MONOLITH_STAKING: Record<string, MonolithStaking> = {
   // SWAN (SwanDAO), paid by the sSwanUSD market
   "0xd0a32f6d4850f9d6df7d4f8f84af1fcd3cf993cc": {
     staker: "0xcBC108384e874D9B0436adE3918685BaA709e48c",
+    stakedSymbol: "sSWAN",
+    // its factory (0x02A5…9f4A) lists it first, with this staker
+    daoId: 0,
     coinSymbol: "SwanUSD",
     url: "https://app.monolith.market/1/coin/2/stake/governance",
   },
@@ -101,6 +112,8 @@ export type MonolithStakeOffer = {
   price: number;
   /** Exactly what the claim paid. */
   amount: bigint;
+  /** already staked with the claim (FiRM's claim helper): the modal only confirms it */
+  staked?: boolean;
 };
 
 // One modal for the whole app, opened from wherever the claim happened: the dashboard

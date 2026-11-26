@@ -60,7 +60,12 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
   });
 
   const run = useCallback(
-    async (label: string, action: () => Promise<Hash>) => {
+    async (
+      label: string,
+      action: () => Promise<Hash>,
+      // for a caller showing the transaction's progress itself (a steps modal)
+      progress?: { onSubmitted?: () => void; onSafeProposal?: () => void; onError?: (reason: string) => void },
+    ) => {
       setPending(true);
       const toastId = toast.loading(`${label}…`, {
         description: isSafe
@@ -76,15 +81,22 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
         label,
         onHash: (hash) => {
           submittedHash = hash;
+          progress?.onSubmitted?.();
           toast.loading(`${label}…`, {
             id: toastId,
             description: "Submitted — waiting for confirmation.",
             action: viewTx(hash),
           });
         },
+        // a batch's hash is only known once it's confirmed
+        onBatchSent: () => {
+          progress?.onSubmitted?.();
+          toast.loading(`${label}…`, { id: toastId, description: "Submitted — waiting for confirmation." });
+        },
         onSafeProposal: ({ safe: safeAddress, hash, threshold, expiresAt }) => {
           viaSafe = true;
           setWaitingForSafe(true);
+          progress?.onSafeProposal?.();
           const goesThrough =
             threshold && threshold > 1
               ? `It goes through once ${threshold} owners have signed it and one executes it`
@@ -125,6 +137,7 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
         }
         return hash;
       } catch (err) {
+        progress?.onError?.(parseTxError(err));
         if (!(viaSafe && err instanceof SafeTxError)) {
           toast.error(`${label} failed`, {
             id: toastId,
