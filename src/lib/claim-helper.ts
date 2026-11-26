@@ -14,8 +14,30 @@ export const CLAIM_HELPER = "0x286e09BDcaCA2417d12e146979e29Faac0140548" as Addr
 
 const CLAIM_HELPER_ABI = parseAbi([
   "function claimAndStake(address market, uint256 daoId) returns (uint256)",
+  "function claimAndStakeTo(address market, uint256 daoId, address recipient) returns (uint256)",
   "function claimAndCompound(address market, address vault, uint256 minShares) returns (uint256)",
+  "function claimAndCompoundTo(address market, address vault, uint256 minShares, address recipient) returns (uint256)",
 ]);
+
+/** Another address the staked tokens or vault shares go to, rather than the borrower: its name too, when it has one. */
+export type ClaimRecipient = { address: Address; name?: string };
+
+/**
+ * Why an address can't have the claim's staked tokens or vault shares, if it can't: the
+ * helper refuses itself (InvalidRecipient), a Yearn vault won't mint shares to itself
+ * (its maxDeposit is 0 there), and a stake minted to the staker itself would be locked in
+ * it for good. `target` is the staker or the vault the claim goes to.
+ */
+export function claimRecipientRefusal(address: Address, target?: Address): "helper" | "target" | null {
+  const a = address.toLowerCase();
+  if (a === CLAIM_HELPER.toLowerCase()) return "helper";
+  if (target && a === target.toLowerCase()) return "target";
+  return null;
+}
+
+function checkRecipient(recipient: ClaimRecipient | undefined, target: Address) {
+  if (recipient && claimRecipientRefusal(recipient.address, target)) throw new Error("That address can't be the recipient");
+}
 const STAKING_ESCROW_ABI = parseAbi([
   "function allowlist(address allowee) view returns (bool)",
   "function allowClaimOnBehalf(address allowee)",
@@ -102,18 +124,23 @@ async function claimable(escrow: Address): Promise<bigint> {
   return amount;
 }
 
-/** Claim the escrow's rewards and stake them on their Monolith DAO, for the connected account. */
-export async function txClaimAndStake(market: FirmMarket, escrow: Address, staking: MonolithStaking): Promise<Hash> {
+/** Claim the escrow's rewards and stake them on their Monolith DAO, for the connected account or `recipient`. */
+export async function txClaimAndStake(
+  market: FirmMarket,
+  escrow: Address,
+  staking: MonolithStaking,
+  recipient?: ClaimRecipient,
+): Promise<Hash> {
+  checkRecipient(recipient, staking.staker);
   const amount = await claimable(escrow);
   const { allowed } = await fetchClaimHelperState(escrow, amount);
+  const marketAddress = market.address as Address;
+  const daoId = BigInt(staking.daoId);
   return sendTxCalls([
     ...allowHelper(escrow, allowed),
-    contractCall({
-      address: CLAIM_HELPER,
-      abi: CLAIM_HELPER_ABI,
-      functionName: "claimAndStake",
-      args: [market.address as Address, BigInt(staking.daoId)],
-    }),
+    recipient
+      ? contractCall({ address: CLAIM_HELPER, abi: CLAIM_HELPER_ABI, functionName: "claimAndStakeTo", args: [marketAddress, daoId, recipient.address] })
+      : contractCall({ address: CLAIM_HELPER, abi: CLAIM_HELPER_ABI, functionName: "claimAndStake", args: [marketAddress, daoId] }),
   ]);
 }
 
@@ -122,20 +149,29 @@ export async function txClaimAndStake(market: FirmMarket, escrow: Address, staki
 // share price, as its profits unlock
 const VAULT_SHARES_SLIPPAGE_BPS = 100n;
 
-/** Claim the escrow's rewards and deposit them in the Yearn vault, its shares going to the connected account. */
-export async function txClaimAndCompound(market: FirmMarket, escrow: Address, vault: RewardVault): Promise<Hash> {
+/** Claim the escrow's rewards and deposit them in the Yearn vault, its shares going to the connected account or `recipient`. */
+export async function txClaimAndCompound(
+  market: FirmMarket,
+  escrow: Address,
+  vault: RewardVault,
+  recipient?: ClaimRecipient,
+): Promise<Hash> {
+  checkRecipient(recipient, vault.vault);
   const amount = await claimable(escrow);
   const { allowed, shares } = await fetchClaimHelperState(escrow, amount, vault.vault);
   if (!shares) throw new Error(`The ${vault.symbol} vault can't take a deposit this small`);
   const minShares = (shares * (10_000n - VAULT_SHARES_SLIPPAGE_BPS)) / 10_000n;
+  const marketAddress = market.address as Address;
   return sendTxCalls([
     ...allowHelper(escrow, allowed),
-    contractCall({
-      address: CLAIM_HELPER,
-      abi: CLAIM_HELPER_ABI,
-      functionName: "claimAndCompound",
-      args: [market.address as Address, vault.vault, minShares],
-    }),
+    recipient
+      ? contractCall({
+          address: CLAIM_HELPER,
+          abi: CLAIM_HELPER_ABI,
+          functionName: "claimAndCompoundTo",
+          args: [marketAddress, vault.vault, minShares, recipient.address],
+        })
+      : contractCall({ address: CLAIM_HELPER, abi: CLAIM_HELPER_ABI, functionName: "claimAndCompound", args: [marketAddress, vault.vault, minShares] }),
   ]);
 }
 
@@ -158,6 +194,8 @@ export type ClaimFlow = {
   reward: { token: Address; symbol: string; decimals: number; raw: bigint };
   stake?: MonolithStaking;
   vault?: RewardVault;
+  /** where the staked tokens or vault shares go, when not to the borrower */
+  recipient?: ClaimRecipient;
 };
 
 type FlowState = { flow: ClaimFlow | null; open: boolean };

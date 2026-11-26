@@ -76,7 +76,7 @@ export function useRecipient(input: string, account?: string): Recipient {
  * withdraw, and a contract that can't call the market leaves the collateral stuck.
  * Safes (getOwners) and EIP-7702 accounts can.
  */
-function useIsBareContract(address: Address | undefined): boolean {
+export function useIsBareContract(address: Address | undefined): boolean {
   const { data } = useQuery({
     queryKey: ["recipient-is-bare-contract", address],
     enabled: !!address,
@@ -94,6 +94,25 @@ function useIsBareContract(address: Address | undefined): boolean {
     },
   });
   return !!data;
+}
+
+/** Why the typed recipient isn't an address yet, if it isn't: nothing while it's fine or empty. */
+export function RecipientProblem({ recipient, input }: { recipient: Recipient; input: string }) {
+  return recipient.status === "resolving" ? (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <Loader2 className="size-3.5 animate-spin" /> Resolving the name…
+    </p>
+  ) : recipient.status === "unresolved" ? (
+    <p className="text-xs text-destructive">That name doesn&apos;t point to an address.</p>
+  ) : recipient.status === "failed" ? (
+    <p className="text-xs text-destructive">Couldn&apos;t resolve the name. Try again or paste the address.</p>
+  ) : recipient.status === "invalid" ? (
+    <p className="text-xs text-destructive">
+      {/^0x[0-9a-f]{40}$/i.test(input.trim())
+        ? "That address fails its checksum, check it was copied in full."
+        : "Enter a full address (0x…) or an ENS name."}
+    </p>
+  ) : null;
 }
 
 export function DepositOnBehalf({
@@ -158,21 +177,9 @@ export function DepositOnBehalf({
                 )}
               </span>
             </p>
-          ) : recipient.status === "resolving" ? (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" /> Resolving the name…
-            </p>
-          ) : recipient.status === "unresolved" ? (
-            <p className="text-xs text-destructive">That name doesn&apos;t point to an address.</p>
-          ) : recipient.status === "failed" ? (
-            <p className="text-xs text-destructive">Couldn&apos;t resolve the name. Try again or paste the address.</p>
-          ) : recipient.status === "invalid" ? (
-            <p className="text-xs text-destructive">
-              {/^0x[0-9a-f]{40}$/i.test(input.trim())
-                ? "That address fails its checksum, check it was copied in full."
-                : "Enter a full address (0x…) or an ENS name."}
-            </p>
-          ) : null}
+          ) : (
+            <RecipientProblem recipient={recipient} input={input} />
+          )}
 
           {isBareContract && (
             <p className="flex items-start gap-1.5 text-xs text-warning">

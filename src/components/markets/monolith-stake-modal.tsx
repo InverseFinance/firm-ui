@@ -59,6 +59,10 @@ export function MonolithStakeModal() {
 // a gutter on phones, and scrolls rather than spilling off a short window
 const CONTENT_CLASS = "max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md overflow-y-auto";
 
+/** An address to show: its name when it has one, shortened otherwise. */
+export const recipientLabel = ({ address, name }: { address: string; name?: string }) =>
+  name ?? `${address.slice(0, 6)}…${address.slice(-4)}`;
+
 function MonolithLink({ url, label = "Open Monolith" }: { url: string; label?: string }) {
   return (
     <Button asChild variant="outline" className="w-full">
@@ -102,18 +106,32 @@ function StakeOffer({ offer, staking }: { offer: MonolithStakeOffer; staking: Mo
             <span className="flex size-7 items-center justify-center rounded-lg bg-success/10 text-success">
               <CheckCircle2 className="size-4" />
             </span>
-            {amountLabel} staked
+            {amountLabel} staked{offer.recipient && ` for ${recipientLabel(offer.recipient)}`}
           </DialogTitle>
           <DialogDescription>
-            Your {staking.stakedSymbol} earns {staking.coinSymbol} from the market&apos;s next revenue distribution
-            on. Claim it, delegate your votes or unstake on Monolith.
+            {offer.recipient ? (
+              <>
+                The {staking.stakedSymbol} went to {recipientLabel(offer.recipient)}. It earns {staking.coinSymbol} from
+                the market&apos;s next revenue distribution on, and only that address can claim it, delegate its votes
+                or unstake it on Monolith.
+              </>
+            ) : (
+              <>
+                Your {staking.stakedSymbol} earns {staking.coinSymbol} from the market&apos;s next revenue distribution
+                on. Claim it, delegate your votes or unstake on Monolith.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
           <DialogClose asChild>
             <Button className="w-full">Done</Button>
           </DialogClose>
-          <MonolithLink url={MONOLITH_DASHBOARD_URL} label="Open your Monolith dashboard" />
+          {/* it shows the connected wallet's positions: another address's stake shows once that one connects */}
+          <MonolithLink
+            url={MONOLITH_DASHBOARD_URL}
+            label={offer.recipient ? "Open the Monolith dashboard" : "Open your Monolith dashboard"}
+          />
         </div>
       </DialogContent>
     );

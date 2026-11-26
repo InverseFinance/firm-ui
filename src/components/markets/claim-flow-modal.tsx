@@ -29,6 +29,7 @@ import {
 } from "@/lib/claim-helper";
 import { fetchClaimedAmount } from "@/lib/rewards";
 import { MONOLITH_DASHBOARD_URL } from "@/lib/monolith";
+import { recipientLabel } from "@/components/markets/monolith-stake-modal";
 import { shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -118,7 +119,9 @@ function ClaimSteps({ flow }: { flow: ClaimFlow }) {
   // the stake's exact amount, once done
   const [staked, setStaked] = useState<bigint | null>(null);
 
-  const { reward, destination, stake, vault } = flow;
+  const { reward, destination, stake, vault, recipient } = flow;
+  // where the staked tokens or vault shares land
+  const landing = recipient ? `sent to ${recipientLabel(recipient)}` : "in your wallet";
   const amount = (raw: bigint) => `${shortenNumber(Number(formatUnits(raw, reward.decimals)), 2)} ${reward.symbol}`;
   const together = canBatch === true;
   const verb = destination === "stake" ? "stake" : "deposit";
@@ -133,8 +136,8 @@ function ClaimSteps({ flow }: { flow: ClaimFlow }) {
   });
   const claim = () =>
     destination === "stake" && stake
-      ? txClaimAndStake(flow.market, flow.escrow, stake)
-      : txClaimAndCompound(flow.market, flow.escrow, vault!);
+      ? txClaimAndStake(flow.market, flow.escrow, stake, recipient)
+      : txClaimAndCompound(flow.market, flow.escrow, vault!, recipient);
 
   const start = async () => {
     let hash: Hash | undefined;
@@ -162,7 +165,7 @@ function ClaimSteps({ flow }: { flow: ClaimFlow }) {
     }
     if (destination === "stake" && stake && account) {
       // what the stake minted, exactly: the claim has grown a little since the card's read
-      const minted = await fetchClaimedAmount(hash, stake.staker, account).catch(() => 0n);
+      const minted = await fetchClaimedAmount(hash, stake.staker, recipient?.address ?? account).catch(() => 0n);
       setStaked(minted > 0n ? minted : reward.raw);
     }
     setFinished(true);
@@ -177,21 +180,25 @@ function ClaimSteps({ flow }: { flow: ClaimFlow }) {
               <CheckCircle2 className="size-4" />
             </span>
             {destination === "stake" ? `${amount(staked ?? reward.raw)} staked` : `${reward.symbol} deposited in Yearn`}
+            {recipient && ` for ${recipientLabel(recipient)}`}
           </DialogTitle>
           <DialogDescription>
             {destination === "stake" && stake
-              ? `Your ${stake.stakedSymbol} earns ${stake.coinSymbol} from the market's next revenue distribution on. Claim it, delegate your votes or unstake on Monolith.`
-              : `Your ${vault?.symbol} shares grow as Yearn compounds the revenue into ${reward.symbol}. Next time, a claim goes straight to the vault in one transaction.`}
+              ? recipient
+                ? `The ${stake.stakedSymbol} went to ${recipientLabel(recipient)}. It earns ${stake.coinSymbol} from the market's next revenue distribution on, and only that address can claim it, delegate its votes or unstake it on Monolith.`
+                : `Your ${stake.stakedSymbol} earns ${stake.coinSymbol} from the market's next revenue distribution on. Claim it, delegate your votes or unstake on Monolith.`
+              : `${recipient ? `The ${vault?.symbol} shares went to ${recipientLabel(recipient)}. They` : `Your ${vault?.symbol} shares`} grow as Yearn compounds the revenue into ${reward.symbol}. Next time, a claim goes straight to the vault in one transaction.`}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
           <DialogClose asChild>
             <Button className="w-full">Done</Button>
           </DialogClose>
+          {/* it shows the connected wallet's positions: another address's stake shows once that one connects */}
           {destination === "stake" && (
             <Button asChild variant="outline" className="w-full">
               <a href={MONOLITH_DASHBOARD_URL} target="_blank" rel="noopener noreferrer">
-                Open your Monolith dashboard <ArrowUpRight />
+                {recipient ? "Open the Monolith dashboard" : "Open your Monolith dashboard"} <ArrowUpRight />
               </a>
             </Button>
           )}
@@ -224,8 +231,8 @@ function ClaimSteps({ flow }: { flow: ClaimFlow }) {
           title={destination === "stake" ? `Claim & stake ${amount(reward.raw)}` : `Claim & deposit ${amount(reward.raw)}`}
           detail={
             destination === "stake" && stake
-              ? `For ${stake.stakedSymbol} on Monolith, in your wallet`
-              : `For ${vault?.symbol} shares in Yearn's ${reward.symbol} vault, in your wallet`
+              ? `For ${stake.stakedSymbol} on Monolith, ${landing}`
+              : `For ${vault?.symbol} shares in Yearn's ${reward.symbol} vault, ${landing}`
           }
           status={steps[1]}
         />

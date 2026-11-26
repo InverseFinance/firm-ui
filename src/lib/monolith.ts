@@ -114,6 +114,8 @@ export type MonolithStakeOffer = {
   amount: bigint;
   /** already staked with the claim (FiRM's claim helper): the modal only confirms it */
   staked?: boolean;
+  /** staked for another address than the connected one: the modal says whose */
+  recipient?: { address: Address; name?: string };
 };
 
 // One modal for the whole app, opened from wherever the claim happened: the dashboard

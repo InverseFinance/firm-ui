@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Address, Hash } from "viem";
 import { useAccount } from "wagmi";
-import { Gift } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Gift } from "lucide-react";
 import type { FirmMarket } from "@/types/firm";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,10 +18,14 @@ import {
   claimHelperOptions,
   fetchClaimHelperState,
   fetchVaultApy,
+  claimRecipientRefusal,
   startClaimFlow,
   txClaimAndCompound,
   txClaimAndStake,
+  type ClaimRecipient,
 } from "@/lib/claim-helper";
+import { Input } from "@/components/ui/input";
+import { RecipientProblem, useIsBareContract, useRecipient, type Recipient } from "@/components/markets/deposit-on-behalf";
 import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -162,6 +166,98 @@ export function RewardsCard({
 
 type Destination = "stake" | "vault" | "wallet";
 
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+/**
+ * An advanced option, off by default: the staked tokens or vault shares to another
+ * address than the borrower's (the helper's claimAndStakeTo / claimAndCompoundTo).
+ */
+function ClaimRecipientField({
+  enabled,
+  onToggle,
+  input,
+  onInput,
+  recipient,
+  refusal,
+  token,
+  transferable,
+}: {
+  enabled: boolean;
+  onToggle: (v: boolean) => void;
+  input: string;
+  onInput: (v: string) => void;
+  recipient: Recipient;
+  /** an address the claim can't go to: the helper's own, or the staker's or vault's */
+  refusal: "helper" | "target" | null;
+  token: string;
+  /** vault shares move like any token; a stake (sSWAN) never leaves the address it's minted to */
+  transferable: boolean;
+}) {
+  const ok = recipient.status === "ok" ? recipient : null;
+  const isBareContract = useIsBareContract(ok && !ok.isSelf && !refusal ? ok.address : undefined);
+  return (
+    <div className="rounded-lg border border-border/70 px-3 py-2">
+      <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => onToggle(e.target.checked)}
+          className="size-3.5 accent-[var(--color-primary)]"
+        />
+        Advanced: send the {token} to another address
+      </label>
+      {enabled && (
+        <div className="mt-2 space-y-1.5">
+          <Input
+            placeholder="Recipient address (0x…) or ENS name"
+            value={input}
+            onChange={(e) => onInput(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            className="h-8 font-mono text-xs"
+          />
+          {refusal ? (
+            <p className="text-xs text-destructive">
+              {refusal === "helper" ? "That's FiRM's claim helper" : `That's the ${token} contract itself`}: it can&apos;t be
+              the recipient.
+            </p>
+          ) : ok ? (
+            <p className={cn("flex items-start gap-1.5 text-xs", ok.isSelf ? "text-muted-foreground" : "text-success")}>
+              {!ok.isSelf && <CheckCircle2 className="mt-px size-3.5 shrink-0" />}
+              <span>
+                {ok.isSelf ? (
+                  "That's your own address: the same as leaving this off."
+                ) : (
+                  <>
+                    The {token} goes to <span className="font-semibold">{ok.name ?? short(ok.address)}</span>
+                    {ok.name && <span className="font-mono"> ({short(ok.address)})</span>}
+                  </>
+                )}
+              </span>
+            </p>
+          ) : (
+            <RecipientProblem recipient={recipient} input={input} />
+          )}
+          {isBareContract && (
+            <p className="flex items-start gap-1.5 text-xs text-warning">
+              <AlertTriangle className="mt-px size-3.5 shrink-0" />
+              <span>
+                This address is a smart contract. Unless it can {transferable ? "move or redeem" : "unstake"} the {token}{" "}
+                itself, {transferable ? "the shares" : "the stake"} would be stuck there.
+              </span>
+            </p>
+          )}
+          {!transferable && (
+            <p className="text-xs text-muted-foreground">
+              {token} can&apos;t be transferred: only the recipient can claim its revenue, delegate its votes or unstake it.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** What an option earns, in %: null when its source has no figure. */
 type Rate = { value: number | null; kind: string; loading: boolean; basis: string };
 
@@ -206,6 +302,22 @@ function ClaimDestinations({
   const canBatch = useCanBatch();
   const { stake, vault } = options;
   const [choice, setChoice] = useState<Destination>(stake ? "stake" : vault ? "vault" : "wallet");
+  // advanced, off by default: the staked tokens or vault shares to another address
+  const [toOther, setToOther] = useState(false);
+  const [recipientInput, setRecipientInput] = useState("");
+  const recipient = useRecipient(toOther ? recipientInput : "", account);
+  const recipientOk = recipient.status === "ok" ? recipient : null;
+  const viaHelper = choice !== "wallet";
+  const refusal = recipientOk
+    ? claimRecipientRefusal(recipientOk.address, choice === "stake" ? stake?.staker : choice === "vault" ? vault?.vault : undefined)
+    : null;
+  // whom the claim credits, when not the borrower (their own address counts as no recipient)
+  const sendTo: ClaimRecipient | undefined =
+    viaHelper && toOther && recipientOk && !recipientOk.isSelf && !refusal
+      ? { address: recipientOk.address, name: recipientOk.name }
+      : undefined;
+  // a recipient asked for that isn't an address it can use yet: nothing goes out meanwhile
+  const recipientPending = viaHelper && toOther && (!recipientOk || !!refusal);
   // whether the escrow lets the helper claim yet
   const helper = useQuery({
     queryKey: ["firm", "claim-helper", escrow, reward.raw.toString()],
@@ -273,14 +385,15 @@ function ClaimDestinations({
         reward: { token: reward.token, symbol: reward.symbol, decimals: reward.decimals, raw: reward.raw },
         stake,
         vault,
+        recipient: sendTo,
       });
       return;
     }
     if (choice === "stake" && stake) {
-      const hash = await run(`Claim & stake ${reward.symbol}`, () => txClaimAndStake(market, escrow, stake));
+      const hash = await run(`Claim & stake ${reward.symbol}`, () => txClaimAndStake(market, escrow, stake, sendTo));
       if (!hash || !account) return;
       // what the stake minted, exactly: the claim has grown a little since the card's read
-      const staked = await fetchClaimedAmount(hash, stake.staker, account).catch(() => reward.raw);
+      const staked = await fetchClaimedAmount(hash, stake.staker, sendTo?.address ?? account).catch(() => reward.raw);
       offerMonolithStake({
         id: hash,
         token: reward.token,
@@ -290,9 +403,10 @@ function ClaimDestinations({
         price: reward.price,
         amount: staked > 0n ? staked : reward.raw,
         staked: true,
+        recipient: sendTo,
       });
     } else if (choice === "vault" && vault) {
-      await run(`Claim & deposit ${reward.symbol} in Yearn`, () => txClaimAndCompound(market, escrow, vault));
+      await run(`Claim & deposit ${reward.symbol} in Yearn`, () => txClaimAndCompound(market, escrow, vault, sendTo));
     } else {
       claimToWallet();
     }
@@ -331,7 +445,19 @@ function ClaimDestinations({
           );
         })}
       </div>
-      <Button className="w-full" disabled={isPending} onClick={submit}>
+      {viaHelper && (
+        <ClaimRecipientField
+          enabled={toOther}
+          onToggle={setToOther}
+          input={recipientInput}
+          onInput={setRecipientInput}
+          recipient={recipient}
+          refusal={refusal}
+          token={choice === "stake" ? (stake?.stakedSymbol ?? reward.symbol) : (vault?.symbol ?? reward.symbol)}
+          transferable={choice === "vault"}
+        />
+      )}
+      <Button className="w-full" disabled={isPending || recipientPending} onClick={submit}>
         {isPending
           ? "Claiming…"
           : choice === "stake"
