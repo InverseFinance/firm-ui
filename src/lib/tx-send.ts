@@ -34,7 +34,7 @@ import { ERC20_ABI } from "@/config/abis";
 import { getQueryClient } from "@/lib/query-client";
 import { fetchSafeAccount, safeExecutionStatus, SafeTxError, trackSafeTx, waitForSafeTx } from "@/lib/safe";
 import { SAFE_WALLETCONNECT_ID } from "@/lib/safe-walletconnect";
-import { currentTxLabel, emitSafeProposal, emitTxHash } from "@/lib/tx-events";
+import { currentTxLabel, emitBatchSent, emitSafeProposal, emitTxHash } from "@/lib/tx-events";
 import { delegationOf } from "@/lib/eip7702";
 
 /**
@@ -343,6 +343,7 @@ export async function sendTxCalls(
       calls: built.map(({ to, data, value }) => ({ to, data, value })),
       forceAtomic: true,
     });
+    if (!isSafe) emitBatchSent();
     // a Safe's batch id is its safeTxHash
     return isSafe
       ? followSafe(id as Hash, account, threshold, expiresAt)

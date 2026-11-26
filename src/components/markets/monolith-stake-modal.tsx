@@ -22,6 +22,7 @@ import {
   getMonolithStakeOffer,
   getMonolithStaking,
   getServerMonolithStakeOffer,
+  MONOLITH_DASHBOARD_URL,
   subscribeMonolithStakeOffer,
   txStakeOnMonolith,
   type MonolithStakeOffer,
@@ -31,8 +32,9 @@ import { formatDollar, formatPercent, shortenNumber } from "@/lib/format";
 
 /**
  * After a claim pays a Monolith DAO's gov token (SWAN), suggests staking it there for a
- * share of the coin market's revenue, in one click or on Monolith's own page. Mounted
- * once in the root layout; `offerMonolithStake` opens it.
+ * share of the coin market's revenue, in one click or on Monolith's own page; after a
+ * claim that staked it already (FiRM's claim helper), confirms it. Mounted once in the
+ * root layout; `offerMonolithStake` opens it.
  */
 export function MonolithStakeModal() {
   const { offer, open } = useSyncExternalStore(
@@ -57,18 +59,18 @@ export function MonolithStakeModal() {
 // a gutter on phones, and scrolls rather than spilling off a short window
 const CONTENT_CLASS = "max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-md overflow-y-auto";
 
-function MonolithLink({ url }: { url: string }) {
+function MonolithLink({ url, label = "Open Monolith" }: { url: string; label?: string }) {
   return (
     <Button asChild variant="outline" className="w-full">
       <a href={url} target="_blank" rel="noopener noreferrer">
-        Open Monolith <ArrowUpRight />
+        {label} <ArrowUpRight />
       </a>
     </Button>
   );
 }
 
 function StakeOffer({ offer, staking }: { offer: MonolithStakeOffer; staking: MonolithStaking }) {
-  const [staked, setStaked] = useState(false);
+  const [staked, setStaked] = useState(!!offer.staked);
   const { run, isPending, waitingForSafe } = useFirmAction();
   const stats = useQuery({
     queryKey: ["monolith", "staking-stats", offer.token.toLowerCase()],
@@ -100,18 +102,18 @@ function StakeOffer({ offer, staking }: { offer: MonolithStakeOffer; staking: Mo
             <span className="flex size-7 items-center justify-center rounded-lg bg-success/10 text-success">
               <CheckCircle2 className="size-4" />
             </span>
-            {offer.symbol} staked
+            {amountLabel} staked
           </DialogTitle>
           <DialogDescription>
-            Your {offer.symbol} earns {staking.coinSymbol} from the market&apos;s next revenue distribution on.
-            Claim it, delegate your votes or unstake on Monolith.
+            Your {staking.stakedSymbol} earns {staking.coinSymbol} from the market&apos;s next revenue distribution
+            on. Claim it, delegate your votes or unstake on Monolith.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
           <DialogClose asChild>
             <Button className="w-full">Done</Button>
           </DialogClose>
-          <MonolithLink url={staking.url} />
+          <MonolithLink url={MONOLITH_DASHBOARD_URL} label="Open your Monolith dashboard" />
         </div>
       </DialogContent>
     );

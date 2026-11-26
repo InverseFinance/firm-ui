@@ -22,6 +22,8 @@ type TxListener = {
   /** what the transaction does, e.g. "Deposit": what a Safe's queued transaction is followed as */
   label: string;
   onHash?: (hash: Hash) => void;
+  /** a batch the wallet has taken, before its transaction's hash is known (once it's confirmed) */
+  onBatchSent?: () => void;
   onSafeProposal?: (proposal: SafeProposal) => void;
 };
 
@@ -38,6 +40,11 @@ export const currentTxLabel = () => current?.label;
 /** Called by tx helpers right after a tx is submitted. */
 export function emitTxHash(hash: Hash) {
   current?.onHash?.(hash);
+}
+
+/** Called once the wallet has taken a batch (not a Safe's, which proposes it instead). */
+export function emitBatchSent() {
+  current?.onBatchSent?.();
 }
 
 /** Called once a Safe has the transaction in its queue. */
