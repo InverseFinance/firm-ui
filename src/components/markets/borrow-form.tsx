@@ -61,6 +61,7 @@ import {
   marketSupplyApy,
 } from "@/lib/firm-math";
 import { formatLeverage, formatNumber, shortAddress, shortenNumber } from "@/lib/format";
+import { isPtMatured } from "@/lib/markets";
 import { cn } from "@/lib/utils";
 import {
   txDeposit,
@@ -87,6 +88,7 @@ import {
   getCollateralToCoverDebt,
   coverDebtMarginText,
   swapPriceImpact,
+  swapReferencePrice,
   type LeverageDepositAsset,
 } from "@/lib/firm-ale";
 import {
@@ -656,8 +658,11 @@ export function BorrowForm({
         : "Not supported for this smart-contract wallet: leverage needs a permit it can't sign.";
   // leverage borrows DOLA from this market, so an exhausted one can't be levered
   const noDolaToBorrow = (market.leftToBorrow ?? 0) < 1;
+  // a matured PT is only redeemed, no longer sold: leverage can't buy any (Pendle has
+  // no route), while deleverage redeems it
+  const ptMatured = isPtMatured(market);
   const leverageUpAllowed =
-    leverageAvailable && !leverageAccountBlock && !market.borrowPaused && !market.isPhasingOut && !noDolaToBorrow;
+    leverageAvailable && !leverageAccountBlock && !market.borrowPaused && !market.isPhasingOut && !noDolaToBorrow && !ptMatured;
   // native mode and leverage are mutually exclusive (like the legacy app); a deposit
   // on behalf also needs WETH, the native-ETH helper only deposits for the sender.
   // The helper's native flows take permits, so a Safe deposits WETH
@@ -846,19 +851,21 @@ export function BorrowForm({
   // Price impact of the swap, on the amounts the tx sends (the trade the quote
   // describes): leverage sells the borrowed DOLA, plus a DOLA deposit converted
   // along with it, for collateral; deleverage sells collateral for DOLA.
+  // the collateral valued at the oracle's price, a PT at Pendle's (swapReferencePrice)
+  const swapRefPrice = swapReferencePrice(market);
   const upPriceImpact =
     isValidLeverageUp && !upPending && !upImpact?.oracleEstimate && dolaMarketPrice !== undefined
       ? swapPriceImpact(
           "up",
           effectiveLevDola + (depositIsDola ? colNum : 0),
           expectedCollateralAdded,
-          market.price,
+          swapRefPrice,
           dolaMarketPrice,
         )
       : undefined;
   const downPriceImpact =
     leverageDownActive && colNum > 0 && !downLoading && !downImpact?.oracleEstimate && dolaMarketPrice !== undefined
-      ? swapPriceImpact("down", downDolaOut, colNum, market.price, dolaMarketPrice)
+      ? swapPriceImpact("down", downDolaOut, colNum, swapRefPrice, dolaMarketPrice)
       : undefined;
 
   // --- a Safe's rounds ------------------------------------------------------
@@ -936,7 +943,7 @@ export function BorrowForm({
   const safeSwap = safePlan && !safePlan.isLoading ? safePlan.plan?.swap : undefined;
   const safeSwapImpact =
     safeSwap && dolaMarketPrice !== undefined
-      ? swapPriceImpact(safeUpParams ? "up" : "down", safeSwap.dola, safeSwap.collateral, market.price, dolaMarketPrice)
+      ? swapPriceImpact(safeUpParams ? "up" : "down", safeSwap.dola, safeSwap.collateral, swapRefPrice, dolaMarketPrice)
       : undefined;
   const shownUpPriceImpact = safeUpParams && safeSwapImpact ? safeSwapImpact : upPriceImpact;
   const shownDownPriceImpact = safeDownParams && safeSwapImpact ? safeSwapImpact : downPriceImpact;
@@ -1543,7 +1550,12 @@ export function BorrowForm({
 
             {disabled && (
               <p className="mt-1.5 text-xs text-muted-foreground">
-                {leverageAccountBlock ?? (noDolaToBorrow ? "No DOLA left to borrow in this market" : "Borrowing disabled")}
+                {leverageAccountBlock ??
+                  (ptMatured
+                    ? "This PT has matured: Pendle no longer sells it, so leverage can't buy any. Deleverage still works."
+                    : noDolaToBorrow
+                      ? "No DOLA left to borrow in this market"
+                      : "Borrowing disabled")}
               </p>
             )}
           </div>
@@ -1618,8 +1630,9 @@ export function BorrowForm({
             }
             unitPriceUsd={walletToken.priceUsd}
             labelAction={
-              // zaps end in the collateral, so not next to another deposit asset
-              isCollateralDeposit(mode) && inputAsset === "collateral" ? (
+              // zaps end in the collateral, so not next to another deposit asset; none
+              // where the market opts out (noZap: Pendle's PTs, as in inverse-web)
+              isCollateralDeposit(mode) && inputAsset === "collateral" && !market.noZap ? (
                 <button
                   type="button"
                   onClick={() => setZapOpen(true)}

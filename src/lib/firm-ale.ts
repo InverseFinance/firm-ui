@@ -27,7 +27,7 @@ import { approval, contractCall, deferred, sendTxCalls } from "@/lib/tx-send";
 import { getQueryClient } from "@/lib/query-client";
 import { API_BASE } from "@/lib/api";
 import { calcNewHealth, theoreticalMaxLeverage } from "@/lib/firm-math";
-import { isStableCollateral } from "@/lib/markets";
+import { isPtMatured, isStableCollateral, isStableMarket } from "@/lib/markets";
 import {
   getCollateralLpOutputFromDolaDeposit,
   getDolaOutputFromLpWithdraw,
@@ -169,6 +169,12 @@ export function leverageSteps(
   // health floor the legacy app keeps the position above
   const safeMinHealth = (market.collateralFactor >= 0.9 || market.underlying.isStable) ? 0.15 : 1.5;
   const baseWorth = market.price ? deposits * market.price : 0;
+  // The boost borrows what the collateral it buys costs: a PT costs more than its
+  // oracle's price (see swapReferencePrice), so pricing the borrow at the oracle's
+  // would offer levels whose debt is past the borrowing limit (up to 11.5x where
+  // 7.8x is reachable on a PT a year from maturity). Never above the oracle's max.
+  const refPrice = isLeverageUp && market.isPendle && market.price ? swapReferencePrice(market) : undefined;
+  const borrowPriceRatio = refPrice ? Math.max(1, refPrice / market.price) : 1;
   const steps: number[] = [];
 
   let level = 1;
@@ -180,7 +186,7 @@ export function leverageSteps(
     level += 0.01;
     const effective = isLeverageUp ? level : 1 / level;
     const desiredWorth = baseWorth * effective;
-    const deltaBorrow = (desiredWorth - baseWorth) * (1 / (dolaPrice || 1));
+    const deltaBorrow = (desiredWorth - baseWorth) * borrowPriceRatio * (1 / (dolaPrice || 1));
     const targetCollateral = market.price ? desiredWorth / market.price : 0;
 
     const { newPerc, newDebtSigned } = calcNewHealth(
@@ -294,20 +300,43 @@ export function priceImpactLevel(perc: number): PriceImpactLevel {
   return -perc >= PRICE_IMPACT_HIGH_PERC ? "high" : -perc >= PRICE_IMPACT_WARN_PERC ? "medium" : "low";
 }
 
+const YEAR_MS = 365 * 24 * 3600 * 1000;
+
+/**
+ * The USD price a swap of the collateral is measured against: the oracle's, except
+ * for a Pendle PT before maturity. Its discountedNAV oracle values it below what
+ * Pendle trades it at, on purpose (a steeper discount rate than the market's, more so
+ * the further the maturity), so against it every leverage would read as a loss and
+ * every deleverage as a gain. A PT is valued as Pendle values it instead: one unit of
+ * its asset at maturity, discounted at its implied APY (the API's supplyApy) until
+ * then, its asset (USDe) at $1. Undefined when it can't be valued that way: no implied
+ * APY, or an asset that isn't a dollar stable.
+ */
+export function swapReferencePrice(market: FirmMarket, now = Date.now()): number | undefined {
+  if (!market.isPendle) return market.price;
+  // matured: worth its asset, which the oracle then prices without a discount
+  if (isPtMatured(market, now)) return market.price;
+  const years = market.expiry ? (Date.parse(market.expiry) - now) / YEAR_MS : NaN;
+  if (!(years > 0) || !(market.supplyApy > 0) || !isStableMarket(market)) return undefined;
+  return Math.pow(1 + market.supplyApy / 100, -years);
+}
+
 /**
  * Price impact of the swap behind a leverage (DOLA → collateral) or a deleverage
- * (collateral → DOLA): what it returns against what it gives, the collateral at the
- * market's oracle price and DOLA at its market price. Counting DOLA at $1 would read
- * its distance from the peg as impact: below $1, every leverage would show a loss
- * and every deleverage a gain. Undefined unless both sides have a value.
+ * (collateral → DOLA): what it returns against what it gives, the collateral at its
+ * `swapReferencePrice` (the oracle's but for a PT) and DOLA at its market price.
+ * Counting DOLA at $1 would read its distance from the peg as impact: below $1,
+ * every leverage would show a loss and every deleverage a gain. Undefined unless both
+ * sides have a value.
  */
 export function swapPriceImpact(
   direction: "up" | "down",
   dolaAmount: number,
   collateralAmount: number,
-  collateralPrice: number,
+  collateralPrice: number | undefined,
   dolaMarketPrice: number,
 ): PriceImpact | undefined {
+  if (collateralPrice === undefined) return undefined;
   const dolaUsd = dolaAmount * dolaMarketPrice;
   const collateralUsd = collateralAmount * collateralPrice;
   if (!(dolaUsd > 0) || !(collateralUsd > 0)) return undefined;
@@ -695,7 +724,12 @@ export async function txLeverageUp(
     // so the min-out must cover the total converted amount
     const initialDepositNum = parseFloat(initialDeposit || "0");
     const dolaConverted = dolaToBorrow + (depositIsDola && aleData.isTransformToDola ? initialDepositNum : 0);
-    if (minCollateralOut < (dolaConverted / market.price) * ANOMALY_PERC_FACTOR) {
+    // A PT's discountedNAV oracle sits below the price Pendle sells it at, by more the
+    // further its maturity, so against it the check refuses fair quotes (all of them a
+    // year out). A PT on a dollar stable is worth at most what it redeems for, $1:
+    // a DOLA buys at least about one
+    const maxPrice = market.isPendle && isStableMarket(market) ? Math.max(market.price, 1) : market.price;
+    if (minCollateralOut < (dolaConverted / maxPrice) * ANOMALY_PERC_FACTOR) {
       throw new Error("Leverage sanity check failed — min collateral out is anomalously low");
     }
     // yearn-vault markets without proxy: the helper mints the underlying LP first,

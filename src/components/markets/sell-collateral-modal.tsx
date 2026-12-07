@@ -30,6 +30,7 @@ import {
   txLeverageDown,
   defaultAleSlippage,
   swapPriceImpact,
+  swapReferencePrice,
   type AleData,
 } from "@/lib/firm-ale";
 import { supportsSwapRounds, txSafeLeverageDown } from "@/lib/firm-safe-leverage";
@@ -115,7 +116,7 @@ export function SellCollateralModal({
   const oracleEstimate = isExit ? exitQuote.impact?.oracleEstimate : cover.sale?.oracleEstimate;
   const priceImpact =
     !quoting && !error && !oracleEstimate && dolaMarketPrice !== undefined
-      ? swapPriceImpact("down", dolaOut, collateral, market.price, dolaMarketPrice)
+      ? swapPriceImpact("down", dolaOut, collateral, swapReferencePrice(market), dolaMarketPrice)
       : undefined;
 
   const slipFactor = 1 - (parseFloat(slippage) || 0) / 100;
@@ -159,7 +160,7 @@ export function SellCollateralModal({
           toWallet: safeSwap.idle,
           impact:
             dolaMarketPrice !== undefined
-              ? swapPriceImpact("down", safeSwap.dola, safeSwap.collateral, market.price, dolaMarketPrice)
+              ? swapPriceImpact("down", safeSwap.dola, safeSwap.collateral, swapReferencePrice(market), dolaMarketPrice)
               : undefined,
         }
       : { collateral, dolaOut, minDolaOut, debtRepaid, toWallet, impact: priceImpact };

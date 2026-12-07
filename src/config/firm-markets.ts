@@ -28,6 +28,22 @@ const ethenaImg =
   "https://assets.coingecko.com/coins/images/36530/standard/ethena.png?1711701436";
 const elixirImg = "https://cdn.jsdelivr.net/gh/curvefi/curve-assets/platforms/Elixir.png";
 
+// What the PT-USDe markets added on 2026-11-28 share (inverse-web's PT_USDE_MARKETS).
+// On the ALE their helper is the PT-USDe Pendle helper (0x719C…Fb78), set per market
+// on-chain, which takes the Pendle route the ale-proxy builds as its transformer data.
+const ptUsdeMarket = {
+  escrowImplementation: FIRM_ESCROWS.simple,
+  helper: true,
+  oracleType: "discountedNAV",
+  badgeInfo: "Pendle",
+  rewardTypeLabel: "Fixed Yield",
+  badgeProps: success,
+  isInv: false,
+  noZap: true,
+  fixedFeed: false,
+  aleTransformerType: "marketAddressAndAmountAndPendleData",
+} satisfies Partial<FirmMarketConfig>;
+
 export const FIRM_MARKETS: FirmMarketConfig[] = [
   {
     name: "WETH",
@@ -956,6 +972,43 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
       // extra rewards, paid to depositors' wallets by StakeDAO's merkle distributor
       stakedaoMerkleDistributor: '0xd4898a378ea555595c4e7dbde722b134a3f346d1',
       isInv: false,
+  },
+  // shared config first: a field set on a market overrides it
+  {
+    ...ptUsdeMarket,
+    name: "PT-USDe-28FEB27",
+    collateral: "0x65BC0A0Cf38eCDfc95E553DE01AF01a56DA225ce",
+    address: "0xfFb150C2d9c4999C99125260bC401763080F4462",
+    startingBlock: 26508400,
+    expiry: "2027-02-28T00:00:00.000Z",
+    pendleMarket: "0xf1f53912c156a8c06927746cb20ba11ecec526ce",
+  },
+  {
+    ...ptUsdeMarket,
+    name: "PT-USDe-31MAY27",
+    collateral: "0x2757eea99C54dCb9E319aE00F08fE841e4574450",
+    address: "0x5013b887DE98BBD9ee5BA28c2E23080237d3D6f5",
+    startingBlock: 26508402,
+    expiry: "2027-05-31T00:00:00.000Z",
+    pendleMarket: "0x00b0d4645233b74fd84f39ea3df52bd0202a1448",
+  },
+  {
+    ...ptUsdeMarket,
+    name: "PT-USDe-31AUG27",
+    collateral: "0x9327c9743d06efce3F784049f1AeED3d63a05be6",
+    address: "0x720C49714696F78Ec4473A1a0646C25Cf2e6325E",
+    startingBlock: 26508402,
+    expiry: "2027-08-31T00:00:00.000Z",
+    pendleMarket: "0x1abe622fb6876b98f3aa1cf2ed86a32af954b3f9",
+  },
+  {
+    ...ptUsdeMarket,
+    name: "PT-USDe-30NOV27",
+    collateral: "0x247934A535E4A37b95C13feB7eFeF778E39DC7E5",
+    address: "0x9A4eAd4AaD49dC6411b5a53F3191EB66F14C555D",
+    startingBlock: 26508403,
+    expiry: "2027-11-30T00:00:00.000Z",
+    pendleMarket: "0x3f714e7623c33cd9bf1f30c6f1326a4ea933d45b",
   },
 ];
 

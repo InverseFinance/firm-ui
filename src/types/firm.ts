@@ -97,6 +97,8 @@ export type FirmMarketConfig = {
   isERC4626Collateral?: boolean;
   // pendle
   expiry?: string;
+  /** The PT's market on Pendle (lowercase address), linked as where to get the PT. */
+  pendleMarket?: string;
   noZap?: boolean;
   fixedFeed?: boolean;
   // misc

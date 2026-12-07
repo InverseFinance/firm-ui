@@ -69,6 +69,14 @@ export function isCurveConvex(m: FirmMarket): boolean {
 export function isStableCollateral(m: FirmMarket): boolean {
   return isStableMarket(m) || isLpMarket(m);
 }
+/**
+ * Whether a Pendle market's PT has matured. Pendle then only redeems it, 1:1 for its
+ * asset: it's no longer sold, so leverage can't buy any, while deleverage redeems it.
+ * From the API's flag, or the expiry, should the API's cached data predate it.
+ */
+export function isPtMatured(m: FirmMarket, now = Date.now()): boolean {
+  return !!m.isPendle && (!!m.isPendleMatured || (!!m.expiry && now >= Date.parse(m.expiry)));
+}
 
 export type StatsCategoryKey = "all" | "btceth" | "stables" | "nonstable";
 

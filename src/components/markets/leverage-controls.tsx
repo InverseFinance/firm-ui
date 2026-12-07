@@ -370,8 +370,9 @@ export function formatPriceImpactUsd(usd: number): string {
 }
 
 const PRICE_IMPACT_HINT =
-  "What the swap returns against what it gives, the collateral at its oracle price and DOLA at its " +
-  "market price (not $1, so DOLA's distance from its peg doesn't count). Before max slippage. " +
+  "What the swap returns against what it gives, the collateral at its oracle price (a Pendle PT at " +
+  "Pendle's implied rate: its oracle discounts it further) and DOLA at its market price (not $1, so " +
+  "DOLA's distance from its peg doesn't count). Before max slippage. " +
   `Amber from a ${PRICE_IMPACT_WARN_PERC}% loss, red from ${PRICE_IMPACT_HIGH_PERC}%.`;
 
 /** A leverage or deleverage swap's price impact, coloured by level; "—" when it can't be priced. */

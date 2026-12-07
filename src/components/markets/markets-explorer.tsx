@@ -13,6 +13,7 @@ import {
   isBtcOrEth,
   isCurveConvex,
   isLpMarket,
+  isPtMatured,
   isStableMarket,
 } from "@/lib/markets";
 import {
@@ -53,7 +54,8 @@ type CategoryKey =
 
 // "stable side" = stablecoins + any LP (the lower-volatility collateral)
 const isStableSide = (m: FirmMarket) => isStableMarket(m) || isLpMarket(m);
-const isLeveragable = (m: FirmMarket) => !m.borrowPaused && !m.isLeverageComingSoon;
+// a matured PT can't be bought, so not levered (until its borrowing is paused too)
+const isLeveragable = (m: FirmMarket) => !m.borrowPaused && !m.isLeverageComingSoon && !isPtMatured(m);
 
 const CATEGORIES: { key: CategoryKey; label: string; match: (m: FirmMarket) => boolean }[] = [
   { key: "stableLev", label: "Stable leverage", match: (m) => isLeveragable(m) && isStableSide(m) },
@@ -175,7 +177,12 @@ function getMarketInfos(market: FirmMarket) {
         `The Yearn Vault for the Curve ${market.underlyingSymbol} LP, the yearn vault auto-compounds the rewards of the LP increasing the vault token price`
         : `The LP token for the ${market.underlyingSymbol} pool on Curve, when deposited on FiRM the LP token will be then deposited into ${market.isStakedaoStrategy ? 'Stakedao' : 'Convex'} to earn claimable rewards`)
       : isPT ? `The Principal Token for the Pendle ${market.name} that is a fixed yield asset thanks to Pendle's split of yield-bearing assets into Principal and Yield tokens` : "",
-    getLink: market.underlying?.link || "",
+    // a PT is bought on its Pendle market (as in inverse-web): no zap gets it here
+    getLink:
+      market.underlying?.link ||
+      (isPT && market.pendleMarket
+        ? `https://app.pendle.finance/trade/markets/${market.pendleMarket}/swap?view=pt&chain=ethereum&page=1`
+        : ""),
   };
 }
 
