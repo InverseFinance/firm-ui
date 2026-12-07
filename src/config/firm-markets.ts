@@ -39,7 +39,7 @@ const ptUsdeMarket = {
   rewardTypeLabel: "Fixed Yield",
   badgeProps: success,
   isInv: false,
-  noZap: true,
+  noZap: false,
   fixedFeed: false,
   aleTransformerType: "marketAddressAndAmountAndPendleData",
 } satisfies Partial<FirmMarketConfig>;
