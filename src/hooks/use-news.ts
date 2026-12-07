@@ -5,7 +5,7 @@ import { useMarkets, useDbrPrice } from "@/hooks/use-markets";
 import { useDolaStaking } from "@/hooks/use-dola-staking";
 import { useFirmTvl } from "@/hooks/use-firm-stats";
 import { marketNetApy } from "@/lib/firm-math";
-import { isStableMarket, isLpMarket } from "@/lib/markets";
+import { isStableMarket, isLpMarket, isPtMatured } from "@/lib/markets";
 import type { FirmMarket } from "@/types/firm";
 
 export type SDolaStats = { apy?: number; tvl?: number };
@@ -42,7 +42,7 @@ export function useInvData(): InvData {
 }
 
 /**
- * The stable-collateral FiRM market with the highest net-yield at max leverage
+ * The stable-collateral FiRM market with the highest net-yield at its reachable max leverage
  * (stablecoins + LPs, borrowable, live) — the "top leveraged stable".
  */
 export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number; tvl: number } {
@@ -54,7 +54,7 @@ export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number; t
   let best: FirmMarket | undefined;
   let bestApy = -Infinity;
   for (const m of markets) {
-    if (m.isPhasingOut || m.borrowPaused || m.isLeverageComingSoon || m.leftToBorrow < 1) continue;
+    if (m.isPhasingOut || m.borrowPaused || m.isLeverageComingSoon || m.leftToBorrow < 1 || isPtMatured(m)) continue;
     // stable side only: stablecoins + LPs
     if (!(isStableMarket(m) || isLpMarket(m))) continue;
     const na = marketNetApy(m, dbrPriceUsd);

@@ -26,8 +26,8 @@ import { approxDbrAndDolaNeeded, DEFAULT_DBR_BUY_SLIPPAGE } from "@/lib/firm-tx"
 import { approval, contractCall, deferred, sendTxCalls } from "@/lib/tx-send";
 import { getQueryClient } from "@/lib/query-client";
 import { API_BASE } from "@/lib/api";
-import { calcNewHealth, theoreticalMaxLeverage } from "@/lib/firm-math";
-import { isPtMatured, isStableCollateral, isStableMarket } from "@/lib/markets";
+import { calcNewHealth, swapReferencePrice, theoreticalMaxLeverage } from "@/lib/firm-math";
+import { isStableCollateral, isStableMarket } from "@/lib/markets";
 import {
   getCollateralLpOutputFromDolaDeposit,
   getDolaOutputFromLpWithdraw,
@@ -298,27 +298,6 @@ export type PriceImpactLevel = "low" | "medium" | "high";
 
 export function priceImpactLevel(perc: number): PriceImpactLevel {
   return -perc >= PRICE_IMPACT_HIGH_PERC ? "high" : -perc >= PRICE_IMPACT_WARN_PERC ? "medium" : "low";
-}
-
-const YEAR_MS = 365 * 24 * 3600 * 1000;
-
-/**
- * The USD price a swap of the collateral is measured against: the oracle's, except
- * for a Pendle PT before maturity. Its discountedNAV oracle values it below what
- * Pendle trades it at, on purpose (a steeper discount rate than the market's, more so
- * the further the maturity), so against it every leverage would read as a loss and
- * every deleverage as a gain. A PT is valued as Pendle values it instead: one unit of
- * its asset at maturity, discounted at its implied APY (the API's supplyApy) until
- * then, its asset (USDe) at $1. Undefined when it can't be valued that way: no implied
- * APY, or an asset that isn't a dollar stable.
- */
-export function swapReferencePrice(market: FirmMarket, now = Date.now()): number | undefined {
-  if (!market.isPendle) return market.price;
-  // matured: worth its asset, which the oracle then prices without a discount
-  if (isPtMatured(market, now)) return market.price;
-  const years = market.expiry ? (Date.parse(market.expiry) - now) / YEAR_MS : NaN;
-  if (!(years > 0) || !(market.supplyApy > 0) || !isStableMarket(market)) return undefined;
-  return Math.pow(1 + market.supplyApy / 100, -years);
 }
 
 /**

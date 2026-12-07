@@ -30,9 +30,9 @@ import {
   txLeverageDown,
   defaultAleSlippage,
   swapPriceImpact,
-  swapReferencePrice,
   type AleData,
 } from "@/lib/firm-ale";
+import { swapReferencePrice } from "@/lib/firm-math";
 import { supportsSwapRounds, txSafeLeverageDown } from "@/lib/firm-safe-leverage";
 import { formatNumber } from "@/lib/format";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";

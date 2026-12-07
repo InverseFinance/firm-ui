@@ -20,7 +20,7 @@ import {
   activeMerklBorrowApr,
   marketNetApy,
   marketSupplyApy,
-  theoreticalMaxLeverage,
+  reachableMaxLeverage,
   estimatedLeverage,
   getRiskLevel,
   RISK_COLORS,
@@ -299,8 +299,9 @@ function MarketRow({
   const apy = marketSupplyApy(market);
   const apyText = underlyingApyText(market);
   const hasPoints = !!(market.points && market.points > 0);
-  const maxLev = theoreticalMaxLeverage(market.collateralFactor);
-  const netApy = marketNetApy(market, dbrPriceUsd);
+  // a PT's is lower: it costs more than its oracle values it (reachableMaxLeverage)
+  const maxLev = reachableMaxLeverage(market);
+  const netApy = marketNetApy(market, dbrPriceUsd, maxLev);
   const hasLiquidity = market.leftToBorrow >= 1;
   return (
     <Link

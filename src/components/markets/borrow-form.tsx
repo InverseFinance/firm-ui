@@ -59,6 +59,7 @@ import {
   estimatedLeverage,
   marketNetApy,
   marketSupplyApy,
+  swapReferencePrice,
 } from "@/lib/firm-math";
 import { formatLeverage, formatNumber, shortAddress, shortenNumber } from "@/lib/format";
 import { isPtMatured } from "@/lib/markets";
@@ -88,7 +89,6 @@ import {
   getCollateralToCoverDebt,
   coverDebtMarginText,
   swapPriceImpact,
-  swapReferencePrice,
   type LeverageDepositAsset,
 } from "@/lib/firm-ale";
 import {

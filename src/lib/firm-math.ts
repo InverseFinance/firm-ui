@@ -1,4 +1,5 @@
 // Pure FiRM position math, ported from inverse-web util/f2.ts (f2CalcNewHealth, getRiskColor, findMaxBorrow).
+import { isPtMatured, isStableMarket } from "@/lib/markets";
 import type { FirmMarket } from "@/types/firm";
 
 export const ONE_DAY_MS = 86_400_000;
@@ -102,6 +103,44 @@ export function theoreticalMaxLeverage(collateralFactor: number): number {
 }
 
 /**
+ * The USD price a swap of the collateral is measured against: the oracle's, except
+ * for a Pendle PT before maturity. Its oracle values it below what Pendle trades it
+ * at, on purpose (a steeper discount rate than the market's, more so the further the
+ * maturity), so against it every leverage would read as a loss and every deleverage
+ * as a gain. A PT is valued as Pendle values it instead: one unit of its asset at
+ * maturity, discounted at its implied APY (the API's supplyApy) until then, its asset
+ * (USDe) at $1. Undefined when it can't be valued that way: no implied APY, or an
+ * asset that isn't a dollar stable.
+ */
+export function swapReferencePrice(market: FirmMarket, now = Date.now()): number | undefined {
+  if (!market.isPendle) return market.price;
+  // matured: worth its asset, which the oracle then prices without a discount
+  if (isPtMatured(market, now)) return market.price;
+  const years = market.expiry ? (Date.parse(market.expiry) - now) / ONE_YEAR_MS : NaN;
+  if (!(years > 0) || !(market.supplyApy > 0) || !isStableMarket(market)) return undefined;
+  return Math.pow(1 + market.supplyApy / 100, -years);
+}
+
+/**
+ * The most leverage a new position can be built to, which the headline yields
+ * ("Net-yield at 12.5x") are worked out at: collateral per dollar of equity, both at
+ * what the collateral costs. That's `theoreticalMaxLeverage`, except on a Pendle PT,
+ * which costs more than its oracle values it (see `swapReferencePrice`): each DOLA
+ * borrowed to buy it adds less borrowing power, so it tops out at
+ * 1 / (1 − CF × oracle price ÷ cost), about 8.2x rather than 12.5x a year from
+ * maturity. A matured PT can't be bought at all: 1x. As on every market, DOLA trading
+ * under $1 and the slider's safety margin keep the slider's own max a little lower.
+ */
+export function reachableMaxLeverage(market: FirmMarket, now = Date.now()): number {
+  const theoretical = theoreticalMaxLeverage(market.collateralFactor);
+  if (!market.isPendle) return theoretical;
+  if (isPtMatured(market, now)) return 1;
+  const cost = swapReferencePrice(market, now);
+  if (!(market.price > 0) || !cost || cost <= market.price) return theoretical;
+  return 1 / (1 - market.collateralFactor * (market.price / cost));
+}
+
+/**
  * How much position each dollar of equity is carrying: deposits ÷ equity, where
  * equity is deposits minus debt. 1 is unlevered, 4 means three quarters of the
  * position is borrowed.
@@ -172,20 +211,12 @@ export function marketSupplyApy(market: Pick<FirmMarket, "supplyApy" | "extraApy
 /**
  * `calculateNetApy` wired straight from a market, so callers can't forget the
  * Merkl rebate or spell the yield total differently. Defaults to the market's
- * theoretical max leverage.
+ * reachable max leverage (`reachableMaxLeverage`).
  */
 export function marketNetApy(
-  market: Pick<
-    FirmMarket,
-    | "supplyApy"
-    | "extraApy"
-    | "collateralFactor"
-    | "hasMerklRewards"
-    | "merklBorrowApr"
-    | "merklCampaignEndTimestamp"
-  >,
+  market: FirmMarket,
   dbrPriceUsd: number,
-  multiplier?: number,
+  multiplier = reachableMaxLeverage(market),
 ): number {
   return calculateNetApy(
     marketSupplyApy(market),

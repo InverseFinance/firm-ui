@@ -28,8 +28,10 @@ import {
   effectiveBorrowApr,
   marketNetApy,
   marketSupplyApy,
+  reachableMaxLeverage,
   theoreticalMaxLeverage,
 } from "@/lib/firm-math";
+import { isPtMatured } from "@/lib/markets";
 import { cn } from "@/lib/utils";
 import { AssetIcon } from "@/components/markets/asset-icon";
 import { BorrowForm } from "@/components/markets/borrow-form";
@@ -106,8 +108,11 @@ export function MarketView({ marketName }: { marketName: string }) {
   }
 
   const apy = marketSupplyApy(market);
-  const maxLev = theoreticalMaxLeverage(market.collateralFactor);
-  const netApy = marketNetApy(market, dbrPriceUsd);
+  const theoreticalLev = theoreticalMaxLeverage(market.collateralFactor);
+  const maxLev = reachableMaxLeverage(market);
+  // a PT costs more than its oracle values it, which caps the leverage
+  const ptLevCapped = maxLev < theoreticalLev - 0.05;
+  const netApy = marketNetApy(market, dbrPriceUsd, maxLev);
   // a live Merkl borrow incentive is a rebate on the fixed rate, so the headline
   // rate shows what a borrower actually pays
   const merklEndsAt = merklEndsText(market.merklCampaignEndTimestamp);
@@ -247,7 +252,8 @@ export function MarketView({ marketName }: { marketName: string }) {
             </Tooltip>
           </TooltipProvider>
         )}
-        {hasLiquidity && !market.borrowPaused && (
+        {/* a matured PT can't be bought, so there's no leverage to advertise */}
+        {hasLiquidity && !market.borrowPaused && !isPtMatured(market) && (
           <TooltipProvider delayDuration={200}>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -279,8 +285,10 @@ export function MarketView({ marketName }: { marketName: string }) {
               <TooltipContent side="bottom" className="max-w-xs">
                 <p className="text-sm">
                   {netApy > 0
-                    ? `Estimated Net-Yield after subtracting the DBR borrowing cost, at the maximum theoretical leverage (${maxLev.toFixed(1)}x).`
+                    ? `Estimated Net-Yield after subtracting the DBR borrowing cost, at the maximum ${ptLevCapped ? "reachable" : "theoretical"} leverage (${maxLev.toFixed(1)}x).`
                     : `You can go long on the collateral up to ${maxLev.toFixed(1)}x.`}
+                  {ptLevCapped &&
+                    ` Under the collateral factor's ${theoreticalLev.toFixed(1)}x: the oracle values this PT below its price on Pendle, so each DOLA borrowed to buy it adds less borrowing power.`}
                 </p>
               </TooltipContent>
             </Tooltip>
