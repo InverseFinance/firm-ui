@@ -13,8 +13,11 @@ import {
   type PriceImpact,
   type PriceImpactLevel,
 } from "@/lib/firm-ale";
+import { swapReferencePrice } from "@/lib/firm-math";
 import { shortenNumber } from "@/lib/format";
+import { isStableCollateral } from "@/lib/markets";
 import { cn } from "@/lib/utils";
+import type { FirmMarket } from "@/types/firm";
 
 export function LeverageToggle({
   direction,
@@ -373,7 +376,7 @@ const PRICE_IMPACT_HINT =
   "What the swap returns against what it gives, the collateral at its oracle price (a Pendle PT at " +
   "Pendle's implied rate: its oracle discounts it further) and DOLA at its market price (not $1, so " +
   "DOLA's distance from its peg doesn't count). Before max slippage. " +
-  `Amber from a ${PRICE_IMPACT_WARN_PERC}% loss, red from ${PRICE_IMPACT_HIGH_PERC}%.`;
+  `Amber from a ${PRICE_IMPACT_WARN_PERC}% loss, red from ${PRICE_IMPACT_HIGH_PERC}%, which has to be confirmed before the swap is sent.`;
 
 /** A leverage or deleverage swap's price impact, coloured by level; "—" when it can't be priced. */
 export function PriceImpactRow({
@@ -419,6 +422,112 @@ export function PriceImpactWarning({ impact }: { impact: PriceImpact | undefined
         lose about {formatUsd(Math.abs(impact.usd))} in the swap. A smaller swap usually moves the price less.
       </p>
     </div>
+  );
+}
+
+/** Max slippage above which a swap on a stable market has to be confirmed. */
+export const STABLE_SLIPPAGE_CONFIRM_PERC = 1;
+/** A confirmed price impact holds until it gets this many points worse. */
+const IMPACT_RECONFIRM_POINTS = 0.5;
+
+/** What about a leverage or deleverage swap has to be confirmed before it's sent. */
+export type SwapRisks = {
+  /** a high price impact (from PRICE_IMPACT_HIGH_PERC), in percent */
+  impactPerc?: number;
+  /** a Pendle PT swapped with no Pendle price to measure its impact against */
+  unpriced?: boolean;
+  /** on a stable market, a max slippage above STABLE_SLIPPAGE_CONFIRM_PERC, in percent */
+  slippage?: number;
+};
+
+/**
+ * What a quoted swap (`quoted`) needs confirmed. A high price impact loses that much
+ * in the swap; with no Pendle price, a PT's loss can't be measured at all; and the max
+ * slippage is what a sandwich can take on top, more than a stable market needs.
+ */
+export function swapRisks({
+  market,
+  impact,
+  quoted,
+  slippage,
+}: {
+  market: FirmMarket;
+  impact: PriceImpact | undefined;
+  quoted: boolean;
+  slippage: string;
+}): SwapRisks {
+  if (!quoted) return {};
+  const slip = parseFloat(slippage) || 0;
+  return {
+    impactPerc: impact && priceImpactLevel(impact.perc) === "high" ? impact.perc : undefined,
+    unpriced: !!market.isPendle && swapReferencePrice(market) === undefined,
+    slippage: isStableCollateral(market) && slip > STABLE_SLIPPAGE_CONFIRM_PERC ? slip : undefined,
+  };
+}
+
+/**
+ * The user's confirmation of a swap's `swapRisks`, holding only for what they
+ * confirmed: a price impact more than IMPACT_RECONFIRM_POINTS worse, a higher
+ * slippage, or a newly unmeasurable impact asks again, and so does anything once
+ * there's been nothing to confirm (another swap). `ok` when it can be sent.
+ */
+export function useSwapRiskConfirmation(risks: SwapRisks) {
+  const [confirmed, setConfirmed] = useState<SwapRisks | null>(null);
+  const needed = risks.impactPerc !== undefined || !!risks.unpriced || risks.slippage !== undefined;
+  // nothing to confirm: forget what was, so the next risk is confirmed afresh
+  if (!needed && confirmed) setConfirmed(null);
+  const covers =
+    !!confirmed &&
+    (risks.impactPerc === undefined ||
+      (confirmed.impactPerc !== undefined && risks.impactPerc >= confirmed.impactPerc - IMPACT_RECONFIRM_POINTS)) &&
+    (!risks.unpriced || !!confirmed.unpriced) &&
+    (risks.slippage === undefined || (confirmed.slippage !== undefined && risks.slippage <= confirmed.slippage));
+  return {
+    needed,
+    ok: !needed || covers,
+    checked: needed && covers,
+    setChecked: (checked: boolean) => setConfirmed(checked ? risks : null),
+  };
+}
+
+/** The checkbox a swap's `useSwapRiskConfirmation` waits for, saying what it accepts. */
+export function SwapRiskConfirmation({
+  risks,
+  confirmation,
+}: {
+  risks: SwapRisks;
+  confirmation: ReturnType<typeof useSwapRiskConfirmation>;
+}) {
+  if (!confirmation.needed) return null;
+  const items: string[] = [];
+  if (risks.impactPerc !== undefined) items.push(`a ${formatPriceImpactPerc(risks.impactPerc)} price impact on the swap`);
+  if (risks.unpriced) {
+    items.push("a price impact that can't be measured: Pendle's price for this PT is unavailable right now");
+  }
+  if (risks.slippage !== undefined) {
+    items.push(
+      `a ${risks.slippage}% max slippage: price moves, or bots trading just ahead of the swap, can take up to ${risks.slippage}% of it`,
+    );
+  }
+  return (
+    <label className="flex cursor-pointer items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      <input
+        type="checkbox"
+        checked={confirmation.checked}
+        onChange={(e) => confirmation.setChecked(e.target.checked)}
+        className="mt-0.5 size-4 shrink-0 accent-[var(--color-destructive)]"
+      />
+      {/* spans, not a list: a label only holds phrasing content */}
+      <span>
+        {items.length === 1 ? `I accept ${items[0]}.` : "I accept:"}
+        {items.length > 1 &&
+          items.map((item) => (
+            <span key={item} className="mt-0.5 block pl-2">
+              • {item}
+            </span>
+          ))}
+      </span>
+    </label>
   );
 }
 

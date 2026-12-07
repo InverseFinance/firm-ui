@@ -17,6 +17,9 @@ import {
   ImpactRow,
   PriceImpactRow,
   PriceImpactWarning,
+  SwapRiskConfirmation,
+  swapRisks,
+  useSwapRiskConfirmation,
 } from "@/components/markets/leverage-controls";
 import { PositionSummary } from "@/components/markets/position-summary";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
@@ -166,6 +169,15 @@ export function SellCollateralModal({
       : { collateral, dolaOut, minDolaOut, debtRepaid, toWallet, impact: priceImpact };
   // the Safe's rounds, sized up once already, still repaying short of the whole debt
   const safeLeavesDebt = !isExit && !!safeSwap && !!safe.plan && safe.plan.repaid < position.debtRaw;
+  // a high price impact, one that can't be measured, or a high slippage on a stable
+  // market: sold only once confirmed (asked again each time the dialog opens)
+  const swapRisk = swapRisks({
+    market,
+    impact: shown.impact,
+    quoted: open && !quoting && !error && shown.collateral > 0,
+    slippage,
+  });
+  const swapConfirmation = useSwapRiskConfirmation(swapRisk);
 
   function submit() {
     if (!amount) return;
@@ -251,6 +263,7 @@ export function SellCollateralModal({
               <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
             )}
             <PriceImpactWarning impact={shown.impact} />
+            {!error && !shortfall && <SwapRiskConfirmation risks={swapRisk} confirmation={swapConfirmation} />}
             {shortfall && (
               <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
                 Selling all your {market.name} wouldn&apos;t repay your whole debt at the current quote.
@@ -271,7 +284,8 @@ export function SellCollateralModal({
               className="w-full"
               size="lg"
               disabled={
-                quoting || !!error || isPending || minDolaOut <= 0 || shortfall || waitingForSafePlan || !!safe.error
+                quoting || !!error || isPending || minDolaOut <= 0 || shortfall || waitingForSafePlan || !!safe.error ||
+                !swapConfirmation.ok
               }
               onClick={submit}
             >

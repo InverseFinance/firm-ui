@@ -32,6 +32,9 @@ import {
   ImpactRow,
   PriceImpactRow,
   PriceImpactWarning,
+  SwapRiskConfirmation,
+  swapRisks,
+  useSwapRiskConfirmation,
   formatPriceImpactPerc,
   formatPriceImpactUsd,
   priceImpactTone,
@@ -88,6 +91,7 @@ import {
   maxLeverage,
   getCollateralToCoverDebt,
   coverDebtMarginText,
+  ptLeverageQuoteError,
   swapPriceImpact,
   type LeverageDepositAsset,
 } from "@/lib/firm-ale";
@@ -1195,6 +1199,16 @@ export function BorrowForm({
       const impactErr = leverageUpActive ? upImpact?.errorMsg : downImpact?.errorMsg;
       if (impactErr) return impactErr;
     }
+    // a PT's quote against Pendle's price, as txLeverageUp checks it again before
+    // sending: refused upfront when there's no Pendle price, otherwise once quoted
+    if (leverageUpActive && market.isPendle && effectiveLevDola > 0) {
+      const quoted = !upPending && expectedCollateralAdded > 0;
+      if (quoted || !swapReferencePrice(market)) {
+        const dolaConverted = effectiveLevDola + (depositIsDola && aleData?.isTransformToDola ? colNum : 0);
+        const ptError = ptLeverageQuoteError(market, dolaConverted, minCollateralOut, dolaPrice);
+        if (ptError) return ptError;
+      }
+    }
     if (leverageUpActive && !canLeverageUp && colNum > 0)
       return "Not enough free borrowing power to leverage: repay debt or deposit more collateral.";
     if ((isDebtBorrow(mode) && debtNum > 0) || (leverageUpActive && effectiveLevDola > 0)) {
@@ -1240,6 +1254,7 @@ export function BorrowForm({
     maxWithdraw, leverageUpActive, leverageDownActive, canLeverageUp, upImpact, downImpact, effectiveLevDola,
     effectiveBorrowNum, minCollateralOut, sellDbrActive, dbrSellNum, minDolaFromDbr,
     accountDbr.balance, walletToken.balance, walletToken.symbol, depositingForOther, recipient.status,
+    upPending, expectedCollateralAdded, dolaPrice, depositIsDola, aleData,
   ]);
 
   const needsDbrWarning = borrowingNow && !autoBuyDbr && accountDbr.balance <= 0;
@@ -1258,10 +1273,21 @@ export function BorrowForm({
   // contracts can't borrow on FiRM unless whitelisted
   const blockedContractBorrow = borrowingNow && isNotWhitelistedContract;
   const recipientMissing = onBehalfActive && recipient.status !== "ok";
+  // a high price impact, one that can't be measured, or a high slippage on a stable
+  // market: the swap goes only once confirmed (the checkbox by the button)
+  const swapRisk = swapRisks({
+    market,
+    impact: leverageUpActive ? shownUpPriceImpact : leverageDownActive ? shownDownPriceImpact : undefined,
+    quoted: leverageUpActive
+      ? isValidLeverageUp && !upPending && expectedCollateralAdded > 0
+      : leverageDownActive && colNum > 0 && !downLoading && !!downImpact && !downImpact.errorMsg,
+    slippage: aleSlippage,
+  });
+  const swapConfirmation = useSwapRiskConfirmation(swapRisk);
   const canSubmit =
     isConnected && hasInput && !error && !needsDbrWarning && !isPending && !waitingForEstimate &&
     !waitingForLeverage && !sellDbrIncomplete && !blockedContractBorrow && !recipientMissing &&
-    !waitingForSafePlan && !safePlan?.error;
+    !waitingForSafePlan && !safePlan?.error && swapConfirmation.ok;
 
   async function submit() {
     const label = MODES.find((m) => m.key === mode)!.label;
@@ -2123,6 +2149,7 @@ export function BorrowForm({
       {error && <Msg tone="error">{error}</Msg>}
       {/* the leverage settings may be closed, the swap's cost still shows by the button */}
       {!error && <PriceImpactWarning impact={shownUpPriceImpact ?? shownDownPriceImpact} />}
+      {!error && <SwapRiskConfirmation risks={swapRisk} confirmation={swapConfirmation} />}
       {!error && borrowingNow && autoBuyDbr && estimateFailed && (
         <Msg tone="warn">Could not estimate the DBR cost.</Msg>
       )}

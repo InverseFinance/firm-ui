@@ -27,7 +27,7 @@ import { approval, contractCall, deferred, sendTxCalls } from "@/lib/tx-send";
 import { getQueryClient } from "@/lib/query-client";
 import { API_BASE } from "@/lib/api";
 import { calcNewHealth, swapReferencePrice, theoreticalMaxLeverage } from "@/lib/firm-math";
-import { isStableCollateral, isStableMarket } from "@/lib/markets";
+import { isStableCollateral } from "@/lib/markets";
 import {
   getCollateralLpOutputFromDolaDeposit,
   getDolaOutputFromLpWithdraw,
@@ -298,6 +298,37 @@ export type PriceImpactLevel = "low" | "medium" | "high";
 
 export function priceImpactLevel(perc: number): PriceImpactLevel {
   return -perc >= PRICE_IMPACT_HIGH_PERC ? "high" : -perc >= PRICE_IMPACT_WARN_PERC ? "medium" : "low";
+}
+
+/** How much worse than Pendle's price a PT leverage quote may be, slippage included. */
+export const PT_QUOTE_TOLERANCE_PERC = 2;
+
+/**
+ * Why a leverage quote for a Pendle PT is refused, if it is. Neither of the usual
+ * bounds catches a bad fill: the PT's oracle values it below what Pendle sells it at,
+ * so checking against the oracle refuses fair quotes, and Pendle never prices a PT
+ * above the $1 it redeems for, so a cap at $1 lets through anything Pendle quotes (up
+ * to ~10% overpaid a year from maturity). The quote is checked against Pendle's own
+ * price instead (`swapReferencePrice`), DOLA at its market price: refused when the
+ * least it can buy, after slippage, is more than PT_QUOTE_TOLERANCE_PERC under what
+ * that DOLA buys at Pendle's price, or when there's no Pendle price to check it against.
+ */
+export function ptLeverageQuoteError(
+  market: FirmMarket,
+  dolaIn: number,
+  minCollateralOut: number,
+  dolaPrice: number,
+): string | undefined {
+  const refPrice = swapReferencePrice(market);
+  if (!refPrice) {
+    return `Pendle's price for ${market.name} is unavailable right now, so a leverage quote can't be checked against it. Try again later.`;
+  }
+  const fairOut = (dolaIn * dolaPrice) / refPrice;
+  // also refuses a missing min-out (NaN, 0) for a swap that buys something
+  if (!(minCollateralOut >= fairOut * (1 - PT_QUOTE_TOLERANCE_PERC / 100))) {
+    return `This quote, slippage included, is more than ${PT_QUOTE_TOLERANCE_PERC}% worse than Pendle's price for ${market.name}. Lower the slippage or the amount, or try again later.`;
+  }
+  return undefined;
 }
 
 /**
@@ -703,12 +734,11 @@ export async function txLeverageUp(
     // so the min-out must cover the total converted amount
     const initialDepositNum = parseFloat(initialDeposit || "0");
     const dolaConverted = dolaToBorrow + (depositIsDola && aleData.isTransformToDola ? initialDepositNum : 0);
-    // A PT's discountedNAV oracle sits below the price Pendle sells it at, by more the
-    // further its maturity, so against it the check refuses fair quotes (all of them a
-    // year out). A PT on a dollar stable is worth at most what it redeems for, $1:
-    // a DOLA buys at least about one
-    const maxPrice = market.isPendle && isStableMarket(market) ? Math.max(market.price, 1) : market.price;
-    if (minCollateralOut < (dolaConverted / maxPrice) * ANOMALY_PERC_FACTOR) {
+    if (market.isPendle) {
+      // against Pendle's price for the PT, not its oracle's (ptLeverageQuoteError)
+      const ptError = ptLeverageQuoteError(market, dolaConverted, minCollateralOut, dolaPrice);
+      if (ptError) throw new Error(ptError);
+    } else if (minCollateralOut < (dolaConverted / market.price) * ANOMALY_PERC_FACTOR) {
       throw new Error("Leverage sanity check failed — min collateral out is anomalously low");
     }
     // yearn-vault markets without proxy: the helper mints the underlying LP first,
