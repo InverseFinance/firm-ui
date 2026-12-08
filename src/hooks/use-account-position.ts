@@ -113,6 +113,9 @@ export function useAccountDbr(previewDebt?: number): AccountDBR {
     const expiryTimestamp =
       dailyBurn > 0 && isFinite(daysLeft) ? Date.now() + daysLeft * ONE_DAY_MS : null;
     const depletionPerc = isFinite(daysLeft) ? (daysLeft / 365) * 100 : 100;
-    return { balance, balanceRaw: balRaw, debt, dailyBurn, monthlyBurn, expiryTimestamp, daysLeft, depletionPerc };
-  }, [batch.data, previewDebt]);
+    return {
+      balance, balanceRaw: balRaw, debt, dailyBurn, monthlyBurn, expiryTimestamp, daysLeft, depletionPerc,
+      isLoading: batch.isLoading,
+    };
+  }, [batch.data, batch.isLoading, previewDebt]);
 }

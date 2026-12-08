@@ -280,7 +280,7 @@ function YieldTable({ rows, dbrRefPrice }: { rows: YieldRow[]; dbrRefPrice: numb
               />
               <ColHeader
                 label="Net Equity APY"
-                hint="Net yield annualised over your equity instead of your deposits, the return on the capital actually at risk, so leverage is reflected in it. Includes any Merkl borrow rewards, which grow with leverage because they're paid on the debt."
+                hint="Net yield annualised over your equity instead of your deposits, the return on the capital actually at risk, so leverage is reflected in it. Includes any Merkl borrow rewards, which grow with leverage because they're paid on the debt. Equity counts DOLA at $1."
                 last
               />
             </tr>

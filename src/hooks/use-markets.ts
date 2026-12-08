@@ -112,15 +112,19 @@ export function useMarket(nameOrAddress?: string): {
   return { market, isLoading, isFresh, refetchOnchain };
 }
 
-export function useDbrPrice(enabled = true) {
-  const query = useQuery({
+/** The DBR price query itself, for a figure that waits on the price rather than show it at 0. */
+export function useDbrPriceQuery(enabled = true) {
+  return useQuery({
     queryKey: ["firm", "dbr-price"],
     queryFn: fetchDbrPrice,
     enabled,
     staleTime: 60_000,
     refetchInterval: 60_000,
   });
-  return query.data;
+}
+
+export function useDbrPrice(enabled = true) {
+  return useDbrPriceQuery(enabled).data;
 }
 
 /**

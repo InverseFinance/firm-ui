@@ -1884,7 +1884,15 @@ export function BorrowForm({
               {
                 leverageNetApy > 0 && <div className="border-t border-border/60 pt-2">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="font-medium">Net equity APY at {leverageLevel.toFixed(2)}x</span>
+                    <TooltipProvider delayDuration={200}>
+                      <span className="flex items-center gap-1 font-medium">
+                        Net equity APY at {leverageLevel.toFixed(2)}x
+                        <InfoTip
+                          label="Net equity APY"
+                          hint="What the position earns at this leverage, annualised over your equity: the collateral's yield minus the DBR borrowing cost, plus any Merkl borrow rewards. Counts DOLA at $1: below $1, each DOLA borrowed buys less collateral, so it comes out lower."
+                        />
+                      </span>
+                    </TooltipProvider>
                     <span
                       className={cn(
                         "font-semibold tabular-nums",

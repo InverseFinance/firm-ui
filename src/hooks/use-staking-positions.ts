@@ -26,6 +26,8 @@ export type StakingKey = "sdola" | "jrdola" | "sinv";
 export type StakingPosition = {
   key: StakingKey;
   valueUsd: number;
+  /** sDOLA and jrDOLA: the DOLA the holding is worth, `valueUsd` being that at DOLA's market price */
+  dola?: number;
   /** jrDOLA only: the part of `valueUsd` queued for withdrawal in the junior escrow */
   queuedUsd: number;
   /** percent */
@@ -74,21 +76,30 @@ export function useStakingPositions() {
     const jrDolaRate = jrSupply > 0 ? toNum(r?.[4]?.result) / jrSupply : 0;
     const sInvRate = toNum(r?.[7]?.result);
 
-    // jrDOLA → sDOLA → DOLA → USD
-    const jrDolaUsd = (shares: number) => shares * jrDolaRate * sDolaRate * dolaPrice;
-    const queuedUsd = jrDolaUsd(toNum(r?.[3]?.result));
+    // DOLA the holdings are worth: sDOLA → DOLA, jrDOLA → sDOLA → DOLA
+    const sDolaDola = toNum(r?.[0]?.result) * sDolaRate;
+    const jrDolaToDola = (shares: number) => shares * jrDolaRate * sDolaRate;
+    const queuedDola = jrDolaToDola(toNum(r?.[3]?.result));
+    const jrDolaDola = jrDolaToDola(toNum(r?.[2]?.result)) + queuedDola;
 
-    const position = (key: StakingKey, valueUsd: number, apy: number, queued = 0): StakingPosition => ({
+    const position = (
+      key: StakingKey,
+      valueUsd: number,
+      apy: number,
+      dola?: number,
+      queuedUsd = 0,
+    ): StakingPosition => ({
       key,
       valueUsd,
-      queuedUsd: queued,
+      dola,
+      queuedUsd,
       apy,
       monthlyYieldUsd: (valueUsd * apy) / 100 / 12,
     });
 
     return [
-      position("sdola", toNum(r?.[0]?.result) * sDolaRate * dolaPrice, sDolaApy),
-      position("jrdola", jrDolaUsd(toNum(r?.[2]?.result)) + queuedUsd, jrDolaApy, queuedUsd),
+      position("sdola", sDolaDola * dolaPrice, sDolaApy, sDolaDola),
+      position("jrdola", jrDolaDola * dolaPrice, jrDolaApy, jrDolaDola, queuedDola * dolaPrice),
       position("sinv", toNum(r?.[6]?.result) * sInvRate * invPrice, sInvApy),
       // hide dust, same $1 floor as the FiRM positions on /markets
     ].filter((p) => p.valueUsd >= 1);
@@ -97,6 +108,8 @@ export function useStakingPositions() {
   return {
     positions,
     totalUsd: positions.reduce((s, p) => s + p.valueUsd, 0),
+    /** `totalUsd` with DOLA at $1 rather than its market price */
+    totalUsdDolaAtPeg: positions.reduce((s, p) => s + (p.dola ?? p.valueUsd), 0),
     totalMonthlyYieldUsd: positions.reduce((s, p) => s + p.monthlyYieldUsd, 0),
     // values need the chain reads and the prices, monthly yields the APYs
     isLoading:

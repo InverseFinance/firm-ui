@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { useAccount } from "wagmi";
+import { ADDRESSES } from "@/config/addresses";
 import { apiGet } from "@/lib/api";
 import { fetchMarketRewards, type ClaimableReward } from "@/lib/rewards";
 import type { FirmMarket } from "@/types/firm";
@@ -29,6 +30,8 @@ export type PricedReward = ClaimableReward & { price: number; balanceUsd: number
 // the price the reward's source gave, if any
 const priceOf = (prices: Record<string, number>, r: ClaimableReward) =>
   prices[r.priceKey] ?? prices[r.symbol] ?? r.usdPrice ?? 0;
+
+const DOLA = ADDRESSES.DOLA.toLowerCase();
 
 export function useMarketRewards(market: FirmMarket | undefined, escrow: Address | null) {
   const { address: account } = useAccount();
@@ -82,14 +85,21 @@ export function useRewardsPortfolio(positions: RewardingPosition[]) {
   });
 
   const entries = eligible.map((p, i) => {
-    const totalUsd = (queries[i]?.data?.rewards ?? []).reduce((sum, r) => sum + r.balance * priceOf(prices, r), 0);
-    return { ...p, totalUsd };
+    const rewards = queries[i]?.data?.rewards ?? [];
+    const totalUsd = rewards.reduce((sum, r) => sum + r.balance * priceOf(prices, r), 0);
+    const totalUsdDolaAtPeg = rewards.reduce(
+      (sum, r) => sum + r.balance * (r.token.toLowerCase() === DOLA ? 1 : priceOf(prices, r)),
+      0,
+    );
+    return { ...p, totalUsd, totalUsdDolaAtPeg };
   });
 
   return {
     // markets the user can actually claim from right now
     claimable: entries.filter((e) => e.totalUsd > 0.001).sort((a, b) => b.totalUsd - a.totalUsd),
     totalUsd: entries.reduce((s, e) => s + e.totalUsd, 0),
+    /** `totalUsd` with DOLA rewards at $1 rather than their market price */
+    totalUsdDolaAtPeg: entries.reduce((s, e) => s + e.totalUsdDolaAtPeg, 0),
     // skeleton only until the first market answers, then fill in as the rest land
     isLoading: queries.length > 0 && queries.every((q) => q.isPending),
   };

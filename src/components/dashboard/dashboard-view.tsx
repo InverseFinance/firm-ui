@@ -6,7 +6,7 @@ import { useAccount } from "wagmi";
 import { HandCoins, Landmark, Vault, Wallet } from "lucide-react";
 import { usePortfolio } from "@/hooks/use-portfolio";
 import { useAccountDbr } from "@/hooks/use-account-position";
-import { useDbrPrice } from "@/hooks/use-markets";
+import { useDbrPriceQuery, useDolaMarketPrice } from "@/hooks/use-markets";
 import { useRewardsPortfolio } from "@/hooks/use-rewards";
 import { useStakingPositions } from "@/hooks/use-staking-positions";
 import { PositionsPie, type PieSlice } from "@/components/dashboard/positions-pie";
@@ -49,7 +49,9 @@ export function DashboardView() {
   const accountDbr = useAccountDbr();
   const staking = useStakingPositions();
   const rewards = useRewardsPortfolio(positions);
-  const dbrPriceUsd = useDbrPrice()?.priceUsd ?? 0;
+  const dbrPriceQuery = useDbrPriceQuery();
+  const dbrPriceUsd = dbrPriceQuery.data?.priceUsd ?? 0;
+  const dolaPrice = useDolaMarketPrice();
   const { dbrRefPrice, saveDbrRefPrice } = useDbrRefPrice(address);
   const [yieldDialogOpen, setYieldDialogOpen] = useState(false);
 
@@ -201,8 +203,24 @@ export function DashboardView() {
         {isConnected && !isEmpty && (
           <ErrorBoundary name="Portfolio totals" variant="inline">
             <PortfolioTotals
-              // debt is DOLA-denominated and counted at $1, same as the debt pie and the equity math
-              netValue={totals.deposited - totals.borrowed + staking.totalUsd + rewards.totalUsd}
+              // at market prices, deposits at `depositsValueUsd` (a Pendle PT at Pendle's price)
+              // and DOLA, debt included, at its market price; else at the oracle price with DOLA
+              // at $1, as the pies count them (they sit beside the liquidation price)
+              netValue={{
+                market:
+                  totals.depositsValue -
+                  totals.borrowed * (dolaPrice.price ?? 1) +
+                  staking.totalUsd +
+                  rewards.totalUsd,
+                oracle:
+                  totals.deposited - totals.borrowed + staking.totalUsdDolaAtPeg + rewards.totalUsdDolaAtPeg,
+              }}
+              marketPricesLoading={dolaPrice.isLoading}
+              // signed: a deficit counts against it
+              dbr={{
+                valueUsd: accountDbr.balance * dbrPriceUsd,
+                isLoading: accountDbr.isLoading || dbrPriceQuery.isLoading,
+              }}
               monthlyYield={firmMonthlyYield + staking.totalMonthlyYieldUsd}
               isNet={isNet}
               isLoading={loading || staking.isLoading || rewards.isLoading}

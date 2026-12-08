@@ -586,7 +586,7 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
               />
               <PositionHeader
                 label="Net equity APY"
-                hint="The collateral's yield minus your DBR borrowing cost, plus any Merkl borrow rewards, annualised over your equity rather than your deposits, so leverage is reflected in it. Needs a DBR reference price to compute."
+                hint="The collateral's yield minus your DBR borrowing cost, plus any Merkl borrow rewards, annualised over your equity rather than your deposits, so leverage is reflected in it. Equity counts DOLA at $1. Needs a DBR reference price to compute."
                 sortKey="netEquityApy"
                 sort={posSort}
                 onSort={onPosSort}
@@ -823,7 +823,15 @@ export function MarketsExplorer() {
           {!isLeverageView && <SortHeader label="C.F" sortKey="cf" sort={sort} onSort={onSort} />}
           <SortHeader label="Underlying APY" sortKey="underlyingApy" sort={sort} onSort={onSort} />
           {isLeverageView && (
-            <SortHeader label="Net-Yield / Max Long" sortKey="yield" sort={sort} onSort={onSort} />
+            <TooltipProvider delayDuration={200}>
+              <PositionHeader
+                label="Net-Yield / Max Long"
+                hint="The estimated yield at the most leverage a new position can reach (the x beside it), after the DBR borrowing cost and with any Merkl borrow rewards. When that isn't positive, just the max leverage. Counts DOLA at $1: below $1, each DOLA borrowed buys less collateral, so both come out lower."
+                sortKey="yield"
+                sort={sort}
+                onSort={onSort}
+              />
+            </TooltipProvider>
           )}
           {/* same as above: matches the row chevron so the columns line up */}
           <div className="w-4" />

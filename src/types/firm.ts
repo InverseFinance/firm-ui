@@ -197,4 +197,5 @@ export type AccountDBR = {
   expiryTimestamp: number | null; // when DBR runs out at current burn
   daysLeft: number;
   depletionPerc: number; // 0..100, % of a year of runway
+  isLoading: boolean; // the balance isn't read yet (it reads 0 until then)
 };

@@ -289,6 +289,7 @@ export function MarketView({ marketName }: { marketName: string }) {
                     : `You can go long on the collateral up to ${maxLev.toFixed(1)}x.`}
                   {ptLevCapped &&
                     ` Under the collateral factor's ${theoreticalLev.toFixed(1)}x: the oracle values this PT below its price on Pendle, so each DOLA borrowed to buy it adds less borrowing power.`}
+                  {" Counts DOLA at $1: below $1, each DOLA borrowed buys less collateral, so it comes out lower."}
                 </p>
               </TooltipContent>
             </Tooltip>
