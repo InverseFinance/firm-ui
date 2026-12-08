@@ -17,6 +17,7 @@ import { SectionTitle } from "@/components/dashboard/section-title";
 import { DbrRunwayCard } from "@/components/markets/dbr-runway-card";
 import { YieldPill } from "@/components/markets/yield-pill";
 import {
+  DbrRefPriceDialog,
   YieldBreakdownDialog,
   buildYieldRows,
   useDbrRefPrice,
@@ -54,6 +55,7 @@ export function DashboardView() {
   const dolaPrice = useDolaMarketPrice();
   const { dbrRefPrice, saveDbrRefPrice } = useDbrRefPrice(address);
   const [yieldDialogOpen, setYieldDialogOpen] = useState(false);
+  const [refPriceDialogOpen, setRefPriceDialogOpen] = useState(false);
 
   const { depositSlices, debtSlices } = useMemo(() => {
     const sorted = (slices: PieSlice[]) => slices.sort((a, b) => b.value - a.value);
@@ -223,7 +225,16 @@ export function DashboardView() {
               }}
               monthlyYield={firmMonthlyYield + staking.totalMonthlyYieldUsd}
               isNet={isNet}
+              // as on /markets, offered once there's a FiRM yield for the DBR cost to be netted from
+              dbrRef={hasYield ? { price: dbrRefPrice, onEdit: () => setRefPriceDialogOpen(true) } : undefined}
               isLoading={loading || staking.isLoading || rewards.isLoading}
+            />
+            <DbrRefPriceDialog
+              open={refPriceDialogOpen}
+              onOpenChange={setRefPriceDialogOpen}
+              currentRefPrice={dbrRefPrice}
+              liveDbrPrice={dbrPriceUsd}
+              onSave={saveDbrRefPrice}
             />
           </ErrorBoundary>
         )}

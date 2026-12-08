@@ -5,7 +5,7 @@ import { InfoTip } from "@/components/markets/info-tip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { formatDollar } from "@/lib/format";
+import { formatDollar, shortenNumber } from "@/lib/format";
 
 function Total({
   label,
@@ -97,6 +97,19 @@ function Option({
   );
 }
 
+/** A link-styled button for a footer. */
+function FooterLink({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="cursor-pointer underline decoration-muted-foreground/30 underline-offset-2 transition-colors hover:text-foreground hover:decoration-foreground/50"
+    >
+      {children}
+    </button>
+  );
+}
+
 /** A Net value figure at market prices, and at oracle prices with DOLA at $1. */
 export type NetValueBases = { market: number; oracle: number };
 
@@ -107,6 +120,7 @@ export function PortfolioTotals({
   dbr,
   monthlyYield,
   isNet,
+  dbrRef,
   isLoading,
 }: {
   /** without the wallet's DBR, which is added unless turned off */
@@ -118,6 +132,9 @@ export function PortfolioTotals({
   monthlyYield: number;
   /** the FiRM part of the yield is net of the DBR burn (a DBR ref price is set) */
   isNet: boolean;
+  /** the DBR reference price the net yield is worked out at, and how to set it: only when
+   *  the FiRM positions earn a yield for it to net */
+  dbrRef?: { price: number | null; onEdit: () => void };
   isLoading: boolean;
 }) {
   const [marketPrices, setMarketPrices] = useNetValueOption(MARKET_PRICES_OFF_KEY);
@@ -172,6 +189,18 @@ export function PortfolioTotals({
           }
           isLoading={isLoading}
           className={cn(monthlyYield > 0 && "text-success", monthlyYield < 0 && "text-destructive")}
+          footer={
+            dbrRef &&
+            (dbrRef.price ? (
+              <span>
+                DBR ref:{" "}
+                <span className="font-medium text-foreground">{shortenNumber(dbrRef.price, 4, true)}</span>{" "}
+                <FooterLink onClick={dbrRef.onEdit}>Update</FooterLink>
+              </span>
+            ) : (
+              <FooterLink onClick={dbrRef.onEdit}>Set DBR ref for net-yield</FooterLink>
+            ))
+          }
         >
           {formatDollar(monthlyYield, 0)}
           <span className="text-base font-medium">/mo</span>
