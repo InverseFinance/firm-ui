@@ -1028,6 +1028,8 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
       isAleWithoutSwap: true,
       rewardVault: '0xc26B3B2d60985606da7381826AC7da9F5382c176',
       rewardAccountant: '0x93b4B9bd266fFA8AF68e39EDFa8cFe2A62011Ce0',
+      // extra rewards (its Curve gauge's DOLA), paid to depositors' wallets by StakeDAO's merkle distributor
+      stakedaoMerkleDistributor: '0xd4898a378ea555595c4e7dbde722b134a3f346d1',
       isInv: false,
   },
 ];

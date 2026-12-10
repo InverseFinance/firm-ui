@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Address, Hash } from "viem";
 import { useAccount } from "wagmi";
 import { AlertTriangle, CheckCircle2, Gift } from "lucide-react";
@@ -62,6 +62,7 @@ export function RewardsCard({
   title?: string;
 }) {
   const { address: account } = useAccount();
+  const queryClient = useQueryClient();
   const { rewards, extraRewardPools, totalUsd, isLoading, refetch } = useMarketRewards(market, escrow);
   const { run, isPending } = useFirmAction(refetch);
 
@@ -83,6 +84,12 @@ export function RewardsCard({
     const hash = await run("Claim rewards", () =>
       txClaimRewards(market, escrowAddress, { extraRewardPools, merkleClaims, viaEscrow }),
     );
+    // a merkle claim pays all that's left of the token, what the other markets' StakeDAO
+    // vaults earned too (ex: swanUSD-DOLA's and sinvUSD-DOLA's DOLA): their rewards, read
+    // again, no longer list it, rather than offer a claim that would revert
+    if (hash && merkleClaims.length) {
+      void queryClient.invalidateQueries({ queryKey: ["firm", "rewards"], refetchType: "all" });
+    }
     // a claimed Monolith DAO token (SWAN) can be staked there for a share of its market's revenue
     const stakeable = visible.find((r) => getMonolithStaking(r.token));
     if (!hash || !stakeable || !account) return;
