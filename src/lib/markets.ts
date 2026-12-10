@@ -105,6 +105,7 @@ export const LP_PAIR_IMAGES: Record<string, string> = {
   "0xa5588f7cdf560811710a2d82d3c9c99769db1dcb": "https://assets.coingecko.com/coins/images/31212/standard/PYUSD_Logo_%282%29.png?1696530039", // FRAXPYUSD pool
   "0x57ab1e0003f623289cd798b1824be09a793e4bec": "https://assets.coingecko.com/coins/images/54836/standard/reusd-icon-black-200px.png?1741970002",
   "0x9bf2b2f57a2968a0e81546ed50cbbbb7c9d6e05e": "https://www.swanusd.com/tokens/swanusd.svg", // SwanUSD (as on the sSwanUSD market)
+  "0x3ff361197036ae1d24b939146d8a449a80f8427d": "https://app.monolith.market/invUSD.png", // sinvUSD (as on the sinvUSD market)
 };
 
 /** Both pair-token logos for an LP market, or null when not applicable. */
