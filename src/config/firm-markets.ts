@@ -1010,6 +1010,26 @@ export const FIRM_MARKETS: FirmMarketConfig[] = [
     expiry: "2027-11-30T00:00:00.000Z",
     pendleMarket: "0x3f714e7623c33cd9bf1f30c6f1326a4ea933d45b",
   },
+  {
+      name: 'sinvUSD-DOLA',
+      collateral: '0xfE1afC1F92D23225f87b359560Fbf49da6E4f8bd',
+      address: '0x420a3A24D3075c168ed37388AA3B51b228FEdA5F',
+      nonProxySwapType: 'nonProxySwapNG',
+      escrowImplementation: '0x7c694EA6aBAd2d78c8dCDDa99FE176F06a0464Ea',
+      helper: true,
+      oracleType: "chainlink+CurveLP",
+      badgeInfo: 'Stake DAO Strategy',
+      hasClaimableRewards: true,
+      isStakedaoStrategy: true,
+      rewardTypeLabel: 'Claimable APR',
+      badgeProps: { bgColor: 'success', color: 'contrastMainTextColor' },
+      startingBlock: 26558258,
+      aleTransformerType: 'marketAddressAndAmount',
+      isAleWithoutSwap: true,
+      rewardVault: '0xc26B3B2d60985606da7381826AC7da9F5382c176',
+      rewardAccountant: '0x93b4B9bd266fFA8AF68e39EDFa8cFe2A62011Ce0',
+      isInv: false,
+  },
 ];
 
 export const FIRM_MARKETS_BY_ADDRESS: Record<string, FirmMarketConfig> = Object.fromEntries(
