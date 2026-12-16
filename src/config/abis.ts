@@ -77,6 +77,7 @@ export const F2_HELPER_ABI = parseAbi([
   "function repayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
   "function sellDbrRepayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
   // the Curve pool or its replacement adapter
+  "function dbrSwap() view returns (address)",
   "function curvePool() view returns (address)",
   "function dolaIndex() view returns (uint256)",
   "function dbrIndex() view returns (uint256)",
@@ -120,7 +121,7 @@ export const INV_ABI = parseAbi([
   "function delegates(address) view returns (address)",
 ]);
 
-// Accelerated Leverage Engine (ALE_V4). The permit and dbrData params are structs.
+// Accelerated Leverage Engine. The permit and dbrData params are structs.
 export const F2_ALE_ABI = parseAbi([
   "struct AlePermit { uint256 deadline; uint8 v; bytes32 r; bytes32 s; }",
   "struct AleDbrData { uint256 amountIn; uint256 minOut; uint256 dola; }",

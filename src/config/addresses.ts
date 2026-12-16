@@ -1,5 +1,10 @@
 import type { Address } from "viem";
 
+export const ALE_V5: Address = "0x43Fa5E63253b00D5e34f42e711D734A058142055";
+// Set both addresses when switching to ALE v1.6.
+export const ALE_V6 = undefined as { address: Address; executor: Address } | undefined;
+const ale = ALE_V6?.address ?? ALE_V5;
+
 // Core FiRM / Inverse Finance mainnet contract addresses.
 // Ported from inverse-web variables/extraConfig.ts (mainnet config).
 export const ADDRESSES = {
@@ -11,8 +16,8 @@ export const ADDRESSES = {
   f2Oracle: "0xaBe146CF570FD27ddD985895ce9B138a7110cce8",
   f2controller: "0xEEBea1ed06EeB120CbF72Fad195683746b5A5245",
   // In the current version the DBR helper and the ALE share the same address.
-  f2ale: "0x43Fa5E63253b00D5e34f42e711D734A058142055",
-  f2helper: "0x43Fa5E63253b00D5e34f42e711D734A058142055",
+  f2ale: ale,
+  f2helper: ale,
   f2dbrRewardsHelper: "0x3363Ad5780316Fd5180Bb9F34297B533fb9cB335",
   // ALE's DBR route before and after the pool switch.
   dbrDolaAeroPool: "0x602462247fF487FBf3E091f98D505F73a205e3A0",

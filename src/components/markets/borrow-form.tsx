@@ -54,7 +54,7 @@ import {
   type AleUnderlying,
 } from "@/hooks/use-ale";
 import { useCanBatch, useMultisig } from "@/hooks/use-multisig";
-import { ADDRESSES } from "@/config/addresses";
+import { ADDRESSES, ALE_V6 } from "@/config/addresses";
 import {
   activeMerklBorrowApr,
   calcMaxBorrow,
@@ -1284,7 +1284,8 @@ export function BorrowForm({
       : (usesCollateral(mode) && colNum > 0) || (usesDebt(mode) && debtNum > 0);
   const sellDbrIncomplete = sellDbrActive && dbrSellNum <= 0;
   // contracts can't borrow on FiRM unless whitelisted
-  const blockedContractBorrow = borrowingNow && isNotWhitelistedContract;
+  const blockedAleBorrow = !!ALE_V6 && hasCode && canSignPermits && (leverageUpActive || (nativeActive && colNum > 0) || autoBuyDbr);
+  const blockedContractBorrow = borrowingNow && (isNotWhitelistedContract || blockedAleBorrow);
   const recipientMissing = onBehalfActive && recipient.status !== "ok";
   // a high price impact, one that can't be measured, or a high slippage on a stable
   // market: the swap goes only once confirmed (the checkbox by the button)
@@ -1759,6 +1760,10 @@ export function BorrowForm({
             </>
           )}
         </Msg>
+      )}
+
+      {borrowingNow && blockedAleBorrow && isWhitelisted && (
+        <Msg tone="error">To borrow directly, turn off DBR auto-buy, native ETH and leverage.</Msg>
       )}
 
       {leverageDownActive && colNum > 0 && (

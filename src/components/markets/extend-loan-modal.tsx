@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ImpactRow } from "@/components/markets/leverage-controls";
 import { PositionSummary } from "@/components/markets/position-summary";
+import { ALE_V6 } from "@/config/addresses";
 import { useMultisig } from "@/hooks/use-multisig";
 import { useSafeDbrCost } from "@/hooks/use-ale";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
@@ -61,7 +62,8 @@ export function ExtendLoanModal({
     onOpenChange(false);
   });
 
-  const { canSignPermits } = useMultisig(market.borrowController);
+  const { canSignPermits, hasCode, isWhitelisted } = useMultisig(market.borrowController);
+  const blocked = !!ALE_V6 && hasCode && (canSignPermits || !isWhitelisted);
   const safeDbr = useSafeDbrCost(!canSignPermits && open ? approx?.minDbr : undefined);
   const dbrNeeded = (safeDbr.aero ? approx?.minDbrNum : approx?.dbrNeededNum) ?? 0;
   const dbrCost = approx?.dolaForDbrNum ?? 0; // DOLA added to debt
@@ -86,7 +88,7 @@ export function ExtendLoanModal({
         : lockedRatePerc > spotRatePerc * 1.05
           ? "text-amber-500"
           : undefined;
-  const canSubmit = !isPending && !quoting && durationDays > 0 && !isError;
+  const canSubmit = !blocked && !isPending && !quoting && durationDays > 0 && !isError;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -165,6 +167,11 @@ export function ExtendLoanModal({
             dbrBalanceDelta={dbrNeeded}
           />
 
+          {blocked && (
+            <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
+              This wallet can extend the loan by buying DBR directly.
+            </p>
+          )}
           {isError && !approx && (
             <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
               Could not estimate the DBR cost.

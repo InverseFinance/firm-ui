@@ -4,10 +4,10 @@
 // through lib/tx-send, which puts the approvals in the same transaction as the
 // action when the wallet batches, and follows a Safe's until it's executed.
 import { readContract, getAccount } from "@wagmi/core";
-import { parseAbi, parseUnits, formatUnits, type Address, type Hash } from "viem";
+import { zeroAddress, parseUnits, formatUnits, type Address, type Hash } from "viem";
 import { wagmiConfig, httpPublicClient } from "@/lib/wagmi";
 import { AERO_ROUTER_ABI, ERC20_ABI, CURVE_DBR_POOL_ABI, F2_MARKET_ABI, F2_HELPER_ABI } from "@/config/abis";
-import { ADDRESSES } from "@/config/addresses";
+import { ADDRESSES, ALE_V6 } from "@/config/addresses";
 import { apiGet } from "@/lib/api";
 import { getFirmSignature } from "@/lib/firm-sign";
 import { accountCanSignPermits, approval, contractCall, deferred, sendTxCalls, type TxStep } from "@/lib/tx-send";
@@ -86,7 +86,7 @@ export async function txRepayAndWithdraw(
 }
 
 // ---------------------------------------------------------------------------
-// DBR auto-buy (curve-v2 helper, ported from util/f2.ts f2approxDbrAndDolaNeeded
+// DBR auto-buy (ALE, ported from util/f2.ts f2approxDbrAndDolaNeeded
 // + f2depositAndBorrowHelper). The helper borrows extra DOLA, swaps it for DBR
 // and sends the DBR to the borrower — all in one tx, authorized via an
 // EIP-712 BorrowOnBehalf permit.
@@ -110,16 +110,14 @@ export type DbrApprox = {
   minDbrNum: number;
 };
 
-/** The adapter exposes the Aero pool but doesn't implement Curve's get_dy. */
 async function usesAeroDbr(): Promise<boolean> {
-  const address = await readContract(wagmiConfig, {
-    address: ADDRESSES.f2helper, abi: F2_HELPER_ABI, functionName: "curvePool",
+  if (!ALE_V6) return false;
+  const executor = await readContract(wagmiConfig, {
+    address: ALE_V6.address, abi: F2_HELPER_ABI, functionName: "dbrSwap",
   });
-  if (address.toLowerCase() === ADDRESSES.dbrDolaCurvePool.toLowerCase()) return false;
-  const pool = await readContract(wagmiConfig, {
-    address, abi: parseAbi(["function POOL() view returns (address)"]), functionName: "POOL",
-  });
-  if (pool.toLowerCase() !== ADDRESSES.dbrDolaAeroPool.toLowerCase()) throw new Error("Unknown DBR pool");
+  if (executor === zeroAddress || executor.toLowerCase() !== ALE_V6.executor.toLowerCase()) {
+    throw new Error("Unknown DBR swap executor");
+  }
   return true;
 }
 
@@ -197,11 +195,9 @@ function dbrApprox(
   };
 }
 
-/** A Safe borrows the DBR cost itself. Only ALE can call its Aero adapter. */
+/** A Safe borrows the DBR cost itself. Only ALE can call its DBR swap executor. */
 export async function buyDbrSteps(dolaIn: bigint, minDbr: bigint, account: Address, deadline: number): Promise<TxStep[]> {
-  const helper = { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI } as const;
-  const pool = await readContract(wagmiConfig, { ...helper, functionName: "curvePool" });
-  if (pool.toLowerCase() !== ADDRESSES.dbrDolaCurvePool.toLowerCase()) {
+  if (ALE_V6) {
     const router = ADDRESSES.aeroRouter;
     const approve = (amount: bigint) =>
       contractCall({ address: DOLA, abi: ERC20_ABI, functionName: "approve", args: [router, amount] });
@@ -227,10 +223,13 @@ export async function buyDbrSteps(dolaIn: bigint, minDbr: bigint, account: Addre
     ];
   }
 
-  const [dolaIndex, dbrIndex] = await Promise.all([
+  const helper = { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI } as const;
+  const [pool, dolaIndex, dbrIndex] = await Promise.all([
+    readContract(wagmiConfig, { ...helper, functionName: "curvePool" }),
     readContract(wagmiConfig, { ...helper, functionName: "dolaIndex" }),
     readContract(wagmiConfig, { ...helper, functionName: "dbrIndex" }),
   ]);
+  if (pool.toLowerCase() !== ADDRESSES.dbrDolaCurvePool.toLowerCase()) throw new Error("Unknown DBR pool");
   return [
     approval(DOLA, pool, dolaIn),
     contractCall({
@@ -342,7 +341,7 @@ export async function txExtendLoan(
 
 // ---------------------------------------------------------------------------
 // DBR auto-sell on repay (ported from f2sellAndRepayHelper / f2sellAndWithdrawHelper).
-// The helper sells the user's DBR on Curve and puts the proceeds toward the
+// The helper sells the user's DBR and puts the proceeds toward the
 // repayment; the user covers the remainder in DOLA. DBR + DOLA are pulled by
 // the HELPER, so both allowances target it.
 // ---------------------------------------------------------------------------

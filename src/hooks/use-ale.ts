@@ -3,8 +3,8 @@
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useAccount, useReadContract } from "wagmi";
 import { formatUnits, type Address } from "viem";
-import { ERC20_ABI, F2_HELPER_ABI } from "@/config/abis";
-import { ADDRESSES } from "@/config/addresses";
+import { ERC20_ABI } from "@/config/abis";
+import { ALE_V6 } from "@/config/addresses";
 import { apiGet } from "@/lib/api";
 import {
   canDepositUnderlying,
@@ -32,15 +32,9 @@ import type { FirmMarket } from "@/types/firm";
 
 /** A Safe borrows the cap but only spends the DOLA required for its exact DBR output. */
 export function useSafeDbrCost(minDbr?: bigint) {
-  const { data: pool } = useReadContract({
-    address: ADDRESSES.f2helper,
-    abi: F2_HELPER_ABI,
-    functionName: "curvePool",
-    query: { enabled: !!minDbr, refetchInterval: 30_000 },
-  });
-  const aero = !!minDbr && !!pool && pool.toLowerCase() !== ADDRESSES.dbrDolaCurvePool.toLowerCase();
+  const aero = !!minDbr && !!ALE_V6;
   const { data } = useQuery({
-    queryKey: ["firm", "safe-dbr-cost", pool, minDbr?.toString()],
+    queryKey: ["firm", "safe-dbr-cost", minDbr?.toString()],
     enabled: aero,
     queryFn: () => apiGet<{ amount: string }>(`/dbr/quote?side=exactOut&amount=${minDbr}`, { cache: "no-store" }),
     refetchInterval: 30_000,
