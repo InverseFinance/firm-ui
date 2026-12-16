@@ -13,7 +13,8 @@ export const ADDRESSES = {
   f2ale: "0x43Fa5E63253b00D5e34f42e711D734A058142055",
   f2helper: "0x43Fa5E63253b00D5e34f42e711D734A058142055",
   f2dbrRewardsHelper: "0x3363Ad5780316Fd5180Bb9F34297B533fb9cB335",
-  // DBR/DOLA Curve pool used for the DBR market price.
+  // ALE's DBR route before and after the pool switch.
+  dbrDolaAeroPool: "0x602462247fF487FBf3E091f98D505F73a205e3A0",
   dbrDolaCurvePool: "0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d",
   firmViewer: "0x545C963eB523199969cf0298395EeAdcE514b691",
   tokenViewer: "0x826bBeB1DBd9aA36CD44538CC45Dcf9E93BDA574",

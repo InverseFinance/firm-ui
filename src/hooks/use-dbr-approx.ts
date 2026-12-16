@@ -1,12 +1,12 @@
 "use client";
 
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { parseUnits } from "viem";
 import { approxDbrAndDolaNeeded, DEFAULT_DBR_BUY_SLIPPAGE, type DbrApprox } from "@/lib/firm-tx";
 
 /**
  * Live on-chain estimate of the DBR (and extra DOLA) needed to cover borrowing
- * `borrowAmount` DOLA for `durationDays`, via the helper's Curve approximation.
+ * `borrowAmount` DOLA for `durationDays`, on the active route.
  */
 export function useDbrApprox(
   borrowAmount: string,
@@ -21,7 +21,7 @@ export function useDbrApprox(
     queryFn: () => approxDbrAndDolaNeeded(parseUnits(borrowAmount, 18), durationDays, slippagePerc),
     staleTime: 20_000,
     refetchInterval: 30_000,
-    placeholderData: keepPreviousData,
+    retry: false,
   });
-  return { approx: query.data, isLoading: query.isFetching && !query.data, isError: query.isError };
+  return { approx: query.isError ? undefined : query.data, isLoading: query.isFetching && !query.data, isError: query.isError };
 }

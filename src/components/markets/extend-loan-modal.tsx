@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatUnits } from "viem";
 import { CalendarPlus, Loader2 } from "lucide-react";
 import {
   Dialog,
@@ -48,7 +49,7 @@ export function ExtendLoanModal({
 
   const debt = position.debt;
   const { approx, isLoading, isError } = useDbrApprox(
-    debt > 0 ? debt.toFixed(4) : "",
+    debt > 0 ? formatUnits(position.debtRaw, 18) : "",
     durationDays,
     open && debt > 0,
   );
@@ -65,7 +66,7 @@ export function ExtendLoanModal({
   // The rate this purchase locks in, same identity as the Get DBR card: a DBR is
   // the right to borrow 1 DOLA for a year, so the DOLA paid per DBR *is* the
   // annual rate. It's the two rows below this one divided into each other.
-  // Extending a large loan buys a lot of DBR at once, which moves the Curve pool
+  // Extending a large loan buys a lot of DBR at once, which moves the pool price
   // and fills at a worse rate — that shows up here.
   const dbrPrice = useDbrPrice(open);
   const spotRatePerc = (dbrPrice?.priceDola ?? 0) * 100;
@@ -163,7 +164,7 @@ export function ExtendLoanModal({
             className="w-full"
             size="lg"
             disabled={!canSubmit}
-            onClick={() => run("Extend loan", () => txExtendLoan(market, debt, durationDays))}
+            onClick={() => run("Extend loan", () => txExtendLoan(market, position.debtRaw, durationDays))}
           >
             {isPending ? (
               <>

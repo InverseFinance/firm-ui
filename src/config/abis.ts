@@ -76,7 +76,7 @@ export const F2_HELPER_ABI = parseAbi([
   "function depositNativeEthBuyDbrAndBorrowOnBehalf(address market, uint256 dolaAmount, uint256 dolaParam, uint256 dbrParam, uint256 deadline, uint8 v, bytes32 r, bytes32 s) payable",
   "function repayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
   "function sellDbrRepayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
-  // the DOLA/DBR Curve pool its DBR buys and sells go through
+  // the Curve pool or its replacement adapter
   "function curvePool() view returns (address)",
   "function dolaIndex() view returns (uint256)",
   "function dbrIndex() view returns (uint256)",

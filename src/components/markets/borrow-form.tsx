@@ -1077,20 +1077,20 @@ export function BorrowForm({
   // net APY at the chosen leverage level (supply APY compounded minus borrow
   // cost, net of any Merkl borrow rebate)
   const leverageApy = marketSupplyApy(market);
-  const leverageNetApy = marketNetApy(market, dbrPriceData?.priceUsd ?? 0, leverageLevel);
+  const leverageNetApy = marketNetApy(market, dbrPriceInDola, leverageLevel);
   // the same figure with the Merkl rebate taken out, so a borrower can see what
   // the position earns once the campaign stops paying
   const leverageNetApyExclRewards = calculateNetApy(
     marketSupplyApy(market),
     market.collateralFactor,
-    dbrPriceData?.priceUsd ?? 0,
+    dbrPriceInDola,
     leverageLevel,
   );
   const hasBorrowRewards = activeMerklBorrowApr(market) > 0;
 
   // --- DBR auto-buy --------------------------------------------------------
   const effectiveBorrowNum = leverageUpActive ? effectiveLevDola : debtNum;
-  const effectiveBorrowStr = leverageUpActive ? (effectiveLevDola > 0 ? effectiveLevDola.toFixed(4) : "") : debt;
+  const effectiveBorrowStr = leverageUpActive ? (effectiveLevDola > 0 ? effectiveLevDola.toFixed(18) : "") : debt;
   const borrowingNow = (isDebtBorrow(mode) || leverageUpActive) && effectiveBorrowNum > 0;
   const { approx, isLoading: isEstimating, isError: estimateFailed } = useDbrApprox(
     effectiveBorrowStr,

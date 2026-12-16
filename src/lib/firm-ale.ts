@@ -718,15 +718,6 @@ export async function txLeverageUp(
   const dolaToBorrowBn = parseUnits(dolaToBorrow.toFixed(18), 18);
   const initialDepositBn = parseUnits(initialDeposit || "0", depositDecimals);
 
-  // optional DBR auto-buy rides along in the same tx
-  let dbrData = { amountIn: 0n, minOut: 0n, dola: 0n };
-  let totalDolaToBorrow = dolaToBorrowBn;
-  if (autoBuyDbr && durationDays > 0) {
-    const approx = await approxDbrAndDolaNeeded(dolaToBorrowBn, durationDays, DEFAULT_DBR_BUY_SLIPPAGE);
-    dbrData = { amountIn: approx.dolaForDbrWithSlippage, minOut: approx.minDbr, dola: 0n };
-    totalDolaToBorrow = approx.maxDola;
-  }
-
   // helper transform min with anomaly guard (same as legacy), checked before anything is sent
   let minMint: bigint | undefined;
   if (aleData.buySellToken !== zeroAddress && market.aleTransformerType) {
@@ -756,6 +747,14 @@ export async function txLeverageUp(
     // signed and quoted once the approval is confirmed: the permit's deadline and
     // the quote run from then
     deferred(async () => {
+      // optional DBR auto-buy rides along in the same tx
+      let dbrData = { amountIn: 0n, minOut: 0n, dola: 0n };
+      let totalDolaToBorrow = dolaToBorrowBn;
+      if (autoBuyDbr && durationDays > 0) {
+        const approx = await approxDbrAndDolaNeeded(dolaToBorrowBn, durationDays, DEFAULT_DBR_BUY_SLIPPAGE);
+        dbrData = { amountIn: approx.dolaForDbrWithSlippage, minOut: approx.minDbr, dola: 0n };
+        totalDolaToBorrow = approx.maxDola;
+      }
       const sig = await getFirmSignature(market.address as Address, totalDolaToBorrow, "BorrowOnBehalf", ALE);
       const permit = { deadline: sig.deadline, v: sig.v, r: sig.r, s: sig.s };
 

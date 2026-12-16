@@ -31,7 +31,7 @@ const POINTS = [
 /** Educational primer on DBR and its relationship to loans, for newcomers. */
 export function DbrExplainer() {
   const dbr = useDbrPrice();
-  const fixedRate = (dbr?.priceUsd ?? 0) * 100;
+  const fixedRate = (dbr?.priceDola ?? 0) * 100;
 
   return (
     <Card className="space-y-5 p-6">
