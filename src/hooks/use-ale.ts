@@ -3,7 +3,9 @@
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useAccount, useReadContract } from "wagmi";
 import { formatUnits, type Address } from "viem";
-import { ERC20_ABI } from "@/config/abis";
+import { ERC20_ABI, F2_HELPER_ABI } from "@/config/abis";
+import { ADDRESSES } from "@/config/addresses";
+import { apiGet } from "@/lib/api";
 import {
   canDepositUnderlying,
   fetchAleData,
@@ -27,6 +29,24 @@ import {
 } from "@/lib/firm-safe-leverage";
 import { useCanBatch } from "@/hooks/use-multisig";
 import type { FirmMarket } from "@/types/firm";
+
+/** A Safe borrows the cap but only spends the DOLA required for its exact DBR output. */
+export function useSafeDbrCost(minDbr?: bigint) {
+  const { data: pool } = useReadContract({
+    address: ADDRESSES.f2helper,
+    abi: F2_HELPER_ABI,
+    functionName: "curvePool",
+    query: { enabled: !!minDbr, refetchInterval: 30_000 },
+  });
+  const aero = !!minDbr && !!pool && pool.toLowerCase() !== ADDRESSES.dbrDolaCurvePool.toLowerCase();
+  const { data } = useQuery({
+    queryKey: ["firm", "safe-dbr-cost", pool, minDbr?.toString()],
+    enabled: aero,
+    queryFn: () => apiGet<{ amount: string }>(`/dbr/quote?side=exactOut&amount=${minDbr}`, { cache: "no-store" }),
+    refetchInterval: 30_000,
+  });
+  return { aero, spend: aero && data?.amount ? Number(formatUnits(BigInt(data.amount), 18)) : undefined };
+}
 
 type SafePlanState = { plan: SafeLeveragePlan | undefined; error: string | undefined; isLoading: boolean };
 

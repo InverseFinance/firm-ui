@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ImpactRow } from "@/components/markets/leverage-controls";
 import { PositionSummary } from "@/components/markets/position-summary";
+import { useMultisig } from "@/hooks/use-multisig";
+import { useSafeDbrCost } from "@/hooks/use-ale";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDbrPrice } from "@/hooks/use-markets";
 import { useAccountDbr } from "@/hooks/use-account-position";
@@ -59,7 +61,9 @@ export function ExtendLoanModal({
     onOpenChange(false);
   });
 
-  const dbrNeeded = approx?.dbrNeededNum ?? 0;
+  const { canSignPermits } = useMultisig(market.borrowController);
+  const safeDbr = useSafeDbrCost(!canSignPermits && open ? approx?.minDbr : undefined);
+  const dbrNeeded = (safeDbr.aero ? approx?.minDbrNum : approx?.dbrNeededNum) ?? 0;
   const dbrCost = approx?.dolaForDbrNum ?? 0; // DOLA added to debt
   const quoting = isLoading || !approx;
 
@@ -70,7 +74,8 @@ export function ExtendLoanModal({
   // and fills at a worse rate — that shows up here.
   const dbrPrice = useDbrPrice(open);
   const spotRatePerc = (dbrPrice?.priceDola ?? 0) * 100;
-  const lockedRatePerc = dbrNeeded > 0 && dbrCost > 0 ? (dbrCost / dbrNeeded) * 100 : null;
+  const spend = safeDbr.aero ? safeDbr.spend : dbrCost;
+  const lockedRatePerc = dbrNeeded > 0 && spend ? (spend / dbrNeeded) * 100 : null;
 
   // tint once the fill drifts meaningfully above the spot rate
   const rateTone =
@@ -139,10 +144,16 @@ export function ExtendLoanModal({
             />
             <ImpactRow label="DBR to buy" value={`≈ ${shortenNumber(dbrNeeded, 2)} DBR`} loading={quoting} />
             <ImpactRow
-              label="Cost (added to your debt)"
+              label={safeDbr.aero ? "Borrowed for DBR (max spend)" : "Cost (added to your debt)"}
               value={`≈ ${shortenNumber(dbrCost, 2)} DOLA`}
               loading={quoting}
             />
+            {safeDbr.spend !== undefined && (
+              <ImpactRow label="Expected spend" value={`≈ ${shortenNumber(safeDbr.spend, 4)} DOLA`} />
+            )}
+            {safeDbr.aero && (
+              <p className="text-xs text-muted-foreground">Any unspent DOLA stays in your Safe and is still owed.</p>
+            )}
           </div>
 
           <PositionSummary

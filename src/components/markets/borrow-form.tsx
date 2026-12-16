@@ -48,6 +48,7 @@ import {
   useAleUnderlying,
   useLeverageUpImpact,
   useLeverageDownImpact,
+  useSafeDbrCost,
   useSafeLeverageDownPlan,
   useSafeLeverageUpPlan,
   type AleUnderlying,
@@ -369,6 +370,7 @@ function DbrAutoBuySection({
   isEstimating,
   hasDbr,
   signsPermit = true,
+  safeDbr,
 }: {
   enabled: boolean;
   onToggle: (v: boolean) => void;
@@ -380,6 +382,7 @@ function DbrAutoBuySection({
   hasDbr: boolean;
   /** an EOA signs the helper's permit; a Safe borrows the cost and buys the DBR in its own batch */
   signsPermit?: boolean;
+  safeDbr: ReturnType<typeof useSafeDbrCost>;
 }) {
   const [modalOpen, setModalOpen] = useState(false);
   const wasEnabled = useRef(enabled);
@@ -427,6 +430,12 @@ function DbrAutoBuySection({
             {isEstimating
               ? "Estimating…"
               : <>Cost to cover <b>{durationLabel}</b>: ≈{shortenNumber(dbrNeeded, 2)} DBR, <b>paid by ≈{shortenNumber(dbrCost, 2)} DOLA added to debt</b></>}
+            {safeDbr.aero && (
+              <>
+                {safeDbr.spend !== undefined && ` Expected spend ≈${shortenNumber(safeDbr.spend, 4)} DOLA.`}
+                {" Any unspent DOLA stays in your Safe and is still owed."}
+              </>
+            )}
           </p>
         )}
 
@@ -492,7 +501,7 @@ function DbrAutoBuySection({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Cost (added to debt)</span>
+                <span className="text-muted-foreground">{safeDbr.aero ? "Borrowed for DBR (max spend)" : "Cost (added to debt)"}</span>
                 <span className="font-medium tabular-nums">
                   {isEstimating ? "…" : `≈ ${shortenNumber(dbrCost, 2)} DOLA`}
                 </span>
@@ -503,7 +512,8 @@ function DbrAutoBuySection({
               The DBR purchase is borrowed alongside your loan in the same transaction.
               {signsPermit
                 ? " You'll be asked to sign a permit, then confirm the transaction."
-                : " Your Safe buys it on Curve as part of that transaction."}
+                : " Your Safe buys it in the same batch."}
+              {safeDbr.aero && " Any unspent DOLA stays in your Safe and is still owed."}
             </p>
           </div>
 
@@ -1099,7 +1109,8 @@ export function BorrowForm({
   );
   const dbrCostNum = borrowingNow && autoBuyDbr ? (approx?.dolaForDbrWithSlippageNum ?? 0) : 0;
   // DBR added to the balance when auto-buying (for the runway preview)
-  const dbrBought = borrowingNow && autoBuyDbr ? (approx?.dbrNeededNum ?? 0) : 0;
+  const safeDbr = useSafeDbrCost(!canSignPermits && borrowingNow && autoBuyDbr ? approx?.minDbr : undefined);
+  const dbrBought = borrowingNow && autoBuyDbr ? ((safeDbr.aero ? approx?.minDbrNum : approx?.dbrNeededNum) ?? 0) : 0;
 
   // --- deltas for health preview -------------------------------------------
   const depositsDelta = leverageUpActive
@@ -2154,7 +2165,8 @@ export function BorrowForm({
           onToggle={setAutoBuyChoice}
           durationDays={durationDays}
           onDuration={setDurationDays}
-          dbrNeeded={approx?.dbrNeededNum ?? 0}
+          dbrNeeded={dbrBought}
+          safeDbr={safeDbr}
           dbrCost={approx?.dolaForDbrWithSlippageNum ?? 0}
           isEstimating={isEstimating}
           hasDbr={hasDbr}
