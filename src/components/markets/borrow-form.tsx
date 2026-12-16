@@ -120,6 +120,8 @@ const MODES: { key: Mode; label: string }[] = [
 const MIN_LEVERAGE = 1.01;
 // a resulting borrowing limit at or above this % is refused: no room left before liquidation
 const MAX_BORROWING_LIMIT_PERC = 99.98;
+// DOLA market price under which the leverage card notes that its yields count DOLA at $1
+const DOLA_DEPEG_NOTE_PRICE = 0.995;
 
 const DURATION_PRESETS = [
   { days: 30, label: "1 month" },
@@ -1583,6 +1585,19 @@ export function BorrowForm({
                       ? "No DOLA left to borrow in this market"
                       : "Borrowing disabled")}
               </p>
+            )}
+
+            {/* the yields above, and the modal's, count DOLA at $1 */}
+            {isUp && useLeverage && !disabled && dolaMarketPrice !== undefined && dolaMarketPrice < DOLA_DEPEG_NOTE_PRICE && (
+              <div className="mt-2 flex items-start gap-1.5 text-xs text-warning">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <p>
+                  <span className="font-bold">Note:</span>{" "}
+                  All net APY estimations and yields assume DOLA is priced at $1 at the time of entry and exit of the position.
+                  <br />
+                  Users should independently verify expected yields and costs.
+                </p>
+              </div>
             )}
           </div>
         );
