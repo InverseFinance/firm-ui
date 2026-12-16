@@ -82,6 +82,10 @@ export const F2_HELPER_ABI = parseAbi([
   "function dbrIndex() view returns (uint256)",
 ]);
 
+export const AERO_ROUTER_ABI = parseAbi([
+  "function exactOutputSingle((address tokenIn, address tokenOut, int24 tickSpacing, address recipient, uint256 deadline, uint256 amountOut, uint256 amountInMaximum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountIn)",
+]);
+
 // The DOLA/DBR Curve pool (tricrypto-ng): a swap with its output sent to `receiver`.
 export const CURVE_DBR_POOL_ABI = parseAbi([
   "function exchange(uint256 i, uint256 j, uint256 dx, uint256 min_dy, address receiver) returns (uint256)",

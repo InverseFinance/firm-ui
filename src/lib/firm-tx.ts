@@ -6,7 +6,7 @@
 import { readContract, getAccount } from "@wagmi/core";
 import { parseUnits, formatUnits, type Address, type Hash } from "viem";
 import { wagmiConfig, httpPublicClient } from "@/lib/wagmi";
-import { CURVE_DBR_POOL_ABI, F2_MARKET_ABI, F2_HELPER_ABI } from "@/config/abis";
+import { AERO_ROUTER_ABI, ERC20_ABI, CURVE_DBR_POOL_ABI, F2_MARKET_ABI, F2_HELPER_ABI } from "@/config/abis";
 import { ADDRESSES } from "@/config/addresses";
 import { getFirmSignature } from "@/lib/firm-sign";
 import { accountCanSignPermits, approval, contractCall, deferred, sendTxCalls, type TxStep } from "@/lib/tx-send";
@@ -156,38 +156,60 @@ export async function approxDbrAndDolaNeeded(
   };
 }
 
-type DbrPool = { address: Address; dolaIndex: bigint; dbrIndex: bigint };
-let dbrPool: Promise<DbrPool> | undefined;
+/** A Safe borrows the DBR cost itself. Only ALE can call its Aero adapter. */
+export async function buyDbrSteps(dolaIn: bigint, minDbr: bigint, account: Address, deadline: number): Promise<TxStep[]> {
+  const helper = { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI } as const;
+  const pool = await readContract(wagmiConfig, { ...helper, functionName: "curvePool" });
+  if (pool.toLowerCase() !== ADDRESSES.dbrDolaCurvePool.toLowerCase()) {
+    const router = ADDRESSES.aeroRouter;
+    const approve = (amount: bigint) =>
+      contractCall({ address: DOLA, abi: ERC20_ABI, functionName: "approve", args: [router, amount] });
+    // Exact output reverts on a short fill. Reset the allowance for any unspent DOLA.
+    return [
+      approve(dolaIn),
+      contractCall({
+        address: router,
+        abi: AERO_ROUTER_ABI,
+        functionName: "exactOutputSingle",
+        args: [{
+          tokenIn: DOLA,
+          tokenOut: ADDRESSES.DBR,
+          tickSpacing: 50,
+          recipient: account,
+          deadline: BigInt(deadline),
+          amountOut: minDbr,
+          amountInMaximum: dolaIn,
+          sqrtPriceLimitX96: 0n,
+        }],
+      }),
+      approve(0n),
+    ];
+  }
 
-/** The DOLA/DBR Curve pool the helper buys DBR on, and its coins' indexes. */
-function getDbrPool(): Promise<DbrPool> {
-  dbrPool ??= Promise.all([
-    readContract(wagmiConfig, { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI, functionName: "curvePool" }),
-    readContract(wagmiConfig, { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI, functionName: "dolaIndex" }),
-    readContract(wagmiConfig, { address: ADDRESSES.f2helper, abi: F2_HELPER_ABI, functionName: "dbrIndex" }),
-  ]).then(([address, dolaIndex, dbrIndex]) => ({ address, dolaIndex, dbrIndex }));
-  // asked again next time if the RPC failed
-  dbrPool.catch(() => (dbrPool = undefined));
-  return dbrPool;
-}
-
-/**
- * The helper's DBR buy, as the account's own calls: swap `dolaIn` DOLA for at
- * least `minDbr` DBR on the same Curve pool, the DBR sent to the account. For a
- * Safe, which can't sign the helper's BorrowOnBehalf permit: it borrows the DBR's
- * cost itself, in the same batch.
- */
-export async function buyDbrSteps(dolaIn: bigint, minDbr: bigint, account: Address): Promise<TxStep[]> {
-  const pool = await getDbrPool();
+  const [dolaIndex, dbrIndex] = await Promise.all([
+    readContract(wagmiConfig, { ...helper, functionName: "dolaIndex" }),
+    readContract(wagmiConfig, { ...helper, functionName: "dbrIndex" }),
+  ]);
   return [
-    approval(DOLA, pool.address, dolaIn),
+    approval(DOLA, pool, dolaIn),
     contractCall({
-      address: pool.address,
+      address: pool,
       abi: CURVE_DBR_POOL_ABI,
       functionName: "exchange",
-      args: [pool.dolaIndex, pool.dbrIndex, dolaIn, minDbr, account],
+      args: [dolaIndex, dbrIndex, dolaIn, minDbr, account],
     }),
   ];
+}
+
+async function sendSafeDbrBuy(account: Address, dolaIn: bigint, minDbr: bigint, steps: TxStep[]): Promise<Hash> {
+  const { chainTime, SAFE_SWAP_VALIDITY_S, simulateSafeBatch } = await import("@/lib/firm-safe-leverage");
+  const deadline = (await chainTime()) + SAFE_SWAP_VALIDITY_S;
+  steps.push(...(await buyDbrSteps(dolaIn, minDbr, account, deadline)));
+  if ((await simulateSafeBatch(account, steps)) === undefined) throw new Error("Couldn't simulate the Safe's DBR purchase");
+  return sendTxCalls(steps, {
+    batchOnly: "Borrowing and buying DBR require a wallet that can batch calls.",
+    expiresAt: deadline * 1000,
+  });
 }
 
 /**
@@ -211,12 +233,11 @@ export async function txDepositAndBorrowWithDbr(
 
   if (!(await accountCanSignPermits())) {
     // a Safe borrows the DBR's cost along with the loan and buys the DBR itself
-    return sendTxCalls([
+    return sendSafeDbrBuy(account, approx.dolaForDbrWithSlippage, approx.minDbr, [
       approval(market.collateral as Address, at(market), dep),
       dep > 0n
         ? contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "depositAndBorrow", args: [dep, approx.maxDola] })
         : contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "borrow", args: [approx.maxDola] }),
-      ...(await buyDbrSteps(approx.dolaForDbrWithSlippage, approx.minDbr, account)),
     ]);
   }
 
@@ -261,9 +282,8 @@ export async function txExtendLoan(
 
   if (!(await accountCanSignPermits())) {
     // a Safe borrows the DBR's cost and buys the DBR itself, in one batch
-    return sendTxCalls([
+    return sendSafeDbrBuy(account, approx.dolaForDbr, approx.minDbr, [
       contractCall({ address: at(market), abi: F2_MARKET_ABI, functionName: "borrow", args: [approx.dolaForDbr] }),
-      ...(await buyDbrSteps(approx.dolaForDbr, approx.minDbr, account)),
     ]);
   }
 
