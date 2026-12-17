@@ -195,7 +195,7 @@ function dbrApprox(
   };
 }
 
-/** A Safe borrows the DBR cost itself. Only ALE can call its DBR swap executor. */
+/** On Aero a Safe buys the exact DBR amount with a DOLA cap and a deadline. */
 export async function buyDbrSteps(dolaIn: bigint, minDbr: bigint, account: Address, deadline: number): Promise<TxStep[]> {
   if (ALE_V6) {
     const router = ADDRESSES.aeroRouter;
