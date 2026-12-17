@@ -76,10 +76,15 @@ export const F2_HELPER_ABI = parseAbi([
   "function depositNativeEthBuyDbrAndBorrowOnBehalf(address market, uint256 dolaAmount, uint256 dolaParam, uint256 dbrParam, uint256 deadline, uint8 v, bytes32 r, bytes32 s) payable",
   "function repayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
   "function sellDbrRepayAndWithdrawNativeEthOnBehalf(address market, uint256 dolaAmount, uint256 minDolaFromDbr, uint256 dbrAmountToSell, uint256 collateralAmount, uint256 deadline, uint8 v, bytes32 r, bytes32 s)",
-  // the DOLA/DBR Curve pool its DBR buys and sells go through
+  // the Curve pool or its replacement adapter
+  "function dbrSwap() view returns (address)",
   "function curvePool() view returns (address)",
   "function dolaIndex() view returns (uint256)",
   "function dbrIndex() view returns (uint256)",
+]);
+
+export const AERO_ROUTER_ABI = parseAbi([
+  "function exactOutputSingle((address tokenIn, address tokenOut, int24 tickSpacing, address recipient, uint256 deadline, uint256 amountOut, uint256 amountInMaximum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountIn)",
 ]);
 
 // The DOLA/DBR Curve pool (tricrypto-ng): a swap with its output sent to `receiver`.
@@ -116,7 +121,7 @@ export const INV_ABI = parseAbi([
   "function delegates(address) view returns (address)",
 ]);
 
-// Accelerated Leverage Engine (ALE_V4). The permit and dbrData params are structs.
+// Accelerated Leverage Engine. The permit and dbrData params are structs.
 export const F2_ALE_ABI = parseAbi([
   "struct AlePermit { uint256 deadline; uint8 v; bytes32 r; bytes32 s; }",
   "struct AleDbrData { uint256 amountIn; uint256 minOut; uint256 dola; }",

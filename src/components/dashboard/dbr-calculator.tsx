@@ -73,7 +73,7 @@ export function DbrCalculator() {
   const durationDays = parseFloat(days) || 0;
   const dbrNeeded = dbrCostForDuration(borrowNum, durationDays);
   const dbrCostUsd = dbrNeeded * priceUsd;
-  const fixedRate = priceUsd * 100;
+  const fixedRate = (dbrPrice?.priceDola ?? 0) * 100;
 
   // Runway
   const [bal, setBal] = useState("");
@@ -124,7 +124,7 @@ export function DbrCalculator() {
               label="Estimated cost today"
               value={priceUsd > 0 ? formatDollar(dbrCostUsd, 2) : "—"}
             />
-            <Row label="Fixed borrow rate" value={priceUsd > 0 ? `${formatPercent(fixedRate)} / yr` : "—"} />
+            <Row label="Fixed borrow rate" value={fixedRate > 0 ? `${formatPercent(fixedRate)} / yr` : "—"} />
           </div>
           <p className="text-xs text-muted-foreground">
             Borrowing {shortenNumber(borrowNum, 2)} DOLA for {shortenNumber(durationDays, 0)} day(s) burns{" "}

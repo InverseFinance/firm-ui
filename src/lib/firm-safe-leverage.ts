@@ -107,6 +107,8 @@ export type SafeLeveragePlan = {
   gas?: bigint;
   /** aggregator markets: its rounds' swaps */
   swap?: SafeSwapInfo;
+  /** DBR can be the only swap in a helper-based batch */
+  dbrDeadline?: number;
 };
 
 export type SafeSwapInfo = {
@@ -430,14 +432,15 @@ export async function planSafeLeverageUp(p: SafeLeverageUpParams, account = requ
         }),
       );
     });
-    if (dbr) {
+    const dbrDeadline = dbr ? (await chainTime()) + SAFE_SWAP_VALIDITY_S : undefined;
+    if (dbr && dbrDeadline) {
       steps.push(
         contractCall({ address: market.address as Address, abi: F2_MARKET_ABI, functionName: "borrow", args: [dbr.dolaIn] }),
-        ...(await buyDbrSteps(dbr.dolaIn, dbr.minDbr, account)),
+        ...(await buyDbrSteps(dbr.dolaIn, dbr.minDbr, account, dbrDeadline)),
       );
     }
     const minOut = sharesOf(s, depositMinLp) + roundMinLps.reduce((sum, lp) => sum + sharesOf(s, lp), 0n);
-    return { rounds: rounds.length, steps, minOut, repaid: 0n };
+    return { rounds: rounds.length, steps, minOut, repaid: 0n, dbrDeadline };
   }
   throw new SafeLeverageError("The pool's rates kept moving while sizing the rounds: try again.");
 }
@@ -1471,7 +1474,7 @@ async function planSwapLeverageUp(p: SafeLeverageUpParams, account: Address): Pr
   // what the deposits pull: the swaps' minimums, and the initial deposit, each through
   // the calls converting it (the vault's helper, the vaults) or the market
   const steps: TxStep[] = [...approvalsFor(pulls), ...routerApprovals(DOLA, rounds), ...done];
-  if (dbr) steps.push(borrowCall(dbr.dolaIn), ...(await buyDbrSteps(dbr.dolaIn, dbr.minDbr, account)));
+  if (dbr) steps.push(borrowCall(dbr.dolaIn), ...(await buyDbrSteps(dbr.dolaIn, dbr.minDbr, account, deadline)));
   return {
     rounds: rounds.length,
     steps,
@@ -1668,7 +1671,7 @@ if (SKIP_SAFE_SIMULATION && typeof window !== "undefined") {
 }
 
 /** The chain's time, unix seconds: KyberSwap's deadline goes by it, not by this computer's clock. */
-async function chainTime(): Promise<number> {
+export async function chainTime(): Promise<number> {
   const block = await simulationClient.getBlock().catch(() => undefined);
   if (!block) throw new SafeLeverageError(UNSIMULATED);
   return Number(block.timestamp);
@@ -1868,9 +1871,13 @@ export const safeSwapExpiry = (swap: SafeSwapInfo) =>
 export async function checkedSafePlan(plan: SafeLeveragePlan, account = requireAccount()): Promise<SafeLeveragePlan> {
   if (SKIP_SAFE_SIMULATION) return plan;
   const gas = await simulateSafeBatch(account, plan.steps);
-  if (!plan.swap) return { ...plan, gas };
+  if (!plan.swap && !plan.dbrDeadline) return { ...plan, gas };
   // swaps' minimums and recipients are only known good simulated
   if (gas === undefined) throw new SafeLeverageError(UNSIMULATED);
+  if (!plan.swap) {
+    const validUntil = await swapBatchValidUntil(account, plan.steps, plan.dbrDeadline!);
+    return { ...plan, gas, dbrDeadline: validUntil ?? plan.dbrDeadline };
+  }
   return { ...plan, gas, swap: { ...plan.swap, validUntil: await swapBatchValidUntil(account, plan.steps, plan.swap.deadline) } };
 }
 
@@ -1905,7 +1912,8 @@ async function proposePlan(
     throw new SafeLeverageError("Prices moved since the figures shown: check the new ones, then try again.");
   }
   const checked = await checkedSafePlan(plan, account);
-  const expiresAt = checked.swap ? safeSwapExpiry(checked.swap) * 1000 : undefined;
+  const expiry = checked.swap ? safeSwapExpiry(checked.swap) : checked.dbrDeadline;
+  const expiresAt = expiry ? expiry * 1000 : undefined;
   return sendTxCalls(checked.steps, { batchOnly: safeBatchUnsupported(getAccount(wagmiConfig).connector), expiresAt });
 }
 

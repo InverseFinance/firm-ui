@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { formatUnits } from "viem";
 import { CalendarPlus, Loader2 } from "lucide-react";
 import {
   Dialog,
@@ -13,6 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ImpactRow } from "@/components/markets/leverage-controls";
 import { PositionSummary } from "@/components/markets/position-summary";
+import { ALE_V6 } from "@/config/addresses";
+import { useMultisig } from "@/hooks/use-multisig";
+import { useSafeDbrCost } from "@/hooks/use-ale";
 import { useDbrApprox } from "@/hooks/use-dbr-approx";
 import { useDbrPrice } from "@/hooks/use-markets";
 import { useAccountDbr } from "@/hooks/use-account-position";
@@ -48,7 +52,7 @@ export function ExtendLoanModal({
 
   const debt = position.debt;
   const { approx, isLoading, isError } = useDbrApprox(
-    debt > 0 ? debt.toFixed(4) : "",
+    debt > 0 ? formatUnits(position.debtRaw, 18) : "",
     durationDays,
     open && debt > 0,
   );
@@ -58,18 +62,22 @@ export function ExtendLoanModal({
     onOpenChange(false);
   });
 
-  const dbrNeeded = approx?.dbrNeededNum ?? 0;
+  const { canSignPermits, hasCode, isWhitelisted } = useMultisig(market.borrowController);
+  const blocked = !!ALE_V6 && hasCode && (canSignPermits || !isWhitelisted);
+  const safeDbr = useSafeDbrCost(!canSignPermits && open ? approx?.minDbr : undefined);
+  const dbrNeeded = (safeDbr.aero ? approx?.minDbrNum : approx?.dbrNeededNum) ?? 0;
   const dbrCost = approx?.dolaForDbrNum ?? 0; // DOLA added to debt
   const quoting = isLoading || !approx;
 
   // The rate this purchase locks in, same identity as the Get DBR card: a DBR is
   // the right to borrow 1 DOLA for a year, so the DOLA paid per DBR *is* the
   // annual rate. It's the two rows below this one divided into each other.
-  // Extending a large loan buys a lot of DBR at once, which moves the Curve pool
+  // Extending a large loan buys a lot of DBR at once, which moves the pool price
   // and fills at a worse rate — that shows up here.
   const dbrPrice = useDbrPrice(open);
   const spotRatePerc = (dbrPrice?.priceDola ?? 0) * 100;
-  const lockedRatePerc = dbrNeeded > 0 && dbrCost > 0 ? (dbrCost / dbrNeeded) * 100 : null;
+  const spend = safeDbr.aero ? safeDbr.spend : dbrCost;
+  const lockedRatePerc = dbrNeeded > 0 && spend ? (spend / dbrNeeded) * 100 : null;
 
   // tint once the fill drifts meaningfully above the spot rate
   const rateTone =
@@ -80,7 +88,7 @@ export function ExtendLoanModal({
         : lockedRatePerc > spotRatePerc * 1.05
           ? "text-amber-500"
           : undefined;
-  const canSubmit = !isPending && !quoting && durationDays > 0 && !isError;
+  const canSubmit = !blocked && !isPending && !quoting && durationDays > 0 && !isError;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -138,10 +146,16 @@ export function ExtendLoanModal({
             />
             <ImpactRow label="DBR to buy" value={`≈ ${shortenNumber(dbrNeeded, 2)} DBR`} loading={quoting} />
             <ImpactRow
-              label="Cost (added to your debt)"
+              label={safeDbr.aero ? "Borrowed for DBR (max spend)" : "Cost (added to your debt)"}
               value={`≈ ${shortenNumber(dbrCost, 2)} DOLA`}
               loading={quoting}
             />
+            {safeDbr.spend !== undefined && (
+              <ImpactRow label="Expected spend" value={`≈ ${shortenNumber(safeDbr.spend, 4)} DOLA`} />
+            )}
+            {safeDbr.aero && (
+              <p className="text-xs text-muted-foreground">Any unspent DOLA stays in your Safe and is still owed.</p>
+            )}
           </div>
 
           <PositionSummary
@@ -153,6 +167,11 @@ export function ExtendLoanModal({
             dbrBalanceDelta={dbrNeeded}
           />
 
+          {blocked && (
+            <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
+              This wallet can extend the loan by buying DBR directly.
+            </p>
+          )}
           {isError && !approx && (
             <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
               Could not estimate the DBR cost.
@@ -163,7 +182,7 @@ export function ExtendLoanModal({
             className="w-full"
             size="lg"
             disabled={!canSubmit}
-            onClick={() => run("Extend loan", () => txExtendLoan(market, debt, durationDays))}
+            onClick={() => run("Extend loan", () => txExtendLoan(market, position.debtRaw, durationDays))}
           >
             {isPending ? (
               <>
