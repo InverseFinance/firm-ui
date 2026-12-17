@@ -1,8 +1,10 @@
 import type { Address } from "viem";
 
 export const ALE_V5: Address = "0x43Fa5E63253b00D5e34f42e711D734A058142055";
-// Set both addresses when switching to ALE v1.6.
-export const ALE_V6 = undefined as { address: Address; executor: Address } | undefined;
+export const ALE_V6 = {
+  address: "0x4a87C261b959B0820F517e4E5f8aF8E80E9583Fe",
+  executor: "0x911A2AD618879e91B237c2a0fc1F1f7B5AeD6e78",
+} as { address: Address; executor: Address } | undefined;
 const ale = ALE_V6?.address ?? ALE_V5;
 
 // Core FiRM / Inverse Finance mainnet contract addresses.
