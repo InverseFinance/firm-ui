@@ -168,8 +168,8 @@ export function SInvPanel() {
             run(
               staking ? "Stake INV into sINV" : "Unstake sINV",
               () => (staking ? txStakeInv(amount) : txUnstakeInv(amount, isMax, pos.sharesRaw)),
-              // both ways, as on inverse-web
-              { needPoaFirst: true },
+              // to stake only: unstaking is an exit, which stays open without the agreement
+              { needPoaFirst: staking },
             )
           }
         >

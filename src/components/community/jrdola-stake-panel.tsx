@@ -689,12 +689,7 @@ function UnstakeTab({
         <Button
           className="w-full"
           disabled={!canQueue}
-          // asked first, as inverse-web asks for its withdrawal's first step (not to renew, complete or cancel it)
-          onClick={() =>
-            run("Queue jrDOLA withdrawal", () => txQueueWithdrawal(jrSharesRaw, delay || MAX_WITHDRAW_DELAY), {
-              needPoaFirst: true,
-            })
-          }
+          onClick={() => run("Queue jrDOLA withdrawal", () => txQueueWithdrawal(jrSharesRaw, delay || MAX_WITHDRAW_DELAY))}
         >
           {isPending ? (
             <>
