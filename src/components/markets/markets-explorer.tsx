@@ -254,15 +254,15 @@ function WalletBalancePill({ market, balance }: { market: FirmMarket; balance: n
 function RowTopPills({
   market,
   walletBalance,
-  dbrPriceUsd,
+  dbrPriceDola,
 }: {
   market: FirmMarket;
   walletBalance: number;
-  dbrPriceUsd: number;
+  dbrPriceDola: number;
 }) {
   return (
     <span className="pointer-events-none absolute -top-2 left-3 right-3 z-10 flex items-center gap-2">
-      <MerklBadge market={market} dbrPriceUsd={dbrPriceUsd} className="pointer-events-auto shrink-0" />
+      <MerklBadge market={market} dbrPriceDola={dbrPriceDola} className="pointer-events-auto shrink-0" />
       <WalletBalancePill market={market} balance={walletBalance} />
     </span>
   );
@@ -288,20 +288,20 @@ function MarketRow({
   tvl,
   walletBalance,
   isLeverageView,
-  dbrPriceUsd,
+  dbrPriceDola,
 }: {
   market: FirmMarket;
   tvl: number;
   walletBalance: number;
   isLeverageView: boolean;
-  dbrPriceUsd: number;
+  dbrPriceDola: number;
 }) {
   const apy = marketSupplyApy(market);
   const apyText = underlyingApyText(market);
   const hasPoints = !!(market.points && market.points > 0);
   // a PT's is lower: it costs more than its oracle values it (reachableMaxLeverage)
   const maxLev = reachableMaxLeverage(market);
-  const netApy = marketNetApy(market, dbrPriceUsd, maxLev);
+  const netApy = marketNetApy(market, dbrPriceDola, maxLev);
   const hasLiquidity = market.leftToBorrow >= 1;
   return (
     <Link
@@ -311,7 +311,7 @@ function MarketRow({
         marketGrid(isLeverageView),
       )}
     >
-      <RowTopPills market={market} walletBalance={walletBalance} dbrPriceUsd={dbrPriceUsd} />
+      <RowTopPills market={market} walletBalance={walletBalance} dbrPriceDola={dbrPriceDola} />
       <div className="flex items-center gap-3">
         <AssetIcon market={market} size={36} />
         <div className="min-w-0">
@@ -428,7 +428,8 @@ function MarketRow({
 }
 
 /** Connected user's positions, shown above the markets list. */
-function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
+function MyPositions({ dbrPriceDola }: { dbrPriceDola: number }) {
+  const dbrPriceUsd = useDbrPrice()?.priceUsd ?? 0;
   const { address } = useAccount();
   const { positions: allPositions, isConnected, isLoading } = usePortfolio();
   const accountDbr = useAccountDbr();
@@ -613,7 +614,7 @@ function MyPositions({ dbrPriceUsd }: { dbrPriceUsd: number }) {
                 <RowTopPills
                   market={p.market}
                   walletBalance={walletBalances[p.market.address.toLowerCase()] ?? 0}
-                  dbrPriceUsd={dbrPriceUsd}
+                  dbrPriceDola={dbrPriceDola}
                 />
                 <div className="flex items-center gap-3">
                   <AssetIcon market={p.market} size={36} />
@@ -712,7 +713,7 @@ export function MarketsExplorer() {
   const [category, setCategory] = useState<CategoryKey>("stableLev");
   const [sort, setSort] = useState<{ key: MarketSortKey; dir: "asc" | "desc" } | null>(null);
 
-  const dbrPriceUsd = dbr?.priceUsd ?? 0;
+  const dbrPriceDola = dbr?.priceDola ?? 0;
   const isLeverageView = category === "stableLev" || category === "volatileLev";
 
   const tvlByAddress = useMemo(() => {
@@ -727,7 +728,7 @@ export function MarketsExplorer() {
   const onSort = (k: MarketSortKey) =>
     setSort((prev) => (prev?.key === k ? { key: k, dir: prev.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "desc" }));
 
-  const netApyOf = (m: FirmMarket) => marketNetApy(m, dbrPriceUsd);
+  const netApyOf = (m: FirmMarket) => marketNetApy(m, dbrPriceDola);
 
   const filtered = useMemo(() => {
     const matcher = CATEGORIES.find((c) => c.key === category)!.match;
@@ -764,13 +765,13 @@ export function MarketsExplorer() {
     // default sort
     return list.sort((a, b) => (isLeverageView ? netApyOf(b) - netApyOf(a) : b.totalDebt - a.totalDebt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [markets, search, category, positions, isLeverageView, dbrPriceUsd, sort, tvlByAddress]);
+  }, [markets, search, category, positions, isLeverageView, dbrPriceDola, sort, tvlByAddress]);
 
   return (
     <div className="space-y-6">
       {isConnected && (
         <ErrorBoundary name="My isolated positions">
-          <MyPositions dbrPriceUsd={dbrPriceUsd} />
+          <MyPositions dbrPriceDola={dbrPriceDola} />
         </ErrorBoundary>
       )}
 
@@ -848,7 +849,7 @@ export function MarketsExplorer() {
                   tvl={tvlOf(m)}
                   walletBalance={collateralBalances[m.address.toLowerCase()] ?? 0}
                   isLeverageView={isLeverageView}
-                  dbrPriceUsd={dbrPriceUsd}
+                  dbrPriceDola={dbrPriceDola}
                 />
               </ErrorBoundary>
             ))}

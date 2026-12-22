@@ -67,7 +67,7 @@ export function MarketView({ marketName }: { marketName: string }) {
   const { position, refetch } = useAccountPosition(market);
   const accountDbr = useAccountDbr();
   const dbr = useDbrPrice();
-  const dbrPriceUsd = dbr?.priceUsd ?? 0;
+  const dbrPriceDola = dbr?.priceDola ?? 0;
   const { aleData } = useAleData(market);
   // a Safe can't sign the ALE's permits, and sells in batched rounds where that works
   const { canSignPermits, isSafe } = useMultisig(market?.borrowController);
@@ -112,7 +112,7 @@ export function MarketView({ marketName }: { marketName: string }) {
   const maxLev = reachableMaxLeverage(market);
   // a PT costs more than its oracle values it, which caps the leverage
   const ptLevCapped = maxLev < theoreticalLev - 0.05;
-  const netApy = marketNetApy(market, dbrPriceUsd, maxLev);
+  const netApy = marketNetApy(market, dbrPriceDola, maxLev);
   // a live Merkl borrow incentive is a rebate on the fixed rate, so the headline
   // rate shows what a borrower actually pays
   const merklEndsAt = merklEndsText(market.merklCampaignEndTimestamp);
@@ -121,8 +121,8 @@ export function MarketView({ marketName }: { marketName: string }) {
     .filter(Boolean)
     .join(" and ");
   const merklBorrowApr = activeMerklBorrowApr(market);
-  const grossBorrowApr = dbrPriceUsd * 100;
-  const netBorrowApr = effectiveBorrowApr(dbrPriceUsd, merklBorrowApr);
+  const grossBorrowApr = dbrPriceDola * 100;
+  const netBorrowApr = effectiveBorrowApr(dbrPriceDola, merklBorrowApr);
   const hasBorrowRebate = merklBorrowApr > 0 && grossBorrowApr > 0;
   const hasLiquidity = market.leftToBorrow >= 1;
   const hasPoints = !!(market.points && market.points > 0);

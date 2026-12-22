@@ -48,12 +48,13 @@ import {
   useAleUnderlying,
   useLeverageUpImpact,
   useLeverageDownImpact,
+  useSafeDbrCost,
   useSafeLeverageDownPlan,
   useSafeLeverageUpPlan,
   type AleUnderlying,
 } from "@/hooks/use-ale";
 import { useCanBatch, useMultisig } from "@/hooks/use-multisig";
-import { ADDRESSES } from "@/config/addresses";
+import { ADDRESSES, ALE_V6 } from "@/config/addresses";
 import {
   activeMerklBorrowApr,
   calcMaxBorrow,
@@ -369,6 +370,7 @@ function DbrAutoBuySection({
   isEstimating,
   hasDbr,
   signsPermit = true,
+  safeDbr,
 }: {
   enabled: boolean;
   onToggle: (v: boolean) => void;
@@ -380,6 +382,7 @@ function DbrAutoBuySection({
   hasDbr: boolean;
   /** an EOA signs the helper's permit; a Safe borrows the cost and buys the DBR in its own batch */
   signsPermit?: boolean;
+  safeDbr: ReturnType<typeof useSafeDbrCost>;
 }) {
   const [modalOpen, setModalOpen] = useState(false);
   const wasEnabled = useRef(enabled);
@@ -427,6 +430,12 @@ function DbrAutoBuySection({
             {isEstimating
               ? "Estimating…"
               : <>Cost to cover <b>{durationLabel}</b>: ≈{shortenNumber(dbrNeeded, 2)} DBR, <b>paid by ≈{shortenNumber(dbrCost, 2)} DOLA added to debt</b></>}
+            {safeDbr.aero && (
+              <>
+                {safeDbr.spend !== undefined && ` Expected spend ≈${shortenNumber(safeDbr.spend, 4)} DOLA.`}
+                {" Any unspent DOLA stays in your Safe and is still owed."}
+              </>
+            )}
           </p>
         )}
 
@@ -492,7 +501,7 @@ function DbrAutoBuySection({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Cost (added to debt)</span>
+                <span className="text-muted-foreground">{safeDbr.aero ? "Borrowed for DBR (max spend)" : "Cost (added to debt)"}</span>
                 <span className="font-medium tabular-nums">
                   {isEstimating ? "…" : `≈ ${shortenNumber(dbrCost, 2)} DOLA`}
                 </span>
@@ -503,7 +512,8 @@ function DbrAutoBuySection({
               The DBR purchase is borrowed alongside your loan in the same transaction.
               {signsPermit
                 ? " You'll be asked to sign a permit, then confirm the transaction."
-                : " Your Safe buys it on Curve as part of that transaction."}
+                : " Your Safe buys it in the same batch."}
+              {safeDbr.aero && " Any unspent DOLA stays in your Safe and is still owed."}
             </p>
           </div>
 
@@ -1077,20 +1087,20 @@ export function BorrowForm({
   // net APY at the chosen leverage level (supply APY compounded minus borrow
   // cost, net of any Merkl borrow rebate)
   const leverageApy = marketSupplyApy(market);
-  const leverageNetApy = marketNetApy(market, dbrPriceData?.priceUsd ?? 0, leverageLevel);
+  const leverageNetApy = marketNetApy(market, dbrPriceInDola, leverageLevel);
   // the same figure with the Merkl rebate taken out, so a borrower can see what
   // the position earns once the campaign stops paying
   const leverageNetApyExclRewards = calculateNetApy(
     marketSupplyApy(market),
     market.collateralFactor,
-    dbrPriceData?.priceUsd ?? 0,
+    dbrPriceInDola,
     leverageLevel,
   );
   const hasBorrowRewards = activeMerklBorrowApr(market) > 0;
 
   // --- DBR auto-buy --------------------------------------------------------
   const effectiveBorrowNum = leverageUpActive ? effectiveLevDola : debtNum;
-  const effectiveBorrowStr = leverageUpActive ? (effectiveLevDola > 0 ? effectiveLevDola.toFixed(4) : "") : debt;
+  const effectiveBorrowStr = leverageUpActive ? (effectiveLevDola > 0 ? effectiveLevDola.toFixed(18) : "") : debt;
   const borrowingNow = (isDebtBorrow(mode) || leverageUpActive) && effectiveBorrowNum > 0;
   const { approx, isLoading: isEstimating, isError: estimateFailed } = useDbrApprox(
     effectiveBorrowStr,
@@ -1099,7 +1109,8 @@ export function BorrowForm({
   );
   const dbrCostNum = borrowingNow && autoBuyDbr ? (approx?.dolaForDbrWithSlippageNum ?? 0) : 0;
   // DBR added to the balance when auto-buying (for the runway preview)
-  const dbrBought = borrowingNow && autoBuyDbr ? (approx?.dbrNeededNum ?? 0) : 0;
+  const safeDbr = useSafeDbrCost(!canSignPermits && borrowingNow && autoBuyDbr ? approx?.minDbr : undefined);
+  const dbrBought = borrowingNow && autoBuyDbr ? ((safeDbr.aero ? approx?.minDbrNum : approx?.dbrNeededNum) ?? 0) : 0;
 
   // --- deltas for health preview -------------------------------------------
   const depositsDelta = leverageUpActive
@@ -1273,7 +1284,8 @@ export function BorrowForm({
       : (usesCollateral(mode) && colNum > 0) || (usesDebt(mode) && debtNum > 0);
   const sellDbrIncomplete = sellDbrActive && dbrSellNum <= 0;
   // contracts can't borrow on FiRM unless whitelisted
-  const blockedContractBorrow = borrowingNow && isNotWhitelistedContract;
+  const blockedAleBorrow = !!ALE_V6 && hasCode && canSignPermits && (leverageUpActive || (nativeActive && colNum > 0) || autoBuyDbr);
+  const blockedContractBorrow = borrowingNow && (isNotWhitelistedContract || blockedAleBorrow);
   const recipientMissing = onBehalfActive && recipient.status !== "ok";
   // a high price impact, one that can't be measured, or a high slippage on a stable
   // market: the swap goes only once confirmed (the checkbox by the button)
@@ -1750,6 +1762,10 @@ export function BorrowForm({
         </Msg>
       )}
 
+      {borrowingNow && blockedAleBorrow && isWhitelisted && (
+        <Msg tone="error">To borrow directly, turn off DBR auto-buy, native ETH and leverage.</Msg>
+      )}
+
       {leverageDownActive && colNum > 0 && (
         <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
           <SlippageInput value={aleSlippage} onChange={setAleSlippage} hint={safeSwapRounds ? SAFE_ROUNDS_SLIPPAGE_HINT : undefined} />
@@ -2154,7 +2170,8 @@ export function BorrowForm({
           onToggle={setAutoBuyChoice}
           durationDays={durationDays}
           onDuration={setDurationDays}
-          dbrNeeded={approx?.dbrNeededNum ?? 0}
+          dbrNeeded={dbrBought}
+          safeDbr={safeDbr}
           dbrCost={approx?.dolaForDbrWithSlippageNum ?? 0}
           isEstimating={isEstimating}
           hasDbr={hasDbr}

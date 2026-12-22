@@ -4,13 +4,15 @@
 // Uses the HTTP RPC directly — wallet RPCs often restrict eth_getLogs ranges.
 import { parseAbi, formatUnits, type Address, type Hash } from "viem";
 import { httpPublicClient } from "@/lib/wagmi";
-import { ADDRESSES } from "@/config/addresses";
+import { ADDRESSES, ALE_V5, ALE_V6 } from "@/config/addresses";
 import type { FirmMarket } from "@/types/firm";
 
 const ALE_VERSIONS = [
   "0x5233f4C2515ae21B540c438862Abb5603506dEBC", // ALE_V2
   "0x4dF2EaA1658a220FDB415B9966a9ae7c3d16e240", // ALE_V3
   "0x39D167Fe676EFC3be49bE874a37349A5D89f9058", // ALE_V4
+  ALE_V5,
+  ...(ALE_V6 ? [ALE_V6.address] : []),
 ] as const satisfies readonly Address[];
 
 const MARKET_EVENTS = parseAbi([

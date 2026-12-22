@@ -49,7 +49,7 @@ export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number; t
   const { markets } = useMarkets();
   const dbr = useDbrPrice();
   const { tvls } = useFirmTvl();
-  const dbrPriceUsd = dbr?.priceUsd ?? 0;
+  const dbrPriceDola = dbr?.priceDola ?? 0;
 
   let best: FirmMarket | undefined;
   let bestApy = -Infinity;
@@ -57,7 +57,7 @@ export function useTopNetYieldMarket(): { market?: FirmMarket; netApy: number; t
     if (m.isPhasingOut || m.borrowPaused || m.isLeverageComingSoon || m.leftToBorrow < 1 || isPtMatured(m)) continue;
     // stable side only: stablecoins + LPs
     if (!(isStableMarket(m) || isLpMarket(m))) continue;
-    const na = marketNetApy(m, dbrPriceUsd);
+    const na = marketNetApy(m, dbrPriceDola);
     if (na > bestApy) {
       bestApy = na;
       best = m;

@@ -171,12 +171,12 @@ export function estimatedLeverage(depositsUsd: number, debtUsd: number): number 
 export function calculateNetApy(
   supplyApy: number,
   collateralFactor: number,
-  dbrPriceUsd: number,
+  dbrPriceDola: number,
   multiplier?: number,
   merklBorrowApr = 0,
 ): number {
   const m = multiplier ?? theoreticalMaxLeverage(collateralFactor);
-  return supplyApy * m - (dbrPriceUsd * 100 - merklBorrowApr) * (m - 1);
+  return supplyApy * m - (dbrPriceDola * 100 - merklBorrowApr) * (m - 1);
 }
 
 /**
@@ -215,13 +215,13 @@ export function marketSupplyApy(market: Pick<FirmMarket, "supplyApy" | "extraApy
  */
 export function marketNetApy(
   market: FirmMarket,
-  dbrPriceUsd: number,
+  dbrPriceDola: number,
   multiplier = reachableMaxLeverage(market),
 ): number {
   return calculateNetApy(
     marketSupplyApy(market),
     market.collateralFactor,
-    dbrPriceUsd,
+    dbrPriceDola,
     multiplier,
     activeMerklBorrowApr(market),
   );
@@ -233,8 +233,8 @@ export function marketNetApy(
  * means borrowing is free, not that the protocol pays you to hold debt.
  */
 export function effectiveBorrowApr(
-  dbrPriceUsd: number,
+  dbrPriceDola: number,
   merklBorrowApr = 0,
 ): number {
-  return dbrPriceUsd * 100 - merklBorrowApr;
+  return dbrPriceDola * 100 - merklBorrowApr;
 }

@@ -1,19 +1,28 @@
 import type { Address } from "viem";
 
+export const ALE_V5: Address = "0x43Fa5E63253b00D5e34f42e711D734A058142055";
+export const ALE_V6 = {
+  address: "0x4a87C261b959B0820F517e4E5f8aF8E80E9583Fe",
+  executor: "0x911A2AD618879e91B237c2a0fc1F1f7B5AeD6e78",
+} as { address: Address; executor: Address } | undefined;
+const ale = ALE_V6?.address ?? ALE_V5;
+
 // Core FiRM / Inverse Finance mainnet contract addresses.
 // Ported from inverse-web variables/extraConfig.ts (mainnet config).
 export const ADDRESSES = {
   DOLA: "0x865377367054516e17014CcdED1e7d814EDC9ce4",
   INV: "0x41D5D79431A913C4aE7d69a668ecdfE5fF9DFB68",
   DBR: "0xAD038Eb671c44b853887A7E32528FaB35dC5D710",
+  aeroRouter: "0x9Ee35Bf1bd69a03c6F0393582030fCe8Bb93D418",
   dbrDistributor: "0xdcd2D918511Ba39F2872EB731BB88681AE184244",
   f2Oracle: "0xaBe146CF570FD27ddD985895ce9B138a7110cce8",
   f2controller: "0xEEBea1ed06EeB120CbF72Fad195683746b5A5245",
   // In the current version the DBR helper and the ALE share the same address.
-  f2ale: "0x43Fa5E63253b00D5e34f42e711D734A058142055",
-  f2helper: "0x43Fa5E63253b00D5e34f42e711D734A058142055",
+  f2ale: ale,
+  f2helper: ale,
   f2dbrRewardsHelper: "0x3363Ad5780316Fd5180Bb9F34297B533fb9cB335",
-  // DBR/DOLA Curve pool used for the DBR market price.
+  // ALE's DBR route before and after the pool switch.
+  dbrDolaAeroPool: "0x602462247fF487FBf3E091f98D505F73a205e3A0",
   dbrDolaCurvePool: "0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d",
   firmViewer: "0x545C963eB523199969cf0298395EeAdcE514b691",
   tokenViewer: "0x826bBeB1DBd9aA36CD44538CC45Dcf9E93BDA574",

@@ -78,11 +78,11 @@ export function MerklBadge({
   market,
   className,
   /** DBR price in USD, so the tooltip can show the effective rate it produces */
-  dbrPriceUsd,
+  dbrPriceDola,
 }: {
   market: FirmMarket;
   className?: string;
-  dbrPriceUsd?: number;
+  dbrPriceDola?: number;
 }) {
   const rewardTokens = useMerklRewardTokens(market);
   const apr = activeMerklBorrowApr(market);
@@ -93,8 +93,8 @@ export function MerklBadge({
     .map((t) => t.symbol)
     .filter(Boolean)
     .join(" and ");
-  const grossApr = (dbrPriceUsd ?? 0) * 100;
-  const netApr = effectiveBorrowApr(dbrPriceUsd ?? 0, apr);
+  const grossApr = (dbrPriceDola ?? 0) * 100;
+  const netApr = effectiveBorrowApr(dbrPriceDola ?? 0, apr);
 
   return (
     // self-contained provider: this lands in table rows that have none of their
