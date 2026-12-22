@@ -14,10 +14,13 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
+  getAddress,
+  isAddress,
   numberToHex,
   toEventSelector,
   type Address,
   type Hash,
+  type Hex,
 } from "viem";
 import { getPublicClient, getTransaction, getTransactionReceipt, readContract, readContracts } from "@wagmi/core";
 import { wagmiConfig } from "@/lib/wagmi";
@@ -31,6 +34,7 @@ const SAFE_CHAIN = { id: 1, shortName: "eth", txService: "https://api.safe.globa
 const SAFE_ABI = [
   { type: "function", name: "getThreshold", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "nonce", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "domainSeparator", stateMutability: "view", inputs: [], outputs: [{ type: "bytes32" }] },
 ] as const;
 
 /** A Safe: the signatures it takes to execute one of its transactions. */
@@ -88,6 +92,74 @@ export const getSafeHistoryUrl = (safe: Address) => `https://app.safe.global/tra
 /** The app at `appUrl` opened in Safe{Wallet} as a Safe App for the Safe: a custom one, which it asks to confirm. */
 export const getSafeAppUrl = (safe: Address, appUrl: string) =>
   `https://app.safe.global/apps/open?safe=${safeId(safe)}&appUrl=${encodeURIComponent(appUrl)}`;
+
+// ---------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------
+//
+// A message a Safe signs (personal_sign): Safe{Wallet} has each owner sign the
+// Safe's hash of it (getSafeMessageHash, lib/safe-message) and keeps their
+// signatures in the Safe Transaction Service as they come, then answers the app
+// with the Safe's signature once enough owners signed (its threshold, as for its
+// transactions), while its window stays open; closed before, the app's request is
+// rejected. Unless the Safe is set to sign on-chain ("Always use on-chain
+// signatures"): a transaction then, and an empty signature for the app.
+
+/** An owner's signature of a message to a Safe (getSafeMessageHash). */
+export type SafeOwnerSignature = { owner: Address; signature: Hex };
+
+const SAFE_MESSAGE_POLL_MS = 3_000;
+// how long an owner's signature is waited for
+const SAFE_MESSAGE_WAIT_MS = 10 * 60_000;
+
+/** The Safe's EIP-712 domain separator, which the hashes of its messages are made from. */
+export const getSafeDomainSeparator = (safe: Address) =>
+  readContract(wagmiConfig, { address: safe, abi: SAFE_ABI, functionName: "domainSeparator" });
+
+/**
+ * An owner's signature of a message to a Safe, by its hash (getSafeMessageHash),
+ * once one of its owners signed it in Safe{Wallet}, from the Safe Transaction
+ * Service: undefined while there's none, or only a contract owner's (an owner
+ * that's itself a Safe, which /api/feedback doesn't check). Throws when the
+ * service doesn't answer.
+ */
+export async function getSafeOwnerSignature(safeMessageHash: Hex): Promise<SafeOwnerSignature | undefined> {
+  const res = await fetch(`${SAFE_CHAIN.txService}/api/v1/messages/${safeMessageHash}/`);
+  // not signed by any owner yet
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error(`Safe Transaction Service responded ${res.status}`);
+  const data = await res.json();
+  const confirmations: { owner?: unknown; signature?: unknown; signatureType?: unknown }[] = Array.isArray(
+    data?.confirmations,
+  )
+    ? data.confirmations
+    : [];
+  // an owner's key's signature, or its eth_sign
+  const confirmation = confirmations.find(
+    (c) =>
+      typeof c?.owner === "string" &&
+      isAddress(c.owner, { strict: false }) &&
+      typeof c.signature === "string" &&
+      /^0x[0-9a-f]{130}$/i.test(c.signature) &&
+      (c.signatureType === "EOA" || c.signatureType === "ETH_SIGN"),
+  );
+  return confirmation && { owner: getAddress(confirmation.owner as string), signature: confirmation.signature as Hex };
+}
+
+/**
+ * The same as soon as there's one, asked every few seconds: undefined once
+ * `signal` aborts or after SAFE_MESSAGE_WAIT_MS. The service failing is asked again.
+ */
+export const waitForSafeOwnerSignature = (safeMessageHash: Hex, signal: AbortSignal) =>
+  new Promise<SafeOwnerSignature | undefined>((resolve) => {
+    const giveUpAt = Date.now() + SAFE_MESSAGE_WAIT_MS;
+    const check = async () => {
+      const found = signal.aborted ? undefined : await getSafeOwnerSignature(safeMessageHash).catch(() => undefined);
+      if (found || signal.aborted || Date.now() > giveUpAt) return resolve(found);
+      setTimeout(check, SAFE_MESSAGE_POLL_MS);
+    };
+    void check();
+  });
 
 // ---------------------------------------------------------------------------
 // Tracked Safe transactions

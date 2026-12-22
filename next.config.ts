@@ -7,6 +7,17 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  // nothing renders next/image (every image is a plain <img>), so the image optimizer and its
+  // /_next/image endpoint are turned off: several recent Next.js advisories went through them
+  images: {
+    unoptimized: true,
+  },
+  // no agent files: next dev would otherwise keep an AGENTS.md of instructions for AI coding agents
+  // in the repo, and next build would check npm and print upgrade reminders meant for them
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   // Some inverse.finance API endpoints (e.g. /dbr, /dola-price) don't send CORS
   // headers, so the browser can't call them cross-origin. Proxy everything
   // through the Next server instead — the upstream stays the Inverse API.
@@ -40,14 +51,6 @@ const nextConfig: NextConfig = {
         ],
       },
     ];
-  },
-  images: {
-    remotePatterns: [
-      { protocol: "https", hostname: "assets.coingecko.com" },
-      { protocol: "https", hostname: "cdn.jsdelivr.net" },
-      { protocol: "https", hostname: "inverse.finance" },
-      { protocol: "https", hostname: "www.inverse.finance" },
-    ],
   },
 };
 

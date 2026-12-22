@@ -5,7 +5,7 @@
 // that keeps voting rights, so the loan side would only be noise here.
 import { useState } from "react";
 import { useAccount } from "wagmi";
-import { formatUnits } from "viem";
+import { formatUnits, parseUnits } from "viem";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAccountPosition } from "@/hooks/use-account-position";
 import { useFirmAction } from "@/hooks/use-firm-actions";
 import { txDeposit, txWithdraw } from "@/lib/firm-tx";
+import { askWhyBorrowerLeft } from "@/lib/feedback-client";
 import { RewardsCard } from "@/components/markets/rewards-card";
 import { GovCard } from "@/components/markets/gov-card";
 import { usePrices } from "@/hooks/use-rewards";
@@ -31,7 +32,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 export function FirmInvPanel({ market, dbrApr }: { market?: FirmMarket; dbrApr: number }) {
-  const { isConnected } = useAccount();
+  const { address, isConnected } = useAccount();
   const [tab, setTab] = useState<"deposit" | "withdraw">("deposit");
   const [amount, setAmount] = useState("");
   const prices = usePrices();
@@ -53,6 +54,15 @@ export function FirmInvPanel({ market, dbrApr }: { market?: FirmMarket; dbrApr: 
 
   // deposited INV keeps earning DBR; show what that's worth per month
   const monthlyDbrUsd = (position.deposits * invPrice * dbrApr) / 100 / 12;
+
+  // the whole deposit, as "Max" fills it in
+  const withdrawsAll = (value: string) => {
+    try {
+      return position.depositsRaw > 0n && parseUnits(value || "0", market.decimals ?? 18) >= position.depositsRaw;
+    } catch {
+      return false;
+    }
+  };
 
   const setMax = () =>
     setAmount(
@@ -152,11 +162,14 @@ export function FirmInvPanel({ market, dbrApr }: { market?: FirmMarket; dbrApr: 
           className="w-full"
           size="lg"
           disabled={!canSubmit || isPending}
-          onClick={() =>
-            run(depositing ? "Deposit INV" : "Withdraw INV", () =>
+          onClick={async () => {
+            // all of it withdrawn, no debt: once it's confirmed, the borrower is asked why they left
+            const closes = !depositing && withdrawsAll(amount) && position.debtRaw === 0n;
+            const hash = await run(depositing ? "Deposit INV" : "Withdraw INV", () =>
               depositing ? txDeposit(market, amount) : txWithdraw(market, amount),
-            )
-          }
+            );
+            if (closes && hash) askWhyBorrowerLeft({ market: market.address, account: address, exitType: "closed", txHash: hash });
+          }}
         >
           {isPending ? (
             <>

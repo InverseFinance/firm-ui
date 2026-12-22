@@ -19,6 +19,7 @@ import { AssetIcon } from "@/components/markets/asset-icon";
 import { useEnsoSwapQuote, useBuyTokenBalances, useCustomToken, type TokenBalance } from "@/hooks/use-enso";
 import { useTokenBalance, useTokenBalanceRaw, useNativeBalance } from "@/hooks/use-token-balance";
 import { useFirmAction } from "@/hooks/use-firm-actions";
+import { useConnectModalAside } from "@/hooks/use-connect-modal-aside";
 import { BUY_TOKENS, DEFAULT_DBR_SLIPPAGE_BPS, executeEnsoSwap, llamaTokenIcon, type BuyToken } from "@/lib/enso";
 import type { FirmMarket } from "@/types/firm";
 import { cn } from "@/lib/utils";
@@ -279,6 +280,9 @@ export function ZapInModal({
     [collateralAddr],
   );
 
+  // the dialog steps aside while the wallet connects (its content unmounts meanwhile): what's picked
+  // and typed is kept here, above it, and is there again when it comes back
+  const aside = useConnectModalAside(open);
   const [token, setToken] = useState<BuyToken>(tokens[0]);
   const [amount, setAmount] = useState("");
   const [slippageBps, setSlippageBps] = useState(DEFAULT_DBR_SLIPPAGE_BPS);
@@ -350,8 +354,8 @@ export function ZapInModal({
           : "text-muted-foreground";
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={aside.open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md" onCloseAutoFocus={aside.onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">

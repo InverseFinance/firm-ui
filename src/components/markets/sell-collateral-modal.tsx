@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useAccount } from "wagmi";
 import { formatUnits, parseUnits } from "viem";
 import { Eraser, LogOut, Loader2 } from "lucide-react";
 import {
@@ -38,6 +39,7 @@ import {
 import { swapReferencePrice } from "@/lib/firm-math";
 import { supportsSwapRounds, txSafeLeverageDown } from "@/lib/firm-safe-leverage";
 import { formatNumber } from "@/lib/format";
+import { askWhyBorrowerLeft } from "@/lib/feedback-client";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 
 /** "exit" sells all the collateral; "clearDebt" sells just enough to repay the debt. */
@@ -129,6 +131,7 @@ export function SellCollateralModal({
   // even selling everything wouldn't repay it all at this quote
   const shortfall = !isExit && !!cover.sale && !error && !cover.sale.covers;
 
+  const { address } = useAccount();
   const { run, isPending, waitingForSafe } = useFirmAction(() => {
     onDone();
     onOpenChange(false);
@@ -179,9 +182,13 @@ export function SellCollateralModal({
   });
   const swapConfirmation = useSwapRiskConfirmation(swapRisk);
 
-  function submit() {
+  async function submit() {
     if (!amount) return;
-    run(copy.action, () =>
+    // once it's confirmed, the borrower is asked why they left: all of it sold (its debt repaid with
+    // it), or all its debt repaid, the rest of the collateral left in
+    const exitType = isExit ? "closed" : position.debtRaw > 0n ? "repaid" : undefined;
+    const account = address;
+    const hash = await run(copy.action, () =>
       isSafe
         ? txSafeLeverageDown({
             market,
@@ -195,6 +202,7 @@ export function SellCollateralModal({
           })
         : txLeverageDown(market, aleData, amount, minDolaOut, "0", slippage),
     );
+    if (exitType && hash) askWhyBorrowerLeft({ market: market.address, account, exitType, txHash: hash });
   }
 
   const Icon = copy.icon;

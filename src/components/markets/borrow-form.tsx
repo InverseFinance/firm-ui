@@ -105,6 +105,8 @@ import {
   txSafeLeverageUp,
 } from "@/lib/firm-safe-leverage";
 import { METAMASK_DELEGATOR, METAMASK_SWITCH_BACK_GUIDE } from "@/lib/eip7702";
+import type { ExitType } from "@/lib/feedback";
+import { askWhyBorrowerLeft } from "@/lib/feedback-client";
 
 type Mode = "d&b" | "deposit" | "borrow" | "r&w" | "repay" | "withdraw";
 
@@ -1303,7 +1305,30 @@ export function BorrowForm({
     !waitingForLeverage && !sellDbrIncomplete && !blockedContractBorrow && !recipientMissing &&
     !waitingForSafePlan && !safePlan?.error && swapConfirmation.ok;
 
+  // What the transaction leaves of the position: all its debt repaid, the collateral left in or not
+  // ("repaid"), or nothing at all, all its collateral withdrawn too ("closed"). A deleverage repays the
+  // debt its sale's minimum covers, what the DOLA added leaves of it (saleDebt)
+  function exitOf(): ExitType | undefined {
+    const hadDebt = position.debtRaw > 0n;
+    const withdraws = leverageDownActive || (usesCollateral(mode) && !isCollateralDeposit(mode));
+    const repays = leverageDownActive || (usesDebt(mode) && !isDebtBorrow(mode));
+    const withdrawsAll =
+      withdraws && position.depositsRaw > 0n && toUnits(col, market.decimals ?? 18) >= position.depositsRaw;
+    const repaysAll =
+      repays && hadDebt && (leverageDownActive ? shownMinDolaOut >= saleDebt : toUnits(debt, 18) >= position.debtRaw);
+    if (withdrawsAll && (!hadDebt || repaysAll)) return "closed";
+    return repaysAll ? "repaid" : undefined;
+  }
+
+  // once a transaction that leaves the market is confirmed, the borrower is asked why
   async function submit() {
+    const exitType = exitOf();
+    const account = address;
+    const hash = await send();
+    if (exitType && hash) askWhyBorrowerLeft({ market: market.address, account, exitType, txHash: hash });
+  }
+
+  function send() {
     const label = MODES.find((m) => m.key === mode)!.label;
     const withAutoBuy = borrowingNow && autoBuyDbr && durationDays > 0;
     if (leverageUpActive && safeLeverage) {

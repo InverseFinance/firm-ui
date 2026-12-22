@@ -2,7 +2,7 @@
 
 // Enso swap into an Inverse token, with no surface of its own: the BuyInvModal
 // wraps it in a dialog, the /inv page renders it inline in a card.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useAccount } from "wagmi";
 import { useQueryClient } from "@tanstack/react-query";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
@@ -142,20 +142,35 @@ function TokenSelect({
   );
 }
 
+/** What's picked and typed in the panel. */
+export type BuyInvDraft = {
+  target: SwapTarget;
+  token: BuyToken;
+  amount: string;
+  slippageBps: number;
+  customSlippage: string;
+};
+
 export function BuyInvPanel({
   targets = [INV_TARGET],
   active = true,
+  initial,
+  onDraftChange,
 }: {
   /** destinations offered; a picker appears when there's more than one */
   targets?: SwapTarget[];
   /** false while a containing dialog is closed: pauses quoting */
   active?: boolean;
+  /** where to start from (read on mount): a containing dialog's kept draft */
+  initial?: BuyInvDraft;
+  /** told of every change, for a containing dialog to keep the draft while its content is unmounted */
+  onDraftChange?: (draft: BuyInvDraft) => void;
 }) {
   const { isConnected } = useAccount();
   const queryClient = useQueryClient();
   const prices = usePrices();
 
-  const [target, setTarget] = useState<SwapTarget>(targets[0]);
+  const [target, setTarget] = useState<SwapTarget>(initial?.target ?? targets[0]);
 
   // sINV has no entry in the price map; value it off the vault's exchange rate.
   // Only read that when a target actually needs it.
@@ -172,23 +187,29 @@ export function BuyInvPanel({
     [target.address],
   );
 
-  const [token, setToken] = useState<BuyToken>(tokens[0]);
+  const [token, setToken] = useState<BuyToken>(initial?.token ?? tokens[0]);
   // switching destination can invalidate the input token (buying X with X)
   useEffect(() => {
     if (!tokens.some((t) => t.address.toLowerCase() === token.address.toLowerCase())) {
       setToken(tokens[0]);
     }
   }, [tokens, token.address]);
-  const [amount, setAmount] = useState("");
-  const [slippageBps, setSlippageBps] = useState(DEFAULT_SLIPPAGE_BPS);
-  const [customSlippage, setCustomSlippage] = useState("");
+  const [amount, setAmount] = useState(initial?.amount ?? "");
+  const [slippageBps, setSlippageBps] = useState(initial?.slippageBps ?? DEFAULT_SLIPPAGE_BPS);
+  const [customSlippage, setCustomSlippage] = useState(initial?.customSlippage ?? "");
+  // an event, not a dependency: a callback made afresh on each render mustn't report again
+  const reportDraft = useEffectEvent((draft: BuyInvDraft) => onDraftChange?.(draft));
+  useEffect(() => {
+    reportDraft({ target, token, amount, slippageBps, customSlippage });
+  }, [target, token, amount, slippageBps, customSlippage]);
 
   const nativeBal = useNativeBalance();
   const erc20Bal = useTokenBalance(token.isNative ? undefined : token.address, token.decimals);
   const erc20Raw = useTokenBalanceRaw(token.isNative ? undefined : token.address);
   const balance = token.isNative ? nativeBal : erc20Bal;
 
-  const [debounced, setDebounced] = useState("");
+  // a kept amount was settled already: quoted at once
+  const [debounced, setDebounced] = useState(initial?.amount ?? "");
   useEffect(() => {
     const id = setTimeout(() => setDebounced(amount), 350);
     return () => clearTimeout(id);

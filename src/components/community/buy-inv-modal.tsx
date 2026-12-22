@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -7,7 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { BuyInvPanel, TokenLogo, INV_LOGO } from "@/components/community/buy-inv-panel";
+import { BuyInvPanel, TokenLogo, INV_LOGO, type BuyInvDraft } from "@/components/community/buy-inv-panel";
+import { useConnectModalAside } from "@/hooks/use-connect-modal-aside";
 
 /** Buy INV in a dialog. The /inv page renders the same panel inline instead. */
 export function BuyInvModal({
@@ -17,9 +19,17 @@ export function BuyInvModal({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  // what's picked and typed, kept while the dialog steps aside for the wallet's connection; each opening
+  // starts afresh
+  const [draft, setDraft] = useState<BuyInvDraft>();
+  const aside = useConnectModalAside(open);
+  useEffect(() => {
+    if (!open) setDraft(undefined);
+  }, [open]);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={aside.open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md" onCloseAutoFocus={aside.onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <TokenLogo src={INV_LOGO} alt="INV" size={28} />
@@ -30,7 +40,7 @@ export function BuyInvModal({
           </DialogDescription>
         </DialogHeader>
 
-        <BuyInvPanel active={open} />
+        <BuyInvPanel active={open} initial={draft} onDraftChange={setDraft} />
       </DialogContent>
     </Dialog>
   );
