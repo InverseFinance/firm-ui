@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useAccount } from "wagmi";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { formatUnits, isAddressEqual, parseUnits, type Address } from "viem";
+import { formatUnits, isAddressEqual, parseUnits, type Address, type Hash } from "viem";
 import { AlertTriangle, Calculator, Info, Layers, Loader2, Settings2, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import type { FirmMarket, FirmPosition, AccountDBR } from "@/types/firm";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -565,7 +565,7 @@ export function BorrowForm({
   const isNotWhitelistedContract = hasCode && !isWhitelisted;
   // approvals go in the same transaction as the action (lib/tx-send)
   const canBatch = useCanBatch();
-  const { run, isPending, waitingForSafe } = useFirmAction(() => {
+  const { run: runTx, isPending, waitingForSafe } = useFirmAction(() => {
     // reset every typed input and toggle after a successful transaction
     setCol("");
     setDebt("");
@@ -1319,6 +1319,11 @@ export function BorrowForm({
     if (withdrawsAll && (!hadDebt || repaysAll)) return "closed";
     return repaysAll ? "repaid" : undefined;
   }
+
+  // Every transaction of the form: entering the market (a deposit, a borrow, a leverage up) takes the
+  // wallet's proof of agreement first, as on inverse-web; leaving it doesn't
+  const run = (label: string, action: () => Promise<Hash>) =>
+    runTx(label, action, { needPoaFirst: isCollateralDeposit(mode) || isDebtBorrow(mode) });
 
   // once a transaction that leaves the market is confirmed, the borrower is asked why
   async function submit() {

@@ -165,8 +165,11 @@ export function SInvPanel() {
           size="lg"
           disabled={!canSubmit || isPending}
           onClick={() =>
-            run(staking ? "Stake INV into sINV" : "Unstake sINV", () =>
-              staking ? txStakeInv(amount) : txUnstakeInv(amount, isMax, pos.sharesRaw),
+            run(
+              staking ? "Stake INV into sINV" : "Unstake sINV",
+              () => (staking ? txStakeInv(amount) : txUnstakeInv(amount, isMax, pos.sharesRaw)),
+              // both ways, as on inverse-web
+              { needPoaFirst: true },
             )
           }
         >

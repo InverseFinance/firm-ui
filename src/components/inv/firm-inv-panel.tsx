@@ -165,8 +165,10 @@ export function FirmInvPanel({ market, dbrApr }: { market?: FirmMarket; dbrApr: 
           onClick={async () => {
             // all of it withdrawn, no debt: once it's confirmed, the borrower is asked why they left
             const closes = !depositing && withdrawsAll(amount) && position.debtRaw === 0n;
-            const hash = await run(depositing ? "Deposit INV" : "Withdraw INV", () =>
-              depositing ? txDeposit(market, amount) : txWithdraw(market, amount),
+            const hash = await run(
+              depositing ? "Deposit INV" : "Withdraw INV",
+              () => (depositing ? txDeposit(market, amount) : txWithdraw(market, amount)),
+              { needPoaFirst: depositing },
             );
             if (closes && hash) askWhyBorrowerLeft({ market: market.address, account: address, exitType: "closed", txHash: hash });
           }}

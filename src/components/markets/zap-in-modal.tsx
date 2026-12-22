@@ -504,8 +504,10 @@ export function ZapInModal({
             size="lg"
             disabled={!canZap || isPending}
             onClick={() =>
-              run(`Zap ${token.symbol} → ${collateralSymbol}`, () =>
-                executeEnsoSwap(token, amount, collateralAddr, slippageBps),
+              run(
+                `Zap ${token.symbol} → ${collateralSymbol}`,
+                () => executeEnsoSwap(token, amount, collateralAddr, slippageBps),
+                { needPoaFirst: true },
               )
             }
           >

@@ -8,6 +8,7 @@ import { NewsBanner } from "@/components/layout/news-banner";
 import { ErrorBoundary } from "@/components/layout/error-boundary";
 import { MonolithStakeModal } from "@/components/markets/monolith-stake-modal";
 import { ClaimFlowModal } from "@/components/markets/claim-flow-modal";
+import { PoaModal } from "@/components/layout/poa-modal";
 import { FeedbackWidget } from "@/components/feedback/feedback-widget";
 import { ExitFeedbackModal } from "@/components/feedback/exit-feedback-modal";
 import "./globals.css";
@@ -108,6 +109,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {/* a first claim through the claim helper: its authorization, then the claim */}
           <ErrorBoundary name="Claim steps" variant="hidden">
             <ClaimFlowModal />
+          </ErrorBoundary>
+          {/* the terms a wallet signs before it enters its first position, as on inverse-web */}
+          <ErrorBoundary name="Proof of agreement" variant="hidden">
+            <PoaModal />
           </ErrorBoundary>
           {/* the Feedback tab on the right edge, and the question to a borrower who left a market */}
           <ErrorBoundary name="Feedback tab" variant="hidden">

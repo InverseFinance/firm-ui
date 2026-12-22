@@ -9,6 +9,7 @@ import { setTxListener } from "@/lib/tx-events";
 import { getSafeTxUrl, SafeTxError, useSafeAccount } from "@/lib/safe";
 import { isSafeConnector } from "@/lib/tx-send";
 import { ONCHAIN_MARKETS_KEY } from "@/hooks/use-markets";
+import { usePoaGate } from "@/lib/poa";
 import { readCollateralUnits, recordCollateralChange } from "@/lib/tvl-delta";
 import type { FirmMarket } from "@/types/firm";
 
@@ -43,6 +44,10 @@ const viewTx = (hash: Hash) => ({
  * A Safe's transaction is pending until its owners execute it: the run waits
  * (`waitingForSafe`), SafeTxs follows it meanwhile, across pages and reloads, and
  * reports how it went, so the run's own toasts stop once the Safe has it.
+ *
+ * Pass `needPoaFirst` for an action that enters a position (a deposit, a borrow, a
+ * stake…): a wallet that hasn't signed the proof of agreement signs it first, as on
+ * inverse-web (lib/poa). Declined, nothing is sent and the run returns undefined.
  */
 export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket }) {
   const [isPending, setPending] = useState(false);
@@ -52,6 +57,9 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
   // read ahead, so the first toast already says where to sign
   const { safe } = useSafeAccount(address);
   const isSafe = !!safe || isSafeConnector(connector);
+  const ensurePoa = usePoaGate();
+  // a run while the agreement is checked or signed (e.g. a double click): dropped, or both would send
+  const checkingPoa = useRef(false);
 
   // held in a ref so `run` stays stable across the market object's re-merges
   const marketRef = useRef(opts?.market);
@@ -63,9 +71,25 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
     async (
       label: string,
       action: () => Promise<Hash>,
-      // for a caller showing the transaction's progress itself (a steps modal)
-      progress?: { onSubmitted?: () => void; onSafeProposal?: () => void; onError?: (reason: string) => void },
+      // for a caller showing the transaction's progress itself (a steps modal), and whether the action
+      // takes the wallet's proof of agreement first
+      options?: {
+        onSubmitted?: () => void;
+        onSafeProposal?: () => void;
+        onError?: (reason: string) => void;
+        needPoaFirst?: boolean;
+      },
     ) => {
+      if (options?.needPoaFirst) {
+        if (checkingPoa.current) return undefined;
+        checkingPoa.current = true;
+        try {
+          // not signed: nothing sent, nothing to report
+          if (!(await ensurePoa())) return undefined;
+        } finally {
+          checkingPoa.current = false;
+        }
+      }
       setPending(true);
       const toastId = toast.loading(`${label}…`, {
         description: isSafe
@@ -81,7 +105,7 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
         label,
         onHash: (hash) => {
           submittedHash = hash;
-          progress?.onSubmitted?.();
+          options?.onSubmitted?.();
           toast.loading(`${label}…`, {
             id: toastId,
             description: "Submitted — waiting for confirmation.",
@@ -90,13 +114,13 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
         },
         // a batch's hash is only known once it's confirmed
         onBatchSent: () => {
-          progress?.onSubmitted?.();
+          options?.onSubmitted?.();
           toast.loading(`${label}…`, { id: toastId, description: "Submitted — waiting for confirmation." });
         },
         onSafeProposal: ({ safe: safeAddress, hash, threshold, expiresAt }) => {
           viaSafe = true;
           setWaitingForSafe(true);
-          progress?.onSafeProposal?.();
+          options?.onSafeProposal?.();
           const goesThrough =
             threshold && threshold > 1
               ? `It goes through once ${threshold} owners have signed it and one executes it`
@@ -137,7 +161,7 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
         }
         return hash;
       } catch (err) {
-        progress?.onError?.(parseTxError(err));
+        options?.onError?.(parseTxError(err));
         if (!(viaSafe && err instanceof SafeTxError)) {
           toast.error(`${label} failed`, {
             id: toastId,
@@ -152,7 +176,7 @@ export function useFirmAction(onDone?: () => void, opts?: { market?: FirmMarket 
         setWaitingForSafe(false);
       }
     },
-    [onDone, queryClient, isSafe],
+    [onDone, queryClient, isSafe, ensurePoa],
   );
 
   return { run, isPending, waitingForSafe };

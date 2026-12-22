@@ -94,7 +94,9 @@ function StakeOffer({ offer, staking }: { offer: MonolithStakeOffer; staking: Mo
       : null;
 
   const stake = async () => {
-    const hash = await run(`Stake ${offer.symbol}`, () => txStakeOnMonolith(offer.token, offer.amount));
+    const hash = await run(`Stake ${offer.symbol}`, () => txStakeOnMonolith(offer.token, offer.amount), {
+      needPoaFirst: true,
+    });
     if (hash) setStaked(true);
   };
 

@@ -36,7 +36,7 @@ import {
   type SafeOwnerSignature,
 } from "@/lib/safe";
 import { shortAddress } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, isUserRejection } from "@/lib/utils";
 
 // once the transaction just confirmed, the server's node may not have it yet: sent again a few times
 const PENDING_RETRIES = 3;
@@ -65,18 +65,6 @@ type SignedAnswer = { message: string; signature: Hex; signer?: Address };
 // what the wallet answered, or a Safe owner's signature found first
 type WalletAnswer = { signature: Hex } | { error: unknown };
 type FirstAnswer = WalletAnswer | { owner: SafeOwnerSignature };
-
-// declined in the wallet (EIP-1193's 4001, as viem and wagmi wrap it), or Safe{Wallet}'s window closed
-// in the Safe App
-function isUserRejection(error: unknown) {
-  let cause = error as { code?: unknown; name?: unknown; message?: unknown; cause?: unknown } | undefined;
-  for (let depth = 0; cause && depth < 10; depth++, cause = cause.cause as typeof cause) {
-    if (cause.code === 4001 || cause.name === "UserRejectedRequestError" || cause.message === "Transaction was rejected") {
-      return true;
-    }
-  }
-  return false;
-}
 
 /**
  * Why a borrower left: asked once a transaction of theirs closes their position on a FiRM market, or

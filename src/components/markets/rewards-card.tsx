@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Address, Hash } from "viem";
+import type { Address } from "viem";
 import { useAccount } from "wagmi";
 import { AlertTriangle, CheckCircle2, Gift } from "lucide-react";
 import type { FirmMarket } from "@/types/firm";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMarketRewards, type PricedReward } from "@/hooks/use-rewards";
 import { useFirmAction } from "@/hooks/use-firm-actions";
+import { usePoaGate } from "@/lib/poa";
 import { useCanBatch } from "@/hooks/use-multisig";
 import { fetchClaimedAmount, txClaimRewards } from "@/lib/rewards";
 import { fetchMonolithStakingStats, getMonolithStaking, offerMonolithStake } from "@/lib/monolith";
@@ -301,11 +302,14 @@ function ClaimDestinations({
   escrow: Address;
   reward: PricedReward;
   options: NonNullable<ReturnType<typeof claimHelperOptions>>;
-  run: (label: string, action: () => Promise<Hash>) => Promise<Hash | undefined>;
+  run: ReturnType<typeof useFirmAction>["run"];
   isPending: boolean;
   claimToWallet: () => void;
 }) {
   const { address: account } = useAccount();
+  // staking or depositing the reward enters a position: the wallet's proof of agreement first, as for
+  // a stake (lib/poa); sent to the wallet, it's a claim like any other
+  const ensurePoa = usePoaGate();
   const canBatch = useCanBatch();
   const { stake, vault } = options;
   const [choice, setChoice] = useState<Destination>(stake ? "stake" : vault ? "vault" : "wallet");
@@ -384,6 +388,7 @@ function ClaimDestinations({
     // a first claim through the helper: the escrow's authorization and the claim, as two
     // steps with their progress, in the app-wide modal
     if (choice !== "wallet" && helper.data?.allowed === false) {
+      if (!(await ensurePoa())) return;
       startClaimFlow({
         id: `${escrow}-${Date.now()}`,
         market,
@@ -397,7 +402,9 @@ function ClaimDestinations({
       return;
     }
     if (choice === "stake" && stake) {
-      const hash = await run(`Claim & stake ${reward.symbol}`, () => txClaimAndStake(market, escrow, stake, sendTo));
+      const hash = await run(`Claim & stake ${reward.symbol}`, () => txClaimAndStake(market, escrow, stake, sendTo), {
+        needPoaFirst: true,
+      });
       if (!hash || !account) return;
       // what the stake minted, exactly: the claim has grown a little since the card's read
       const staked = await fetchClaimedAmount(hash, stake.staker, sendTo?.address ?? account).catch(() => reward.raw);
@@ -413,7 +420,9 @@ function ClaimDestinations({
         recipient: sendTo,
       });
     } else if (choice === "vault" && vault) {
-      await run(`Claim & deposit ${reward.symbol} in Yearn`, () => txClaimAndCompound(market, escrow, vault, sendTo));
+      await run(`Claim & deposit ${reward.symbol} in Yearn`, () => txClaimAndCompound(market, escrow, vault, sendTo), {
+        needPoaFirst: true,
+      });
     } else {
       claimToWallet();
     }

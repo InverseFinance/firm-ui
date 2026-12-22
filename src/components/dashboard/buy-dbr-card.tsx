@@ -341,7 +341,11 @@ export function BuyDbrCard() {
           className="w-full"
           size="lg"
           disabled={!canBuy || isPending}
-          onClick={() => run(`Buy DBR with ${token.symbol}`, () => executeDbrPurchase(token, amount, slippageBps))}
+          onClick={() =>
+            run(`Buy DBR with ${token.symbol}`, () => executeDbrPurchase(token, amount, slippageBps), {
+              needPoaFirst: true,
+            })
+          }
         >
           {isPending ? (
             <>

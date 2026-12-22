@@ -468,7 +468,11 @@ function StakeTab({
         className="w-full"
         size="lg"
         disabled={!canStake || isPending}
-        onClick={() => run(`Stake ${from} into jrDOLA`, () => txStakeJrDola(amount, fromDola, sDolaExRate, jrDolaExRate))}
+        onClick={() =>
+          run(`Stake ${from} into jrDOLA`, () => txStakeJrDola(amount, fromDola, sDolaExRate, jrDolaExRate), {
+            needPoaFirst: true,
+          })
+        }
       >
         {isPending ? (
           <>
@@ -685,7 +689,12 @@ function UnstakeTab({
         <Button
           className="w-full"
           disabled={!canQueue}
-          onClick={() => run("Queue jrDOLA withdrawal", () => txQueueWithdrawal(jrSharesRaw, delay || MAX_WITHDRAW_DELAY))}
+          // asked first, as inverse-web asks for its withdrawal's first step (not to renew, complete or cancel it)
+          onClick={() =>
+            run("Queue jrDOLA withdrawal", () => txQueueWithdrawal(jrSharesRaw, delay || MAX_WITHDRAW_DELAY), {
+              needPoaFirst: true,
+            })
+          }
         >
           {isPending ? (
             <>

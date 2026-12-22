@@ -62,6 +62,51 @@ export function useCanBatch(): boolean | undefined {
 }
 
 /**
+ * useMultisig's read of an account: its code, the delegation an EIP-7702 EOA has,
+ * whether it answers getOwners, and whether the borrow controller allowlists it.
+ * Shared with a read made just before an action (see lib/poa).
+ */
+export const multisigQuery = (address: Address | undefined, controller: Address = ADDRESSES.f2controller as Address) => ({
+  queryKey: ["multisig", address, controller],
+  staleTime: 5 * 60_000,
+  retry: false,
+  queryFn: async () => {
+    const acc = address as Address;
+    const code = await getBytecode(wagmiConfig, { address: acc });
+    const hasCode = !!code && code !== "0x";
+    const delegatedTo = delegationOf(code);
+
+    let isMultisig = false;
+    if (hasCode) {
+      try {
+        const owners = await readContract(wagmiConfig, {
+          address: acc,
+          abi: MULTISIG_ABI,
+          functionName: "getOwners",
+        });
+        isMultisig = Array.isArray(owners);
+      } catch {
+        isMultisig = false;
+      }
+    }
+
+    let isWhitelisted = false;
+    try {
+      isWhitelisted = (await readContract(wagmiConfig, {
+        address: controller,
+        abi: CONTROLLER_ABI,
+        functionName: "contractAllowlist",
+        args: [acc],
+      })) as boolean;
+    } catch {
+      isWhitelisted = false;
+    }
+
+    return { hasCode, delegatedTo, isMultisig, isWhitelisted };
+  },
+});
+
+/**
  * Mirrors the legacy useMultisig: on FiRM, borrowing from a contract is blocked
  * unless the contract is whitelisted on the borrow controller. Detects Safe/
  * multisig wallets so the UI can show the right guidance.
@@ -72,46 +117,7 @@ export function useMultisig(borrowController?: string): MultisigInfo {
   const { safe } = useSafeAccount(address);
   const controller = (borrowController || ADDRESSES.f2controller) as Address;
 
-  const { data } = useQuery({
-    queryKey: ["multisig", address, controller],
-    enabled: !!address,
-    staleTime: 5 * 60_000,
-    retry: false,
-    queryFn: async () => {
-      const acc = address as Address;
-      const code = await getBytecode(wagmiConfig, { address: acc });
-      const hasCode = !!code && code !== "0x";
-      const delegatedTo = delegationOf(code);
-
-      let isMultisig = false;
-      if (hasCode) {
-        try {
-          const owners = await readContract(wagmiConfig, {
-            address: acc,
-            abi: MULTISIG_ABI,
-            functionName: "getOwners",
-          });
-          isMultisig = Array.isArray(owners);
-        } catch {
-          isMultisig = false;
-        }
-      }
-
-      let isWhitelisted = false;
-      try {
-        isWhitelisted = (await readContract(wagmiConfig, {
-          address: controller,
-          abi: CONTROLLER_ABI,
-          functionName: "contractAllowlist",
-          args: [acc],
-        })) as boolean;
-      } catch {
-        isWhitelisted = false;
-      }
-
-      return { hasCode, delegatedTo, isMultisig, isWhitelisted };
-    },
-  });
+  const { data } = useQuery({ ...multisigQuery(address, controller), enabled: !!address });
 
   const hasCode = data?.hasCode ?? false;
   const isSafe = isSafeConnector || !!safe;

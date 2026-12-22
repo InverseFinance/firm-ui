@@ -440,8 +440,10 @@ export function BuyInvPanel({
           size="lg"
           disabled={!canBuy || isPending}
           onClick={() =>
-            run(`Buy ${target.symbol} with ${token.symbol}`, () =>
-              executeEnsoSwap(token, amount, target.address, slippageBps),
+            run(
+              `Buy ${target.symbol} with ${token.symbol}`,
+              () => executeEnsoSwap(token, amount, target.address, slippageBps),
+              { needPoaFirst: true },
             )
           }
         >
